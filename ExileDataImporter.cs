@@ -208,17 +208,20 @@ public sealed class ExileDataImporter
 
     private static ZipArchiveEntry? FindJsonEntry(ZipArchive zip, string fileName)
     {
-        var minifiedSuffix = "/" + fileName + ".min.json";
-        var plainSuffix = "/" + fileName + ".json";
-
+        // Prefer the root game-export file. The archive also contains
+        // normalized/base_items.json, which is an array of normalized records;
+        // the raw game-export base_items.json is the keyed object expected by
+        // the cross-file joins below.
         return zip.Entries.FirstOrDefault(e =>
-                   e.FullName.EndsWith(minifiedSuffix, StringComparison.OrdinalIgnoreCase))
-               ?? zip.Entries.FirstOrDefault(e =>
                    string.Equals(e.FullName, fileName + ".min.json", StringComparison.OrdinalIgnoreCase))
                ?? zip.Entries.FirstOrDefault(e =>
-                   e.FullName.EndsWith(plainSuffix, StringComparison.OrdinalIgnoreCase))
+                   string.Equals(e.FullName, fileName + ".json", StringComparison.OrdinalIgnoreCase))
                ?? zip.Entries.FirstOrDefault(e =>
-                   string.Equals(e.FullName, fileName + ".json", StringComparison.OrdinalIgnoreCase));
+                   e.FullName.EndsWith("/" + fileName + ".min.json", StringComparison.OrdinalIgnoreCase) &&
+                   !e.FullName.StartsWith("normalized/", StringComparison.OrdinalIgnoreCase))
+               ?? zip.Entries.FirstOrDefault(e =>
+                   e.FullName.EndsWith("/" + fileName + ".json", StringComparison.OrdinalIgnoreCase) &&
+                   !e.FullName.StartsWith("normalized/", StringComparison.OrdinalIgnoreCase));
     }
 
     private static void VerifyManifestChecksums(IReadOnlyDictionary<string, byte[]> files)
