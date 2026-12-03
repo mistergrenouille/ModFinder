@@ -13,19 +13,19 @@ using System.Numerics;
 public sealed class ModFinderCore : PCore<ModFinderSettings>
 {
     private object? handle;
-    private MethodInfo? readVectorMethod;
     private readonly Dictionary<Type, MethodInfo> vectorMethods = new();
     private readonly List<string> report = new();
     private string status = "Waiting for game UI.";
     private string rootAddress = "—";
+    private string selectedPath = "root/2/0/0/0/1/1";
     private int nodesScanned;
 
     public override string GetDescription() =>
-        "Mod Finder diagnostic: UI tree explorer to locate active stash tab controls.";
+        "Mod Finder diagnostic: inspect UI node metadata and identify stash controls.";
 
     public override void OnEnable(bool isGameOpened)
     {
-        status = isGameOpened ? "Enabled; ready to inspect UI tree." : "Enabled; waiting for game.";
+        status = isGameOpened ? "Enabled; ready to inspect UI nodes." : "Enabled; waiting for game.";
         InitializeReader();
     }
 
@@ -33,15 +33,24 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
 
     public override void DrawSettings()
     {
-        ImGui.TextUnformatted("Mod Finder — UI Tree Explorer");
+        ImGui.TextUnformatted("Mod Finder — UI Node Inspector");
         ImGui.Separator();
-        ImGui.TextWrapped("The previous build's fixed stash path was not found. This build maps the actual UI tree below GameUi.LeftPanel so we can identify the correct stash path instead of guessing.");
+        ImGui.TextWrapped("Inspect a node by its path from GameUi.LeftPanel. The inspector reads the v1.5.11 UiElementBaseOffset fields and its child addresses. It does not modify game memory.");
         ImGui.Text($"Status: {status}");
         ImGui.Text($"LeftPanel address: {rootAddress}");
-        ImGui.Text($"Nodes listed: {nodesScanned}");
-        if (ImGui.Button("Inspect UI tree"))
-            InspectTree();
+        ImGui.Text($"Nodes inspected: {nodesScanned}");
+
+        ImGui.SetNextItemWidth(360);
+        ImGui.InputText("Node path", ref selectedPath, 256);
+        if (ImGui.Button("Inspect node"))
+            InspectSelectedNode(false);
         ImGui.SameLine();
+        if (ImGui.Button("Inspect node + children"))
+            InspectSelectedNode(true);
+        ImGui.SameLine();
+        if (ImGui.Button("Scan StringId metadata"))
+            ScanStringIds();
+
         if (ImGui.Button("Export report"))
             ExportReport();
         ImGui.SameLine();
@@ -50,8 +59,9 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             report.Clear();
             nodesScanned = 0;
         }
+
         ImGui.Separator();
-        if (ImGui.BeginChild("UITreeReport", new Vector2(0, 420), ImGuiChildFlags.Borders))
+        if (ImGui.BeginChild("UINodeReport", new Vector2(0, 420), ImGuiChildFlags.Borders))
         {
             foreach (var line in report)
                 ImGui.TextUnformatted(line);
@@ -69,16 +79,16 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             var documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
             var folder = Path.Combine(documents, "ModFinder");
             Directory.CreateDirectory(folder);
-            var file = Path.Combine(folder, $"UI-Tree-{DateTime.Now:yyyyMMdd-HHmmss}.txt");
-
+            var file = Path.Combine(folder, $"UI-Node-{DateTime.Now:yyyyMMdd-HHmmss}.txt");
             var lines = new List<string>
             {
-                "Mod Finder — UI Tree Explorer",
+                "Mod Finder — UI Node Inspector",
                 $"Date: {DateTime.Now:yyyy-MM-dd HH:mm:ss}",
                 $"Status: {status}",
                 $"LeftPanel address: {rootAddress}",
-                $"Nodes listed: {nodesScanned}",
-                ""
+                $"Selected path: {selectedPath}",
+                $"Nodes inspected: {nodesScanned}",
+                "",
             };
             lines.AddRange(report);
             File.WriteAllLines(file, lines, Encoding.UTF8);
@@ -106,7 +116,21 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         }
     }
 
-    private void InspectTree()
+    private IntPtr GetRoot()
+    {
+        var gameUi = Core.States.InGameStateObject.GameUi;
+        if (gameUi == null || gameUi.Address == IntPtr.Zero)
+            throw new InvalidOperationException("Game UI unavailable. Open the game UI and try again.");
+
+        var root = gameUi.LeftPanel.Address;
+        if (root == IntPtr.Zero)
+            throw new InvalidOperationException("GameUi.LeftPanel has a null address.");
+
+        rootAddress = $"0x{root.ToInt64():X}";
+        return root;
+    }
+
+    private void InspectSelectedNode(bool includeChildren)
     {
         report.Clear();
         nodesScanned = 0;
@@ -115,55 +139,132 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             if (handle == null) InitializeReader();
             if (handle == null) return;
 
-            var gameUi = Core.States.InGameStateObject.GameUi;
-            if (gameUi == null || gameUi.Address == IntPtr.Zero)
+            var address = GetRoot();
+            var parts = ParsePath(selectedPath);
+            foreach (var index in parts)
             {
-                status = "Game UI unavailable.";
-                return;
+                var data = ReadMemory<UiElementBaseOffset>(address);
+                var children = ReadVector<IntPtr>(data.ChildrensPtr);
+                if (index < 0 || index >= children.Length)
+                    throw new IndexOutOfRangeException(
+                        $"Path segment {index} is invalid. Node has {children.Length} children.");
+                address = children[index];
+                if (address == IntPtr.Zero)
+                    throw new InvalidOperationException($"Path segment {index} resolved to a null address.");
             }
 
-            var root = gameUi.LeftPanel.Address;
-            rootAddress = root == IntPtr.Zero ? "0" : $"0x{root.ToInt64():X}";
-            if (root == IntPtr.Zero)
+            report.Add($"Selected path: {selectedPath}");
+            report.Add("Fields are read from GameOffsets.Objects.UiElement.UiElementBaseOffset (v1.5.11).");
+            report.Add("");
+            DumpNode(address, selectedPath);
+
+            if (includeChildren)
             {
-                status = "GameUi.LeftPanel has a null address.";
-                return;
+                var data = ReadMemory<UiElementBaseOffset>(address);
+                var children = ReadVector<IntPtr>(data.ChildrensPtr);
+                report.Add("");
+                report.Add($"Immediate children ({children.Length}):");
+                for (var i = 0; i < children.Length; i++)
+                {
+                    if (children[i] != IntPtr.Zero)
+                        DumpNode(children[i], $"{selectedPath}/{i}");
+                    else
+                        report.Add($"{selectedPath}/{i} | NULL");
+                }
             }
 
-            report.Add("Tree root: GameUi.LeftPanel");
-            report.Add("Format: path | child count | visible | address");
-            Walk(root, "root", 0);
-            status = $"UI tree inspection complete. Listed {nodesScanned} nodes.";
+            status = $"Node inspection complete. {nodesScanned} node(s) inspected.";
         }
         catch (Exception ex)
         {
-            status = $"Inspection failed: {ex.GetType().Name}: {ex.Message}";
+            status = $"Node inspection failed: {ex.GetType().Name}: {ex.Message}";
+            report.Add(status);
         }
     }
 
-    private void Walk(IntPtr address, string path, int depth)
+    private void ScanStringIds()
     {
-        if (address == IntPtr.Zero || depth > 8 || nodesScanned >= 500) return;
+        report.Clear();
+        nodesScanned = 0;
+        try
+        {
+            if (handle == null) InitializeReader();
+            if (handle == null) return;
+
+            report.Add("Nodes with non-empty StringIdPtr metadata");
+            report.Add("Note: this reports the StdWString header only, not decoded text.");
+            report.Add("");
+            WalkForStringIds(GetRoot(), "root", 0);
+            status = $"StringId metadata scan complete. {nodesScanned} node(s) visited.";
+        }
+        catch (Exception ex)
+        {
+            status = $"StringId scan failed: {ex.GetType().Name}: {ex.Message}";
+            report.Add(status);
+        }
+    }
+
+    private void WalkForStringIds(IntPtr address, string path, int depth)
+    {
+        if (address == IntPtr.Zero || depth > 12 || nodesScanned >= 1000)
+            return;
 
         try
         {
-            var element = ReadMemory<UiElementBaseOffset>(address);
-            var children = ReadVector<IntPtr>(element.ChildrensPtr);
-            var visible = UiElementBaseFuncs.IsVisibleChecker(element.Flags);
-            report.Add($"{path} | children={children.Length} | visible={visible} | 0x{address.ToInt64():X}");
-            nodesScanned++;
-
-            for (int i = 0; i < children.Length && nodesScanned < 500; i++)
+            var data = ReadMemory<UiElementBaseOffset>(address);
+            var children = ReadVector<IntPtr>(data.ChildrensPtr);
+            var visible = UiElementBaseFuncs.IsVisibleChecker(data.Flags);
+            if (data.StringIdPtr.Length > 0 || data.StringIdPtr.Buffer != IntPtr.Zero)
             {
-                if (children[i] != IntPtr.Zero)
-                    Walk(children[i], $"{path}/{i}", depth + 1);
+                report.Add($"{path} | length={data.StringIdPtr.Length} | capacity={data.StringIdPtr.Capacity} | buffer=0x{data.StringIdPtr.Buffer.ToInt64():X} | visible={visible} | children={children.Length} | address=0x{address.ToInt64():X}");
             }
+            nodesScanned++;
+            for (var i = 0; i < children.Length && nodesScanned < 1000; i++)
+                WalkForStringIds(children[i], $"{path}/{i}", depth + 1);
         }
         catch (Exception ex)
         {
             report.Add($"{path} | READ ERROR: {ex.GetType().Name}: {ex.Message}");
             nodesScanned++;
         }
+    }
+
+    private void DumpNode(IntPtr address, string path)
+    {
+        var data = ReadMemory<UiElementBaseOffset>(address);
+        var children = ReadVector<IntPtr>(data.ChildrensPtr);
+        var visible = UiElementBaseFuncs.IsVisibleChecker(data.Flags);
+        report.Add($"[{path}]");
+        report.Add($"  Address: 0x{address.ToInt64():X}");
+        report.Add($"  Self: 0x{data.Self.ToInt64():X}");
+        report.Add($"  Vtable: 0x{data.Vtable.ToInt64():X}");
+        report.Add($"  Parent: 0x{data.ParentPtr.ToInt64():X}");
+        report.Add($"  Children: {children.Length}");
+        report.Add($"  Visible flag: {visible}");
+        report.Add($"  Flags: 0x{data.Flags:X8}");
+        report.Add($"  RelativePosition: ({data.RelativePosition.X}, {data.RelativePosition.Y})");
+        report.Add($"  PositionModifier: ({data.PositionModifier.X}, {data.PositionModifier.Y})");
+        report.Add($"  UnscaledSize: ({data.UnscaledSize.X}, {data.UnscaledSize.Y})");
+        report.Add($"  ScaleIndex: {data.ScaleIndex}");
+        report.Add($"  LocalScaleMultiplier: {data.LocalScaleMultiplier}");
+        report.Add($"  BackgroundColor: 0x{data.BackgroundColor:X8}");
+        report.Add($"  StringIdPtr: buffer=0x{data.StringIdPtr.Buffer.ToInt64():X}, length={data.StringIdPtr.Length}, capacity={data.StringIdPtr.Capacity}");
+        nodesScanned++;
+    }
+
+    private static int[] ParsePath(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || path.Trim() == "root")
+            return Array.Empty<int>();
+
+        var normalized = path.Trim();
+        if (normalized.StartsWith("root/", StringComparison.OrdinalIgnoreCase))
+            normalized = normalized[5..];
+
+        var parts = normalized.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        return parts.Select(p => int.TryParse(p, out var value)
+            ? value
+            : throw new FormatException($"Invalid path segment '{p}'. Use numeric child indexes, e.g. root/2/0/1.")).ToArray();
     }
 
     private T ReadMemory<T>(IntPtr address) where T : unmanaged
