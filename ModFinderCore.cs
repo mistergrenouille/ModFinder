@@ -18,10 +18,11 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     private string status = "Waiting for game UI.";
     private string rootAddress = "—";
     private string selectedPath = "root/2/0/0/0/1/1/2/0/0/0";
+    private string runtimeObjectPath = "Core.States.InGameStateObject";
     private int nodesScanned;
 
     public override string GetDescription() =>
-        "Mod Finder diagnostic: inspect UI node metadata and identify stash controls.";
+        "Mod Finder diagnostic: inspect UI nodes and GameHelper runtime object wrappers.";
 
     public override void OnEnable(bool isGameOpened)
     {
@@ -33,7 +34,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
 
     public override void DrawSettings()
     {
-        ImGui.TextUnformatted("Mod Finder — UI Node Inspector");
+        ImGui.TextUnformatted("Mod Finder — Runtime & UI Inspector");
         ImGui.Separator();
         ImGui.TextWrapped("Inspect a node by its path from GameUi.LeftPanel. The inspector reads the v1.5.11 UiElementBaseOffset fields and its child addresses. It does not modify game memory.");
         ImGui.Text($"Status: {status}");
@@ -53,6 +54,13 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         ImGui.SameLine();
         if (ImGui.Button("Scan subtree"))
             ScanSubtree();
+
+        ImGui.Separator();
+        ImGui.TextUnformatted("Runtime object explorer (managed wrapper metadata)");
+        ImGui.SetNextItemWidth(520);
+        ImGui.InputText("Object path", ref runtimeObjectPath, 512);
+        if (ImGui.Button("Inspect runtime object"))
+            InspectRuntimeObject();
 
         if (ImGui.Button("Export report"))
             ExportReport();
@@ -303,6 +311,145 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             report.Add($"{path} | READ ERROR: {ex.GetType().Name}: {ex.Message}");
             nodesScanned++;
         }
+    }
+
+
+    private void InspectRuntimeObject()
+    {
+        report.Clear();
+        nodesScanned = 0;
+        try
+        {
+            object? current = Core;
+            var segments = runtimeObjectPath.Split('.', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            if (segments.Length == 0 || !string.Equals(segments[0], "Core", StringComparison.Ordinal))
+                throw new FormatException("Path must start with Core, e.g. Core.States.InGameStateObject.");
+
+            report.Add("Mod Finder — Runtime Object Explorer");
+            report.Add($"Object path: {runtimeObjectPath}");
+            report.Add("This diagnostic lists managed fields/properties. It reads values only for simple scalar types.");
+            report.Add("");
+
+            for (var i = 1; i < segments.Length; i++)
+            {
+                if (current == null)
+                    throw new InvalidOperationException($"'{string.Join(".", segments.Take(i))}' resolved to null.");
+
+                var type = current.GetType();
+                const BindingFlags flags = BindingFlags.Instance | BindingFlags.Static |
+                                           BindingFlags.Public | BindingFlags.NonPublic;
+                var property = type.GetProperty(segments[i], flags);
+                if (property != null)
+                {
+                    current = property.GetValue(property.GetMethod?.IsStatic == true ? null : current);
+                    continue;
+                }
+
+                var field = type.GetField(segments[i], flags);
+                if (field != null)
+                {
+                    current = field.GetValue(field.IsStatic ? null : current);
+                    continue;
+                }
+
+                throw new MissingMemberException(type.FullName, segments[i]);
+            }
+
+            if (current == null)
+            {
+                report.Add("Resolved object is null.");
+                status = "Runtime object resolved to null.";
+                return;
+            }
+
+            DumpManagedObject(current);
+            status = $"Runtime object inspected: {current.GetType().FullName}";
+        }
+        catch (Exception ex)
+        {
+            status = $"Runtime object inspection failed: {ex.GetType().Name}: {ex.Message}";
+            report.Add(status);
+        }
+    }
+
+    private void DumpManagedObject(object instance)
+    {
+        var type = instance.GetType();
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.Static |
+                                   BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+
+        report.Add($"Resolved type: {type.FullName}");
+        report.Add($"Assembly: {type.Assembly.GetName().Name}");
+        report.Add($"Base type: {type.BaseType?.FullName ?? "(none)"}");
+        report.Add("");
+
+        var hierarchy = new List<Type>();
+        for (var t = type; t != null && t != typeof(object); t = t.BaseType)
+            hierarchy.Add(t);
+
+        foreach (var declaringType in hierarchy)
+        {
+            report.Add($"--- Declared members: {declaringType.FullName} ---");
+
+            foreach (var field in declaringType.GetFields(flags).OrderBy(f => f.Name))
+            {
+                object? value = null;
+                string valueText = "";
+                try
+                {
+                    value = field.GetValue(field.IsStatic ? null : instance);
+                    if (IsSimpleDiagnosticType(field.FieldType))
+                        valueText = $" = {FormatDiagnosticValue(value)}";
+                }
+                catch (Exception ex)
+                {
+                    valueText = $" = <read failed: {ex.GetType().Name}>";
+                }
+
+                report.Add($"FIELD {(field.IsPublic ? "public" : "nonpublic")} {field.FieldType.FullName} {field.Name}{valueText}");
+            }
+
+            foreach (var property in declaringType.GetProperties(flags).OrderBy(p => p.Name))
+            {
+                var getter = property.GetMethod;
+                var access = getter == null ? "no-getter" : getter.IsPublic ? "public" : "nonpublic";
+                var indexer = property.GetIndexParameters().Length > 0;
+                var valueText = "";
+                if (!indexer && getter != null && IsSimpleDiagnosticType(property.PropertyType))
+                {
+                    try
+                    {
+                        var value = property.GetValue(getter.IsStatic ? null : instance);
+                        valueText = $" = {FormatDiagnosticValue(value)}";
+                    }
+                    catch (Exception ex)
+                    {
+                        valueText = $" = <read failed: {ex.GetType().Name}>";
+                    }
+                }
+
+                report.Add($"PROPERTY {access} {property.PropertyType.FullName} {property.Name}{(indexer ? " [indexer]" : "")}{valueText}");
+            }
+
+            report.Add("");
+        }
+    }
+
+    private static bool IsSimpleDiagnosticType(Type type)
+    {
+        var underlying = Nullable.GetUnderlyingType(type) ?? type;
+        return underlying.IsPrimitive || underlying.IsEnum ||
+               underlying == typeof(string) || underlying == typeof(IntPtr) ||
+               underlying == typeof(UIntPtr) || underlying == typeof(decimal) ||
+               underlying == typeof(Guid);
+    }
+
+    private static string FormatDiagnosticValue(object? value)
+    {
+        if (value == null) return "null";
+        if (value is IntPtr ptr) return $"0x{ptr.ToInt64():X}";
+        if (value is UIntPtr uptr) return $"0x{uptr.ToUInt64():X}";
+        return value.ToString() ?? "(no value)";
     }
 
     private void DumpNode(IntPtr address, string path)
