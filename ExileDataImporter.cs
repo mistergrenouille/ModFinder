@@ -490,8 +490,20 @@ public sealed class ExileDataImporter
     {
         try
         {
-            return JsonNode.Parse(bytes)?.AsObject()
-                ?? throw new InvalidDataException($"{label} is not a JSON object.");
+            var root = JsonNode.Parse(bytes);
+            if (root is JsonObject obj)
+                return obj;
+
+            var rootType = root switch
+            {
+                null => "null",
+                JsonArray => "array",
+                JsonValue => "value",
+                _ => root.GetType().Name
+            };
+
+            throw new InvalidDataException(
+                $"{label} has a JSON root type of '{rootType}', but the importer expected an object.");
         }
         catch (JsonException ex)
         {
