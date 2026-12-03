@@ -12,6 +12,7 @@ using System.Text;
 using System.Numerics;
 using System.Collections;
 using System.Text.RegularExpressions;
+using System.Collections.Concurrent;
 
 public sealed class ModFinderCore : PCore<ModFinderSettings>
 {
@@ -23,6 +24,15 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     private string selectedPath = "root/2/0/0/0/1/1/2/0/0/0";
     private string runtimeObjectPath = "Core.States.InGameStateObject.GameUi.LeftPanel.childrenCache[0]";
     private int nodesScanned;
+    
+    // ExileData import state. Import work runs asynchronously; the UI thread only
+    // drains progress messages and reads the result after the task has completed.
+    private readonly ExileDataImporter exileDataImporter = new();
+    private readonly ConcurrentQueue<string> exileDataProgress = new();
+    private CancellationTokenSource? exileDataCancellation;
+    private Task<ExileDataSnapshot>? exileDataImportTask;
+    private ExileDataSnapshot? exileDataSnapshot;
+    private string exileDataStatus = "Not imported yet.";
 
     public override string GetDescription() =>
         "Mod Finder diagnostic: inspect UI nodes and GameHelper runtime object wrappers.";
@@ -33,16 +43,55 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         InitializeReader();
     }
 
-    public override void OnDisable() { }
+    public override void OnDisable()
+    {
+        exileDataCancellation?.Cancel();
+    }
 
     public override void DrawSettings()
     {
+        UpdateExileDataImportState();
         ImGui.TextUnformatted("Mod Finder — Runtime & UI Inspector");
         ImGui.Separator();
         ImGui.TextWrapped("Inspect a node by its path from GameUi.LeftPanel. The inspector reads the v1.5.11 UiElementBaseOffset fields and its child addresses. It does not modify game memory.");
         ImGui.Text($"Status: {status}");
         ImGui.Text($"LeftPanel address: {rootAddress}");
         ImGui.Text($"Nodes inspected: {nodesScanned}");
+
+        ImGui.Separator();
+        ImGui.TextUnformatted("ExileData — PoE2 item and modifier database");
+        ImGui.TextWrapped("Import the latest published PoE2 dataset. Base implicits and explicit modifier pools are indexed separately.");
+        ImGui.Text($"Import status: {exileDataStatus}");
+
+        if (exileDataImportTask == null)
+        {
+            if (ImGui.Button("Import / update ExileData"))
+                StartExileDataImport();
+        }
+        else
+        {
+            ImGui.TextUnformatted("Import is running; the UI remains responsive.");
+            if (ImGui.Button("Cancel ExileData import"))
+                exileDataCancellation?.Cancel();
+        }
+
+        if (exileDataSnapshot != null)
+        {
+            var tabletMatches = exileDataSnapshot.Bases.Values.Count(b =>
+                b.ItemClassId.Contains("Tablet", StringComparison.OrdinalIgnoreCase) ||
+                b.ItemClassName.Contains("Tablet", StringComparison.OrdinalIgnoreCase) ||
+                b.Tags.Any(tag => tag.Contains("tablet", StringComparison.OrdinalIgnoreCase)));
+            var waystoneMatches = exileDataSnapshot.Bases.Values.Count(b =>
+                b.ItemClassId.Contains("Waystone", StringComparison.OrdinalIgnoreCase) ||
+                b.ItemClassName.Contains("Waystone", StringComparison.OrdinalIgnoreCase) ||
+                b.Tags.Any(tag => tag.Contains("waystone", StringComparison.OrdinalIgnoreCase)));
+            var implicitCount = exileDataSnapshot.Bases.Values.Sum(b => b.ImplicitModifierIds.Count);
+
+            ImGui.Text($"Dataset: PoE2 {exileDataSnapshot.GameVersion} (imported {exileDataSnapshot.ImportedAt.LocalDateTime:g})");
+            ImGui.Text($"Bases: {exileDataSnapshot.Bases.Count:N0} | Modifiers: {exileDataSnapshot.Modifiers.Count:N0}");
+            ImGui.Text($"Explicit modifier-pool entries: {exileDataSnapshot.ModifierPools.Count:N0} | Implicit references: {implicitCount:N0}");
+            ImGui.Text($"Tablet-like base matches: {tabletMatches:N0} | Waystone-like base matches: {waystoneMatches:N0}");
+        }
 
         ImGui.SetNextItemWidth(360);
         ImGui.InputText("Node path", ref selectedPath, 256);
@@ -84,6 +133,70 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 ImGui.TextUnformatted(line);
         }
         ImGui.EndChild();
+    }
+
+    public override void DrawUI() { }
+
+    private void StartExileDataImport()
+    {
+        if (exileDataImportTask != null)
+            return;
+
+        while (exileDataProgress.TryDequeue(out _)) { }
+        exileDataCancellation?.Dispose();
+        exileDataCancellation = new CancellationTokenSource();
+        exileDataStatus = "Starting ExileData import…";
+
+        try
+        {
+            exileDataImportTask = exileDataImporter.ImportLatestAsync(
+                new QueueProgress(exileDataProgress),
+                exileDataCancellation.Token);
+        }
+        catch (Exception ex)
+        {
+            exileDataStatus = $"Import could not start: {ex.GetType().Name}: {ex.Message}";
+            exileDataCancellation.Dispose();
+            exileDataCancellation = null;
+        }
+    }
+
+    private void UpdateExileDataImportState()
+    {
+        while (exileDataProgress.TryDequeue(out var message))
+            exileDataStatus = message;
+
+        if (exileDataImportTask == null || !exileDataImportTask.IsCompleted)
+            return;
+
+        try
+        {
+            exileDataSnapshot = exileDataImportTask.GetAwaiter().GetResult();
+            exileDataStatus = $"Imported ExileData {exileDataSnapshot.GameVersion} successfully.";
+        }
+        catch (OperationCanceledException)
+        {
+            exileDataStatus = "ExileData import cancelled.";
+        }
+        catch (Exception ex)
+        {
+            exileDataStatus = $"ExileData import failed: {ex.GetType().Name}: {ex.Message}";
+        }
+        finally
+        {
+            exileDataImportTask = null;
+            exileDataCancellation?.Dispose();
+            exileDataCancellation = null;
+        }
+    }
+
+    private sealed class QueueProgress : IProgress<string>
+    {
+        private readonly ConcurrentQueue<string> queue;
+
+        public QueueProgress(ConcurrentQueue<string> queue) => this.queue = queue;
+
+        public void Report(string value) => queue.Enqueue(value);
     }
 
     public override void DrawUI() { }
