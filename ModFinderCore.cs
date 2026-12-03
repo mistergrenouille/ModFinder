@@ -9,6 +9,8 @@ using ImGuiNET;
 using System.Reflection;
 using System.Text;
 using System.Numerics;
+using System.Collections;
+using System.Text.RegularExpressions;
 
 public sealed class ModFinderCore : PCore<ModFinderSettings>
 {
@@ -18,7 +20,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     private string status = "Waiting for game UI.";
     private string rootAddress = "—";
     private string selectedPath = "root/2/0/0/0/1/1/2/0/0/0";
-    private string runtimeObjectPath = "Core.States.InGameStateObject";
+    private string runtimeObjectPath = "Core.States.InGameStateObject.GameUi.LeftPanel.childrenCache[0]";
     private int nodesScanned;
 
     public override string GetDescription() =>
@@ -324,45 +326,65 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             Type currentType = typeof(Core);
             var segments = runtimeObjectPath.Split('.', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             if (segments.Length == 0 || !string.Equals(segments[0], "Core", StringComparison.Ordinal))
-                throw new FormatException("Path must start with Core, e.g. Core.States.InGameStateObject.");
+                throw new FormatException("Path must start with Core, e.g. Core.States.InGameStateObject.GameUi.LeftPanel.childrenCache[0].");
 
             report.Add("Mod Finder — Runtime Object Explorer");
             report.Add($"Object path: {runtimeObjectPath}");
-            report.Add("This diagnostic lists managed fields/properties. It reads values only for simple scalar types.");
+            report.Add("Supports member paths and indexed arrays/lists/indexers, e.g. LeftPanel.childrenCache[0] or LeftPanel.Item[0].");
             report.Add("");
 
             for (var i = 1; i < segments.Length; i++)
             {
+                var match = Regex.Match(segments[i], @"^(?<name>[^\[]+)(?:\[(?<index>\d+)\])?$");
+                if (!match.Success)
+                    throw new FormatException($"Invalid path segment '{segments[i]}'. Use MemberName or MemberName[index].");
+
+                var name = match.Groups["name"].Value;
                 const BindingFlags flags = BindingFlags.Instance | BindingFlags.Static |
                                            BindingFlags.Public | BindingFlags.NonPublic;
-                var property = currentType.GetProperty(segments[i], flags);
+                object? next = null;
+                var property = currentType.GetProperty(name, flags);
                 if (property != null)
                 {
                     var getter = property.GetMethod;
                     if (getter == null)
-                        throw new InvalidOperationException($"Property '{segments[i]}' has no getter.");
+                        throw new InvalidOperationException($"Property '{name}' has no getter.");
                     if (!getter.IsStatic && current == null)
                         throw new InvalidOperationException($"'{string.Join(".", segments.Take(i))}' resolved to null.");
-                    current = property.GetValue(getter.IsStatic ? null : current);
-                    if (current == null)
-                        throw new InvalidOperationException($"'{string.Join(".", segments.Take(i + 1))}' resolved to null.");
-                    currentType = current.GetType();
-                    continue;
+                    if (match.Groups["index"].Success)
+                    {
+                        var index = int.Parse(match.Groups["index"].Value);
+                        if (property.GetIndexParameters().Length == 1)
+                            next = property.GetValue(getter.IsStatic ? null : current, new object[] { index });
+                        else
+                        {
+                            var container = property.GetValue(getter.IsStatic ? null : current);
+                            next = GetIndexedValue(container, index, name);
+                        }
+                    }
+                    else
+                    {
+                        if (property.GetIndexParameters().Length != 0)
+                            throw new InvalidOperationException($"Property '{name}' is an indexer; specify [index].");
+                        next = property.GetValue(getter.IsStatic ? null : current);
+                    }
                 }
-
-                var field = currentType.GetField(segments[i], flags);
-                if (field != null)
+                else
                 {
+                    var field = currentType.GetField(name, flags);
+                    if (field == null)
+                        throw new MissingMemberException(currentType.FullName, name);
                     if (!field.IsStatic && current == null)
                         throw new InvalidOperationException($"'{string.Join(".", segments.Take(i))}' resolved to null.");
-                    current = field.GetValue(field.IsStatic ? null : current);
-                    if (current == null)
-                        throw new InvalidOperationException($"'{string.Join(".", segments.Take(i + 1))}' resolved to null.");
-                    currentType = current.GetType();
-                    continue;
+                    next = field.GetValue(field.IsStatic ? null : current);
+                    if (match.Groups["index"].Success)
+                        next = GetIndexedValue(next, int.Parse(match.Groups["index"].Value), name);
                 }
 
-                throw new MissingMemberException(currentType.FullName, segments[i]);
+                if (next == null)
+                    throw new InvalidOperationException($"'{string.Join(".", segments.Take(i + 1))}' resolved to null.");
+                current = next;
+                currentType = current.GetType();
             }
 
             if (current == null)
@@ -376,6 +398,30 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             status = $"Runtime object inspection failed: {ex.GetType().Name}: {ex.Message}";
             report.Add(status);
         }
+    }
+
+    private static object? GetIndexedValue(object? container, int index, string memberName)
+    {
+        if (container == null)
+            throw new InvalidOperationException($"'{memberName}' resolved to null before indexing.");
+        if (container is Array array)
+        {
+            if (index < 0 || index >= array.Length)
+                throw new IndexOutOfRangeException($"{memberName}[{index}] is outside array length {array.Length}.");
+            return array.GetValue(index);
+        }
+        if (container is IList list)
+        {
+            if (index < 0 || index >= list.Count)
+                throw new IndexOutOfRangeException($"{memberName}[{index}] is outside collection count {list.Count}.");
+            return list[index];
+        }
+        var indexer = container.GetType().GetProperties(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+            .FirstOrDefault(p => p.GetIndexParameters().Length == 1 &&
+                                 p.GetIndexParameters()[0].ParameterType == typeof(int));
+        if (indexer != null)
+            return indexer.GetValue(container, new object[] { index });
+        throw new InvalidOperationException($"'{memberName}' is {container.GetType().FullName}, not an indexable array/list/indexer.");
     }
 
     private void DumpManagedObject(object instance)
@@ -399,19 +445,16 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
 
             foreach (var field in declaringType.GetFields(flags).OrderBy(f => f.Name))
             {
-                object? value = null;
                 string valueText = "";
                 try
                 {
-                    value = field.GetValue(field.IsStatic ? null : instance);
-                    if (IsSimpleDiagnosticType(field.FieldType))
-                        valueText = $" = {FormatDiagnosticValue(value)}";
+                    var value = field.GetValue(field.IsStatic ? null : instance);
+                    valueText = FormatMemberValue(value);
                 }
                 catch (Exception ex)
                 {
                     valueText = $" = <read failed: {ex.GetType().Name}>";
                 }
-
                 report.Add($"FIELD {(field.IsPublic ? "public" : "nonpublic")} {field.FieldType.FullName} {field.Name}{valueText}");
             }
 
@@ -421,24 +464,43 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 var access = getter == null ? "no-getter" : getter.IsPublic ? "public" : "nonpublic";
                 var indexer = property.GetIndexParameters().Length > 0;
                 var valueText = "";
-                if (!indexer && getter != null && IsSimpleDiagnosticType(property.PropertyType))
+                if (!indexer && getter != null)
                 {
                     try
                     {
                         var value = property.GetValue(getter.IsStatic ? null : instance);
-                        valueText = $" = {FormatDiagnosticValue(value)}";
+                        valueText = FormatMemberValue(value);
                     }
                     catch (Exception ex)
                     {
                         valueText = $" = <read failed: {ex.GetType().Name}>";
                     }
                 }
-
                 report.Add($"PROPERTY {access} {property.PropertyType.FullName} {property.Name}{(indexer ? " [indexer]" : "")}{valueText}");
             }
-
             report.Add("");
         }
+    }
+
+    private static string FormatMemberValue(object? value)
+    {
+        if (value == null) return " = null";
+        if (IsSimpleDiagnosticType(value.GetType())) return $" = {FormatDiagnosticValue(value)}";
+        if (value is Array array)
+        {
+            var parts = new List<string>();
+            var limit = Math.Min(array.Length, 24);
+            for (var i = 0; i < limit; i++)
+            {
+                var element = array.GetValue(i);
+                parts.Add($"[{i}]={(element == null ? "null" : IsSimpleDiagnosticType(element.GetType()) ? FormatDiagnosticValue(element) : element.GetType().Name)}");
+            }
+            var suffix = array.Length > limit ? $", … ({array.Length - limit} more)" : "";
+            return $" = Array[{array.Length}] {{ {string.Join(", ", parts)}{suffix} }}";
+        }
+        if (value is ICollection collection)
+            return $" = {value.GetType().Name}[Count={collection.Count}]";
+        return $" = <{value.GetType().FullName}>";
     }
 
     private static bool IsSimpleDiagnosticType(Type type)
