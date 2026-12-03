@@ -1,0 +1,684 @@
+namespace ModFinder;
+
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+/// <summary>
+/// Downloads and indexes the official ExileData community export for Path of Exile 2.
+/// The importer deliberately discovers item classes and modifier pools from the data;
+/// it does not hard-code a list of tablet types or special-case Waystones.
+/// </summary>
+public sealed class ExileDataImporter
+{
+    private const string IndexUrl = "https://data.exiledata.dev/index.json";
+    private const string GameId = "poe2";
+    private const long MaximumArchiveBytes = 64L * 1024 * 1024;
+
+    private static readonly HttpClient Http = CreateHttpClient();
+
+    private readonly string cacheRoot;
+
+    public ExileDataImporter(string? cacheDirectory = null)
+    {
+        cacheRoot = cacheDirectory ??
+            Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "ModFinder",
+                "ExileData",
+                GameId);
+    }
+
+    /// <summary>
+    /// Fetches the published index, downloads the latest PoE2 dataset archive,
+    /// verifies its published SHA-256 and size, then loads the modifier-related files.
+    /// </summary>
+    public async Task<ExileDataSnapshot> ImportLatestAsync(
+        IProgress<string>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        progress?.Report("Checking the ExileData dataset index…");
+
+        using var indexResponse = await Http.GetAsync(
+            IndexUrl,
+            HttpCompletionOption.ResponseHeadersRead,
+            cancellationToken).ConfigureAwait(false);
+
+        indexResponse.EnsureSuccessStatusCode();
+
+        var indexJson = await indexResponse.Content
+            .ReadAsStringAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        var index = JsonNode.Parse(indexJson)?.AsObject()
+            ?? throw new InvalidDataException("ExileData index is not a JSON object.");
+
+        var game = index["games"]?[GameId]?.AsObject()
+            ?? throw new InvalidDataException("ExileData index does not contain a PoE2 dataset.");
+
+        var version = ReadRequiredString(game, "latest");
+        var versionEntry = FindVersionEntry(game, version);
+        var archive = versionEntry["archive"]?.AsObject()
+            ?? throw new InvalidDataException($"Dataset {version} has no archive metadata.");
+
+        var archivePath = ReadRequiredString(archive, "path");
+        var expectedSha256 = ReadRequiredString(archive, "sha256").ToLowerInvariant();
+        var expectedBytes = ReadRequiredInt64(archive, "bytes");
+
+        if (expectedBytes <= 0 || expectedBytes > MaximumArchiveBytes)
+            throw new InvalidDataException(
+                $"Dataset archive size {expectedBytes:N0} is outside the accepted limit.");
+
+        var archiveUri = new Uri($"https://data.exiledata.dev/{GameId}/{version}/{Uri.EscapeDataString(archivePath)}");
+
+        progress?.Report($"Downloading PoE2 dataset {version}…");
+
+        using var archiveResponse = await Http.GetAsync(
+            archiveUri,
+            HttpCompletionOption.ResponseHeadersRead,
+            cancellationToken).ConfigureAwait(false);
+
+        archiveResponse.EnsureSuccessStatusCode();
+
+        await using var networkStream = await archiveResponse.Content
+            .ReadAsStreamAsync(cancellationToken)
+            .ConfigureAwait(false);
+
+        using var archiveBuffer = new MemoryStream(
+            checked((int)Math.Min(expectedBytes, int.MaxValue)));
+
+        await CopyWithLimitAsync(
+            networkStream,
+            archiveBuffer,
+            MaximumArchiveBytes,
+            cancellationToken).ConfigureAwait(false);
+
+        var archiveBytes = archiveBuffer.ToArray();
+
+        if (archiveBytes.LongLength != expectedBytes)
+            throw new InvalidDataException(
+                $"Archive size mismatch. Expected {expectedBytes:N0} bytes, received {archiveBytes.LongLength:N0}.");
+
+        var actualSha256 = Convert.ToHexString(SHA256.HashData(archiveBytes)).ToLowerInvariant();
+
+        if (!CryptographicOperations.FixedTimeEquals(
+                Convert.FromHexString(actualSha256),
+                Convert.FromHexString(expectedSha256)))
+        {
+            throw new InvalidDataException(
+                $"Dataset SHA-256 mismatch. Expected {expectedSha256}, received {actualSha256}.");
+        }
+
+        progress?.Report("Archive checksum verified. Reading dataset files…");
+
+        var versionDirectory = Path.Combine(cacheRoot, version);
+        Directory.CreateDirectory(versionDirectory);
+
+        var extracted = ReadRequiredFilesFromArchive(archiveBytes);
+        VerifyManifestChecksums(extracted);
+
+        foreach (var pair in extracted)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            await WriteAtomicallyAsync(
+                Path.Combine(versionDirectory, pair.Key + ".json"),
+                pair.Value,
+                cancellationToken).ConfigureAwait(false);
+        }
+
+        var snapshot = BuildSnapshot(version, extracted);
+
+        progress?.Report(
+            $"Imported ExileData {version}: {snapshot.Bases.Count:N0} bases, " +
+            $"{snapshot.Modifiers.Count:N0} modifiers, {snapshot.ModifierPools.Count:N0} base modifier pools.");
+
+        return snapshot;
+    }
+
+    private static HttpClient CreateHttpClient()
+    {
+        var client = new HttpClient
+        {
+            Timeout = TimeSpan.FromMinutes(3)
+        };
+        client.DefaultRequestHeaders.UserAgent.ParseAdd("ModFinder/ExileDataImporter");
+        return client;
+    }
+
+    private static JsonObject FindVersionEntry(JsonObject game, string version)
+    {
+        if (game["versions"] is not JsonArray versions)
+            throw new InvalidDataException("ExileData index has no versions array.");
+
+        foreach (var node in versions)
+        {
+            if (node is JsonObject entry &&
+                string.Equals(GetString(entry, "gameVersion"), version, StringComparison.Ordinal))
+                return entry;
+        }
+
+        throw new InvalidDataException($"Latest dataset {version} is missing from the versions list.");
+    }
+
+    private static Dictionary<string, byte[]> ReadRequiredFilesFromArchive(byte[] archiveBytes)
+    {
+        string[] required =
+        [
+            "base_items",
+            "item_classes",
+            "mods",
+            "mods_by_base",
+            "stats",
+            "tags",
+            "tag_details"
+        ];
+
+        var result = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+
+        using var stream = new MemoryStream(archiveBytes, writable: false);
+        using var zip = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: false);
+
+        foreach (var fileName in required)
+        {
+            var entry = FindJsonEntry(zip, fileName);
+            if (entry == null)
+                throw new InvalidDataException(
+                    $"ExileData archive is missing required file '{fileName}.json'.");
+
+            using var input = entry.Open();
+            using var output = new MemoryStream();
+            input.CopyTo(output);
+            result[fileName] = output.ToArray();
+        }
+
+        // The manifest is used for per-file verification when its published schema
+        // exposes file paths and SHA-256 values. The archive checksum is always verified.
+        var manifestEntry = FindJsonEntry(zip, "manifest");
+        if (manifestEntry != null)
+        {
+            using var input = manifestEntry.Open();
+            using var output = new MemoryStream();
+            input.CopyTo(output);
+            result["manifest"] = output.ToArray();
+        }
+
+        return result;
+    }
+
+    private static ZipArchiveEntry? FindJsonEntry(ZipArchive zip, string fileName)
+    {
+        var minifiedSuffix = "/" + fileName + ".min.json";
+        var plainSuffix = "/" + fileName + ".json";
+
+        return zip.Entries.FirstOrDefault(e =>
+                   e.FullName.EndsWith(minifiedSuffix, StringComparison.OrdinalIgnoreCase))
+               ?? zip.Entries.FirstOrDefault(e =>
+                   string.Equals(e.FullName, fileName + ".min.json", StringComparison.OrdinalIgnoreCase))
+               ?? zip.Entries.FirstOrDefault(e =>
+                   e.FullName.EndsWith(plainSuffix, StringComparison.OrdinalIgnoreCase))
+               ?? zip.Entries.FirstOrDefault(e =>
+                   string.Equals(e.FullName, fileName + ".json", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static void VerifyManifestChecksums(IReadOnlyDictionary<string, byte[]> files)
+    {
+        if (!files.TryGetValue("manifest", out var manifestBytes))
+            return;
+
+        JsonNode? manifest;
+        try
+        {
+            manifest = JsonNode.Parse(manifestBytes);
+        }
+        catch (JsonException)
+        {
+            throw new InvalidDataException("ExileData manifest.json is malformed.");
+        }
+
+        if (manifest == null)
+            throw new InvalidDataException("ExileData manifest.json is empty.");
+
+        foreach (var file in files.Where(p => p.Key != "manifest"))
+        {
+            var expected = FindManifestHash(manifest, file.Key);
+            if (expected == null)
+                continue; // Archive-level SHA-256 still protects every byte in the ZIP.
+
+            var actual = Convert.ToHexString(SHA256.HashData(file.Value)).ToLowerInvariant();
+            if (!string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException(
+                    $"Manifest SHA-256 mismatch for {file.Key}.json.");
+        }
+    }
+
+    private static string? FindManifestHash(JsonNode node, string fileName)
+    {
+        if (node is JsonObject obj)
+        {
+            var path = GetString(obj, "path") ??
+                       GetString(obj, "file") ??
+                       GetString(obj, "name");
+
+            if (path != null &&
+                (path.EndsWith("/" + fileName + ".json", StringComparison.OrdinalIgnoreCase) ||
+                 path.EndsWith("/" + fileName + ".min.json", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(path, fileName + ".json", StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(path, fileName + ".min.json", StringComparison.OrdinalIgnoreCase)))
+            {
+                return GetString(obj, "sha256") ?? GetString(obj, "sha256Hex");
+            }
+
+            foreach (var child in obj)
+            {
+                if (child.Value == null) continue;
+                var found = FindManifestHash(child.Value, fileName);
+                if (found != null) return found;
+            }
+        }
+        else if (node is JsonArray array)
+        {
+            foreach (var child in array)
+            {
+                if (child == null) continue;
+                var found = FindManifestHash(child, fileName);
+                if (found != null) return found;
+            }
+        }
+
+        return null;
+    }
+
+    private static ExileDataSnapshot BuildSnapshot(
+        string version,
+        IReadOnlyDictionary<string, byte[]> files)
+    {
+        var basesJson = ParseObject(files["base_items"], "base_items.json");
+        var classesJson = ParseObject(files["item_classes"], "item_classes.json");
+        var modsJson = ParseObject(files["mods"], "mods.json");
+        var poolsJson = ParseObject(files["mods_by_base"], "mods_by_base.json");
+        var statsJson = ParseObject(files["stats"], "stats.json");
+        var tagsJson = ParseObject(files["tags"], "tags.json");
+        var tagDetailsJson = ParseObject(files["tag_details"], "tag_details.json");
+
+        var modifiers = modsJson.ToDictionary(
+            pair => pair.Key,
+            pair => new ExileDataModifier(pair.Key, (JsonObject)pair.Value!.DeepClone()),
+            StringComparer.Ordinal);
+
+        var pools = FlattenModifierPools(poolsJson, modifiers);
+        var bases = BuildBaseIndex(basesJson, classesJson, pools);
+
+        return new ExileDataSnapshot(
+            version,
+            DateTimeOffset.UtcNow,
+            bases,
+            modifiers,
+            pools,
+            CloneObjectMap(classesJson),
+            CloneObjectMap(statsJson),
+            CloneObjectMap(tagsJson),
+            CloneObjectMap(tagDetailsJson));
+    }
+
+    private static Dictionary<string, ExileDataBase> BuildBaseIndex(
+        JsonObject basesJson,
+        JsonObject classesJson,
+        IReadOnlyList<ExileDataModifierPool> pools)
+    {
+        var result = new Dictionary<string, ExileDataBase>(StringComparer.Ordinal);
+
+        foreach (var pair in basesJson)
+        {
+            if (pair.Value is not JsonObject raw)
+                continue;
+
+            var classId = GetString(raw, "item_class") ?? string.Empty;
+            var className = classId;
+            var classDisplayName = classId;
+
+            if (classesJson[classId] is JsonObject classInfo)
+            {
+                className = GetString(classInfo, "name") ??
+                            GetString(classInfo, "plural_name") ??
+                            classId;
+                classDisplayName = GetString(classInfo, "category") ??
+                                   GetString(classInfo, "display_name") ??
+                                   classId;
+            }
+
+            var tags = ReadStringArray(raw["tags"]);
+            var tagKey = string.Join(",", tags);
+
+            var matchingPools = pools
+                .Where(pool =>
+                    (string.Equals(pool.ItemClass, className, StringComparison.Ordinal) ||
+                     string.Equals(pool.ItemClass, classId, StringComparison.Ordinal)) &&
+                    string.Equals(pool.BaseTagsKey, tagKey, StringComparison.Ordinal))
+                .ToArray();
+
+            var implicitIds = ReadImplicitModifierIds(raw["implicits"]);
+
+            result[pair.Key] = new ExileDataBase(
+                pair.Key,
+                GetString(raw, "name") ?? pair.Key,
+                classId,
+                className,
+                classDisplayName,
+                tags,
+                implicitIds,
+                matchingPools,
+                (JsonObject)raw.DeepClone());
+        }
+
+        return result;
+    }
+
+    private static List<ExileDataModifierPool> FlattenModifierPools(
+        JsonObject poolsJson,
+        IReadOnlyDictionary<string, ExileDataModifier> modifiers)
+    {
+        var result = new List<ExileDataModifierPool>();
+
+        foreach (var classEntry in poolsJson)
+        {
+            if (classEntry.Value is not JsonObject tagSets)
+                continue;
+
+            foreach (var tagEntry in tagSets)
+            {
+                if (tagEntry.Value is not JsonObject groups)
+                    continue;
+
+                FlattenPoolNode(
+                    groups,
+                    classEntry.Key,
+                    tagEntry.Key,
+                    new List<string>(),
+                    result,
+                    modifiers);
+            }
+        }
+
+        return result;
+    }
+
+    private static void FlattenPoolNode(
+        JsonNode node,
+        string itemClass,
+        string baseTagsKey,
+        List<string> groupPath,
+        List<ExileDataModifierPool> output,
+        IReadOnlyDictionary<string, ExileDataModifier> modifiers)
+    {
+        if (node is JsonObject obj)
+        {
+            foreach (var child in obj)
+            {
+                if (child.Value == null) continue;
+
+                groupPath.Add(child.Key);
+                FlattenPoolNode(
+                    child.Value,
+                    itemClass,
+                    baseTagsKey,
+                    groupPath,
+                    output,
+                    modifiers);
+                groupPath.RemoveAt(groupPath.Count - 1);
+            }
+            return;
+        }
+
+        if (node is JsonValue value &&
+            value.TryGetValue<int>(out var requiredLevel) &&
+            groupPath.Count > 0)
+        {
+            var modId = groupPath[^1];
+            if (modifiers.ContainsKey(modId))
+            {
+                output.Add(new ExileDataModifierPool(
+                    itemClass,
+                    baseTagsKey,
+                    groupPath.Count > 1 ? groupPath[0] : string.Empty,
+                    groupPath.Count > 2 ? groupPath[1] : string.Empty,
+                    modId,
+                    requiredLevel,
+                    string.Join("/", groupPath)));
+            }
+        }
+    }
+
+    private static string[] ReadImplicitModifierIds(JsonNode? node)
+    {
+        var result = new List<string>();
+        CollectIds(node, result);
+        return result.Distinct(StringComparer.Ordinal).ToArray();
+    }
+
+    private static void CollectIds(JsonNode? node, List<string> output)
+    {
+        if (node == null) return;
+
+        if (node is JsonValue value && value.TryGetValue<string>(out var text))
+        {
+            if (!string.IsNullOrWhiteSpace(text))
+                output.Add(text);
+            return;
+        }
+
+        if (node is JsonObject obj)
+        {
+            var id = GetString(obj, "id") ?? GetString(obj, "mod");
+            if (!string.IsNullOrWhiteSpace(id))
+            {
+                output.Add(id);
+                return;
+            }
+
+            foreach (var child in obj)
+                CollectIds(child.Value, output);
+        }
+        else if (node is JsonArray array)
+        {
+            foreach (var child in array)
+                CollectIds(child, output);
+        }
+    }
+
+    private static JsonObject ParseObject(byte[] bytes, string label)
+    {
+        try
+        {
+            return JsonNode.Parse(bytes)?.AsObject()
+                ?? throw new InvalidDataException($"{label} is not a JSON object.");
+        }
+        catch (JsonException ex)
+        {
+            throw new InvalidDataException($"Could not parse {label}.", ex);
+        }
+    }
+
+    private static Dictionary<string, JsonObject> CloneObjectMap(JsonObject source) =>
+        source
+            .Where(pair => pair.Value is JsonObject)
+            .ToDictionary(
+                pair => pair.Key,
+                pair => (JsonObject)pair.Value!.DeepClone(),
+                StringComparer.Ordinal);
+
+    private static string[] ReadStringArray(JsonNode? node)
+    {
+        if (node is not JsonArray array) return [];
+
+        return array
+            .Select(value => value is JsonValue jsonValue &&
+                            jsonValue.TryGetValue<string>(out var text)
+                ? text
+                : null)
+            .Where(text => !string.IsNullOrWhiteSpace(text))
+            .Cast<string>()
+            .ToArray();
+    }
+
+    private static string ReadRequiredString(JsonObject obj, string property) =>
+        GetString(obj, property) ??
+        throw new InvalidDataException($"ExileData index is missing '{property}'.");
+
+    private static long ReadRequiredInt64(JsonObject obj, string property)
+    {
+        if (obj[property] is JsonValue value && value.TryGetValue<long>(out var number))
+            return number;
+        throw new InvalidDataException($"ExileData index has no valid '{property}' value.");
+    }
+
+    private static string? GetString(JsonObject obj, string property)
+    {
+        if (obj[property] is JsonValue value && value.TryGetValue<string>(out var text))
+            return text;
+        return null;
+    }
+
+    private static async Task CopyWithLimitAsync(
+        Stream source,
+        Stream destination,
+        long maximumBytes,
+        CancellationToken cancellationToken)
+    {
+        var buffer = new byte[81920];
+        long total = 0;
+
+        while (true)
+        {
+            var read = await source.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+            if (read == 0) break;
+
+            total += read;
+            if (total > maximumBytes)
+                throw new InvalidDataException("ExileData archive exceeded the configured download limit.");
+
+            await destination.WriteAsync(buffer.AsMemory(0, read), cancellationToken)
+                .ConfigureAwait(false);
+        }
+    }
+
+    private static async Task WriteAtomicallyAsync(
+        string path,
+        byte[] bytes,
+        CancellationToken cancellationToken)
+    {
+        var temporaryPath = path + ".tmp";
+        await File.WriteAllBytesAsync(temporaryPath, bytes, cancellationToken).ConfigureAwait(false);
+        File.Move(temporaryPath, path, overwrite: true);
+    }
+}
+
+/// <summary>
+/// Immutable-by-convention imported dataset. Raw JSON is retained for fields not yet
+/// modelled by Mod Finder, preventing data loss when ExileData adds fields.
+/// </summary>
+public sealed class ExileDataSnapshot
+{
+    public string GameVersion { get; }
+    public DateTimeOffset ImportedAt { get; }
+    public IReadOnlyDictionary<string, ExileDataBase> Bases { get; }
+    public IReadOnlyDictionary<string, ExileDataModifier> Modifiers { get; }
+    public IReadOnlyList<ExileDataModifierPool> ModifierPools { get; }
+    public IReadOnlyDictionary<string, JsonObject> ItemClasses { get; }
+    public IReadOnlyDictionary<string, JsonObject> Stats { get; }
+    public IReadOnlyDictionary<string, JsonObject> Tags { get; }
+    public IReadOnlyDictionary<string, JsonObject> TagDetails { get; }
+
+    internal ExileDataSnapshot(
+        string gameVersion,
+        DateTimeOffset importedAt,
+        IReadOnlyDictionary<string, ExileDataBase> bases,
+        IReadOnlyDictionary<string, ExileDataModifier> modifiers,
+        IReadOnlyList<ExileDataModifierPool> modifierPools,
+        IReadOnlyDictionary<string, JsonObject> itemClasses,
+        IReadOnlyDictionary<string, JsonObject> stats,
+        IReadOnlyDictionary<string, JsonObject> tags,
+        IReadOnlyDictionary<string, JsonObject> tagDetails)
+    {
+        GameVersion = gameVersion;
+        ImportedAt = importedAt;
+        Bases = bases;
+        Modifiers = modifiers;
+        ModifierPools = modifierPools;
+        ItemClasses = itemClasses;
+        Stats = stats;
+        Tags = tags;
+        TagDetails = tagDetails;
+    }
+
+    public IEnumerable<ExileDataModifier> GetExplicitModifiers(string baseId)
+    {
+        if (!Bases.TryGetValue(baseId, out var itemBase))
+            return [];
+
+        return itemBase.ModifierPools
+            .Select(pool => pool.ModifierId)
+            .Distinct(StringComparer.Ordinal)
+            .Where(Modifiers.ContainsKey)
+            .Select(id => Modifiers[id]);
+    }
+
+    public IEnumerable<ExileDataModifier> GetImplicitModifiers(string baseId)
+    {
+        if (!Bases.TryGetValue(baseId, out var itemBase))
+            return [];
+
+        return itemBase.ImplicitModifierIds
+            .Where(Modifiers.ContainsKey)
+            .Select(id => Modifiers[id]);
+    }
+}
+
+public sealed record ExileDataBase(
+    string Id,
+    string Name,
+    string ItemClassId,
+    string ItemClassName,
+    string ItemClassDisplayName,
+    IReadOnlyList<string> Tags,
+    IReadOnlyList<string> ImplicitModifierIds,
+    IReadOnlyList<ExileDataModifierPool> ModifierPools,
+    JsonObject Raw);
+
+public sealed record ExileDataModifier(
+    string Id,
+    JsonObject Raw)
+{
+    public string Name => ReadString(Raw, "name") ?? Id;
+    public string GenerationType => ReadString(Raw, "generation_type") ?? string.Empty;
+    public string Domain => ReadString(Raw, "domain") ?? string.Empty;
+    public int RequiredLevel => ReadInt(Raw, "required_level");
+    public IReadOnlyList<string> Text => ReadArray(Raw["text"]);
+    public IReadOnlyList<string> Tags => ReadArray(Raw["tags"]);
+
+    private static string? ReadString(JsonObject obj, string key) =>
+        obj[key] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+
+    private static int ReadInt(JsonObject obj, string key) =>
+        obj[key] is JsonValue value && value.TryGetValue<int>(out var number) ? number : 0;
+
+    private static IReadOnlyList<string> ReadArray(JsonNode? node)
+    {
+        if (node is not JsonArray array) return [];
+        return array
+            .Select(value => value is JsonValue jsonValue &&
+                            jsonValue.TryGetValue<string>(out var text) ? text : null)
+            .Where(text => !string.IsNullOrWhiteSpace(text))
+            .Cast<string>()
+            .ToArray();
+    }
+}
+
+public sealed record ExileDataModifierPool(
+    string ItemClass,
+    string BaseTagsKey,
+    string PrimaryGroup,
+    string SecondaryGroup,
+    string ModifierId,
+    int RequiredLevel,
+    string GroupPath);
