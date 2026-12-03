@@ -1,17 +1,28 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <Version>0.1.0</Version><AssemblyVersion>0.1.0.0</AssemblyVersion><FileVersion>0.1.0.0</FileVersion>
-    <OutputType>Library</OutputType><TargetFramework>net10.0-windows</TargetFramework>
-    <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><LangVersion>latest</LangVersion>
-    <PlatformTarget>x64</PlatformTarget><NoWarn>1701;1702;1591</NoWarn>
+    <Version>0.1.0</Version>
+    <AssemblyVersion>0.1.0.0</AssemblyVersion>
+    <FileVersion>0.1.0.0</FileVersion>
+    <OutputType>Library</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <PlatformTarget>x64</PlatformTarget>
+    <NoWarn>1701;1702;1591</NoWarn>
   </PropertyGroup>
+
   <ItemGroup>
-    <ProjectReference Include="..\..\GameHelper\GameHelper.csproj">
-      <Private>false</Private><CopyLocalSatelliteAssemblies>false</CopyLocalSatelliteAssemblies>
+    <ProjectReference Include="..\GameHelper\GameHelper\GameHelper.csproj">
+      <Private>false</Private>
+      <CopyLocalSatelliteAssemblies>false</CopyLocalSatelliteAssemblies>
     </ProjectReference>
   </ItemGroup>
+
   <Target Name="CopyPluginToGameHelper" AfterTargets="Build">
-    <MakeDir Directories="..\..\GameHelper\bin\$(Configuration)\net10.0-windows\win-x64\Plugins\$(ProjectName)" />
-    <Copy SourceFiles="$(TargetPath)" DestinationFolder="..\..\GameHelper\bin\$(Configuration)\net10.0-windows\win-x64\Plugins\$(ProjectName)" SkipUnchangedFiles="true" />
+    <MakeDir Directories="..\GameHelper\GameHelper\bin\$(Configuration)\net10.0-windows\win-x64\Plugins\$(ProjectName)" />
+    <Copy SourceFiles="$(TargetPath)"
+          DestinationFolder="..\GameHelper\GameHelper\bin\$(Configuration)\net10.0-windows\win-x64\Plugins\$(ProjectName)"
+          SkipUnchangedFiles="true" />
   </Target>
 </Project>
