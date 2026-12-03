@@ -7,6 +7,7 @@ using GameOffsets.Objects.UiElement;
 using GameOffsets.Natives;
 using ImGuiNET;
 using System.Reflection;
+using System.Text;
 using System.Numerics;
 
 public sealed class ModFinderCore : PCore<ModFinderSettings>
