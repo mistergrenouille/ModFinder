@@ -135,7 +135,6 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         ImGui.EndChild();
     }
 
-    public override void DrawUI() { }
 
     private void StartExileDataImport()
     {
