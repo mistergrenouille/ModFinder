@@ -37,5 +37,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ModFinder
-          path: GameHelper/bin/Release/net10.0-windows/win-x64/Plugins/ModFinder/ModFinder.dll
+          path: GameHelper/GameHelper/bin/Release/net10.0-windows/win-x64/Plugins/ModFinder/ModFinder.dll
           if-no-files-found: error
