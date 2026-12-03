@@ -17,7 +17,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     private readonly List<string> report = new();
     private string status = "Waiting for game UI.";
     private string rootAddress = "—";
-    private string selectedPath = "root/2/0/0/0/1/1";
+    private string selectedPath = "root/2/0/0/0/1/1/2/0/0/0";
     private int nodesScanned;
 
     public override string GetDescription() =>
@@ -50,6 +50,9 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         ImGui.SameLine();
         if (ImGui.Button("Scan StringId metadata"))
             ScanStringIds();
+        ImGui.SameLine();
+        if (ImGui.Button("Scan subtree"))
+            ScanSubtree();
 
         if (ImGui.Button("Export report"))
             ExportReport();
@@ -79,7 +82,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             var documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
             var folder = Path.Combine(documents, "ModFinder");
             Directory.CreateDirectory(folder);
-            var file = Path.Combine(folder, $"UI-Node-{DateTime.Now:yyyyMMdd-HHmmss}.txt");
+            var file = Path.Combine(folder, "UI-Node-Report.txt");
             var lines = new List<string>
             {
                 "Mod Finder — UI Node Inspector",
@@ -179,6 +182,79 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         {
             status = $"Node inspection failed: {ex.GetType().Name}: {ex.Message}";
             report.Add(status);
+        }
+    }
+
+    private void ScanSubtree()
+    {
+        report.Clear();
+        nodesScanned = 0;
+        try
+        {
+            if (handle == null) InitializeReader();
+            if (handle == null) return;
+
+            var root = GetRoot();
+            var address = root;
+            var parts = ParsePath(selectedPath);
+            foreach (var index in parts)
+            {
+                var parentData = ReadMemory<UiElementBaseOffset>(address);
+                var children = ReadVector<IntPtr>(parentData.ChildrensPtr);
+                if (index < 0 || index >= children.Length)
+                    throw new IndexOutOfRangeException(
+                        $"Path segment {index} is invalid. Node has {children.Length} children.");
+                address = children[index];
+                if (address == IntPtr.Zero)
+                    throw new InvalidOperationException($"Path segment {index} resolved to a null address.");
+            }
+
+            report.Add("Mod Finder — UI subtree scan");
+            report.Add($"Root path: {selectedPath}");
+            report.Add("Each node includes its UI metadata and immediate child count.");
+            report.Add("Scan limits: maximum depth 8, maximum 500 nodes.");
+            report.Add("");
+            WalkSubtree(address, selectedPath, 0, new HashSet<long>());
+            status = $"Subtree scan complete. {nodesScanned} node(s) inspected.";
+        }
+        catch (Exception ex)
+        {
+            status = $"Subtree scan failed: {ex.GetType().Name}: {ex.Message}";
+            report.Add(status);
+        }
+    }
+
+    private void WalkSubtree(IntPtr address, string path, int depth, HashSet<long> visited)
+    {
+        if (address == IntPtr.Zero || depth > 8 || nodesScanned >= 500)
+            return;
+
+        if (!visited.Add(address.ToInt64()))
+        {
+            report.Add($"[{path}] SKIPPED: repeated node address 0x{address.ToInt64():X}");
+            return;
+        }
+
+        try
+        {
+            DumpNode(address, path);
+            report.Add("");
+            var data = ReadMemory<UiElementBaseOffset>(address);
+            var children = ReadVector<IntPtr>(data.ChildrensPtr);
+            for (var i = 0; i < children.Length && nodesScanned < 500; i++)
+            {
+                if (children[i] == IntPtr.Zero)
+                {
+                    report.Add($"[{path}/{i}] NULL");
+                    continue;
+                }
+
+                WalkSubtree(children[i], $"{path}/{i}", depth + 1, visited);
+            }
+        }
+        catch (Exception ex)
+        {
+            report.Add($"[{path}] READ ERROR: {ex.GetType().Name}: {ex.Message}");
         }
     }
 
