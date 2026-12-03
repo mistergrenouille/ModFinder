@@ -4,7 +4,6 @@ using GameHelper;
 using GameHelper.Plugin;
 using GameHelper.RemoteObjects.UiElement;
 using GameOffsets.Objects.UiElement;
-using GameOffsets.Natives;
 using ImGuiNET;
 using System.Reflection;
 using System.Numerics;
@@ -41,6 +40,9 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         if (ImGui.Button("Inspect UI tree"))
             InspectTree();
         ImGui.SameLine();
+        if (ImGui.Button("Export report"))
+            ExportReport();
+        ImGui.SameLine();
         if (ImGui.Button("Clear"))
         {
             report.Clear();
@@ -57,6 +59,34 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
 
     public override void DrawUI() { }
     public override void SaveSettings() { }
+
+    private void ExportReport()
+    {
+        try
+        {
+            var documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+            var folder = Path.Combine(documents, "ModFinder");
+            Directory.CreateDirectory(folder);
+            var file = Path.Combine(folder, $"UI-Tree-{DateTime.Now:yyyyMMdd-HHmmss}.txt");
+
+            var lines = new List<string>
+            {
+                "Mod Finder — UI Tree Explorer",
+                $"Date: {DateTime.Now:yyyy-MM-dd HH:mm:ss}",
+                $"Status: {status}",
+                $"LeftPanel address: {rootAddress}",
+                $"Nodes listed: {nodesScanned}",
+                ""
+            };
+            lines.AddRange(report);
+            File.WriteAllLines(file, lines, Encoding.UTF8);
+            status = $"Report exported: {file}";
+        }
+        catch (Exception ex)
+        {
+            status = $"Export failed: {ex.GetType().Name}: {ex.Message}";
+        }
+    }
 
     private void InitializeReader()
     {
