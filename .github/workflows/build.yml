@@ -1,0 +1,41 @@
+name: Build ModFinder
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - '**.cs'
+      - '**.csproj'
+      - '.github/workflows/build.yml'
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout ModFinder
+        uses: actions/checkout@v4
+        with:
+          path: ModFinder
+
+      - name: Checkout GameHelper v1.5.11
+        uses: actions/checkout@v4
+        with:
+          repository: MordWraith/Gamehelper
+          ref: 0d11fe7
+          path: GameHelper
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Build ModFinder
+        run: dotnet build ModFinder/ModFinder.csproj --configuration Release
+
+      - name: Upload plugin DLL
+        uses: actions/upload-artifact@v4
+        with:
+          name: ModFinder
+          path: GameHelper/bin/Release/net10.0-windows/win-x64/Plugins/ModFinder/ModFinder.dll
+          if-no-files-found: error
