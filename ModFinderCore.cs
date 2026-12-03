@@ -4,6 +4,7 @@ using GameHelper;
 using GameHelper.Plugin;
 using GameHelper.RemoteObjects.UiElement;
 using GameOffsets.Objects.UiElement;
+using GameOffsets.Natives;
 using ImGuiNET;
 using System.Reflection;
 using System.Numerics;
