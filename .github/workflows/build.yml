@@ -22,7 +22,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: MordWraith/Gamehelper
-          ref: 0d11fe7
+          ref: v1.5.11
           path: GameHelper
 
       - name: Setup .NET 10
