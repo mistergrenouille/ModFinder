@@ -320,7 +320,8 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         nodesScanned = 0;
         try
         {
-            object? current = Core;
+            object? current = null;
+            Type currentType = typeof(Core);
             var segments = runtimeObjectPath.Split('.', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             if (segments.Length == 0 || !string.Equals(segments[0], "Core", StringComparison.Ordinal))
                 throw new FormatException("Path must start with Core, e.g. Core.States.InGameStateObject.");
@@ -332,35 +333,40 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
 
             for (var i = 1; i < segments.Length; i++)
             {
-                if (current == null)
-                    throw new InvalidOperationException($"'{string.Join(".", segments.Take(i))}' resolved to null.");
-
-                var type = current.GetType();
                 const BindingFlags flags = BindingFlags.Instance | BindingFlags.Static |
                                            BindingFlags.Public | BindingFlags.NonPublic;
-                var property = type.GetProperty(segments[i], flags);
+                var property = currentType.GetProperty(segments[i], flags);
                 if (property != null)
                 {
-                    current = property.GetValue(property.GetMethod?.IsStatic == true ? null : current);
+                    var getter = property.GetMethod;
+                    if (getter == null)
+                        throw new InvalidOperationException($"Property '{segments[i]}' has no getter.");
+                    if (!getter.IsStatic && current == null)
+                        throw new InvalidOperationException($"'{string.Join(".", segments.Take(i))}' resolved to null.");
+                    current = property.GetValue(getter.IsStatic ? null : current);
+                    if (current == null)
+                        throw new InvalidOperationException($"'{string.Join(".", segments.Take(i + 1))}' resolved to null.");
+                    currentType = current.GetType();
                     continue;
                 }
 
-                var field = type.GetField(segments[i], flags);
+                var field = currentType.GetField(segments[i], flags);
                 if (field != null)
                 {
+                    if (!field.IsStatic && current == null)
+                        throw new InvalidOperationException($"'{string.Join(".", segments.Take(i))}' resolved to null.");
                     current = field.GetValue(field.IsStatic ? null : current);
+                    if (current == null)
+                        throw new InvalidOperationException($"'{string.Join(".", segments.Take(i + 1))}' resolved to null.");
+                    currentType = current.GetType();
                     continue;
                 }
 
-                throw new MissingMemberException(type.FullName, segments[i]);
+                throw new MissingMemberException(currentType.FullName, segments[i]);
             }
 
             if (current == null)
-            {
-                report.Add("Resolved object is null.");
-                status = "Runtime object resolved to null.";
-                return;
-            }
+                throw new InvalidOperationException("The selected path resolved to null.");
 
             DumpManagedObject(current);
             status = $"Runtime object inspected: {current.GetType().FullName}";
