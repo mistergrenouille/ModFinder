@@ -208,20 +208,26 @@ public sealed class ExileDataImporter
 
     private static ZipArchiveEntry? FindJsonEntry(ZipArchive zip, string fileName)
     {
-        // Prefer the root game-export file. The archive also contains
-        // normalized/base_items.json, which is an array of normalized records;
-        // the raw game-export base_items.json is the keyed object expected by
-        // the cross-file joins below.
-        return zip.Entries.FirstOrDefault(e =>
+        // The archive may put all files beneath a version/game directory.
+        // Exclude normalized records at any depth: for example,
+        // "poe2-0.5.5.10/normalized/base_items.json" is still a normalized array,
+        // not the raw game-export object used by the cross-file joins below.
+        static bool IsNormalized(ZipArchiveEntry entry) =>
+            entry.FullName.Split('/', StringSplitOptions.RemoveEmptyEntries)
+                .Any(segment => string.Equals(segment, "normalized", StringComparison.OrdinalIgnoreCase));
+
+        var candidates = zip.Entries
+            .Where(e => !IsNormalized(e))
+            .ToArray();
+
+        return candidates.FirstOrDefault(e =>
                    string.Equals(e.FullName, fileName + ".min.json", StringComparison.OrdinalIgnoreCase))
-               ?? zip.Entries.FirstOrDefault(e =>
+               ?? candidates.FirstOrDefault(e =>
                    string.Equals(e.FullName, fileName + ".json", StringComparison.OrdinalIgnoreCase))
-               ?? zip.Entries.FirstOrDefault(e =>
-                   e.FullName.EndsWith("/" + fileName + ".min.json", StringComparison.OrdinalIgnoreCase) &&
-                   !e.FullName.StartsWith("normalized/", StringComparison.OrdinalIgnoreCase))
-               ?? zip.Entries.FirstOrDefault(e =>
-                   e.FullName.EndsWith("/" + fileName + ".json", StringComparison.OrdinalIgnoreCase) &&
-                   !e.FullName.StartsWith("normalized/", StringComparison.OrdinalIgnoreCase));
+               ?? candidates.FirstOrDefault(e =>
+                   e.FullName.EndsWith("/" + fileName + ".min.json", StringComparison.OrdinalIgnoreCase))
+               ?? candidates.FirstOrDefault(e =>
+                   e.FullName.EndsWith("/" + fileName + ".json", StringComparison.OrdinalIgnoreCase));
     }
 
     private static void VerifyManifestChecksums(IReadOnlyDictionary<string, byte[]> files)
