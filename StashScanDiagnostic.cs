@@ -1,0 +1,323 @@
+namespace ModFinder;
+
+using GameHelper.RemoteObjects.Components;
+using GameHelper.RemoteObjects.States.InGameStateObjects;
+using GameHelper.RemoteObjects.UiElement;
+using GameOffsets.Natives;
+using GameOffsets.Objects.UiElement;
+using System.Reflection;
+using System.Text;
+
+/// <summary>
+/// Diagnostic-only stash scanner adapted from the relevant scanning approach in StashUtility.
+/// It reads UI nodes and item entities but does not write to game memory or draw highlights.
+/// </summary>
+internal sealed class StashScanDiagnostic
+{
+    private const int ScanStartOffset = 0x20;
+    private const int ScanEndOffset = 0x600;
+    private const int MaxDepth = 14;
+    private const int MaxNodes = 1800;
+
+    private readonly object handle;
+    private readonly List<string> lines = new();
+    private readonly Dictionary<Type, MethodInfo> readMemoryMethods = new();
+    private readonly Dictionary<Type, MethodInfo> tryReadMemoryMethods = new();
+    private readonly Dictionary<Type, MethodInfo> readVectorMethods = new();
+    private readonly MethodInfo readStdWStringMethod;
+    private readonly HashSet<long> visitedNodes = new();
+    private readonly HashSet<long> visitedItems = new();
+
+    public int NodesScanned { get; private set; }
+    public string Status { get; private set; } = "Not run.";
+
+    public StashScanDiagnostic(object handle)
+    {
+        this.handle = handle;
+        var method = handle.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+            .FirstOrDefault(m => m.Name == "ReadStdWString" && m.GetParameters().Length == 1);
+        readStdWStringMethod = method ?? throw new MissingMethodException("GameHelper memory reader has no ReadStdWString method.");
+    }
+
+    public List<string> Run(IntPtr leftPanel)
+    {
+        lines.Clear();
+        lines.Add("Mod Finder — Active Stash / Item Entity Diagnostic");
+        lines.Add($"Date: {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
+        lines.Add($"LeftPanel: 0x{leftPanel.ToInt64():X}");
+        lines.Add("Method: StashUtility-style stash container discovery + item entity pointer validation.");
+        lines.Add($"Limits: depth {MaxDepth}, nodes {MaxNodes}, item pointer scan 0x{ScanStartOffset:X}..0x{ScanEndOffset:X}.");
+        lines.Add("Hidden descendants are traversed too; page visibility is not used to exclude stored items.");
+        lines.Add("");
+
+        var candidatePaths = new[]
+        {
+            new[] { 2, 0, 0, 0, 1, 1 },
+            new[] { 2, 0, 0, 0, 0, 1, 1 },
+        };
+        var foundAnyContainer = false;
+        var scannedRoots = new HashSet<long>();
+
+        foreach (var path in candidatePaths)
+        {
+            var pathText = string.Join("/", path);
+            IntPtr container;
+            try
+            {
+                container = ResolvePath(leftPanel, path);
+            }
+            catch (Exception ex)
+            {
+                lines.Add($"Candidate path {pathText}: READ ERROR {ex.GetType().Name}: {ex.Message}");
+                continue;
+            }
+
+            if (container == IntPtr.Zero)
+            {
+                lines.Add($"Candidate path {pathText}: unresolved.");
+                continue;
+            }
+
+            foundAnyContainer = true;
+            var containerData = ReadMemory<UiElementBaseOffset>(container);
+            var tabs = ReadVector<IntPtr>(containerData.ChildrensPtr);
+            lines.Add($"Candidate container LeftPanel/{pathText}: 0x{container.ToInt64():X}, children={tabs.Length}, visible={IsElementVisible(container)}, size=({containerData.UnscaledSize.X:0.##},{containerData.UnscaledSize.Y:0.##})");
+
+            var activeTabs = new List<(int Index, IntPtr Address)>();
+            for (var i = 0; i < tabs.Length; i++)
+            {
+                if (tabs[i] == IntPtr.Zero) continue;
+                var tabData = ReadMemory<UiElementBaseOffset>(tabs[i]);
+                var tabChildren = ReadVector<IntPtr>(tabData.ChildrensPtr);
+                var visible = IsElementVisible(tabs[i]);
+                lines.Add($"  Tab[{i}] addr=0x{tabs[i].ToInt64():X} visible={visible} localVisible={UiElementBaseFuncs.IsVisibleChecker(tabData.Flags)} children={tabChildren.Length} size=({tabData.UnscaledSize.X:0.##},{tabData.UnscaledSize.Y:0.##})");
+                if (visible) activeTabs.Add((i, tabs[i]));
+            }
+
+            if (activeTabs.Count == 0)
+            {
+                lines.Add("  No fully visible tab child found under this candidate container.");
+                lines.Add("");
+                continue;
+            }
+
+            foreach (var active in activeTabs)
+            {
+                if (!scannedRoots.Add(active.Address.ToInt64())) continue;
+                lines.Add($"\nScanning visible tab[{active.Index}] at 0x{active.Address.ToInt64():X} (including hidden descendants)");
+                var beforeItems = visitedItems.Count;
+                Walk(active.Address, $"LeftPanel/{pathText}/Tab[{active.Index}]", 0);
+                lines.Add($"Tab[{active.Index}] scan result: {visitedItems.Count - beforeItems} item entity/entities found.");
+            }
+            lines.Add("");
+        }
+
+        if (!foundAnyContainer)
+        {
+            lines.Add("Neither known stash-tab container path resolved. No item scan was attempted.");
+            lines.Add("Known paths came from StashUtility: LeftPanel/2/0/0/0/1/1 and LeftPanel/2/0/0/0/0/1/1.");
+        }
+
+        lines.Add("");
+        lines.Add($"TOTAL UI nodes inspected: {NodesScanned}");
+        lines.Add($"TOTAL unique item entities found: {visitedItems.Count}");
+        Status = foundAnyContainer
+            ? $"Stash diagnostic complete: {NodesScanned} UI nodes, {visitedItems.Count} item entities. Export the report."
+            : "Stash diagnostic complete: known stash containers did not resolve. Export the report.";
+        lines.Add($"Status: {Status}");
+        return lines;
+    }
+
+    private void Walk(IntPtr address, string path, int depth)
+    {
+        if (address == IntPtr.Zero || depth > MaxDepth || NodesScanned >= MaxNodes) return;
+        if (!visitedNodes.Add(address.ToInt64())) return;
+
+        UiElementBaseOffset data;
+        IntPtr[] children;
+        try
+        {
+            data = ReadMemory<UiElementBaseOffset>(address);
+            children = ReadVector<IntPtr>(data.ChildrensPtr);
+        }
+        catch (Exception ex)
+        {
+            lines.Add($"{path}: node read failed ({ex.GetType().Name}: {ex.Message})");
+            NodesScanned++;
+            return;
+        }
+
+        NodesScanned++;
+        var itemAddress = FindItemAddress(address);
+        if (itemAddress != IntPtr.Zero && visitedItems.Add(itemAddress.ToInt64()))
+        {
+            DumpItem(itemAddress, address, path, data);
+        }
+
+        for (var i = 0; i < children.Length && NodesScanned < MaxNodes; i++)
+        {
+            if (children[i] != IntPtr.Zero)
+                Walk(children[i], $"{path}/{i}", depth + 1);
+        }
+    }
+
+    private void DumpItem(IntPtr itemAddress, IntPtr uiNodeAddress, string uiPath, UiElementBaseOffset node)
+    {
+        lines.Add("");
+        lines.Add($"ITEM FOUND at UI node: {uiPath}");
+        lines.Add($"  UI node: 0x{uiNodeAddress.ToInt64():X} | localVisible={UiElementBaseFuncs.IsVisibleChecker(node.Flags)} | size=({node.UnscaledSize.X:0.##},{node.UnscaledSize.Y:0.##})");
+        lines.Add($"  Entity address: 0x{itemAddress.ToInt64():X}");
+        try
+        {
+            var item = Activator.CreateInstance(
+                typeof(Item), BindingFlags.Instance | BindingFlags.NonPublic, null,
+                new object[] { itemAddress }, null) as Item;
+            if (item == null)
+            {
+                lines.Add("  Item wrapper creation failed.");
+                return;
+            }
+            lines.Add($"  Valid: {item.IsValid}");
+            lines.Add($"  Entity path: {item.Path}");
+            if (item.TryGetComponent<GameHelper.RemoteObjects.Components.Base>(out var baseComponent))
+            {
+                lines.Add($"  Base display name: {baseComponent.BaseItemName}");
+                lines.Add($"  Base internal name: {baseComponent.InternalName}");
+            }
+            if (item.TryGetComponent<Mods>(out var mods))
+            {
+                lines.Add($"  Rarity: {mods.Rarity}");
+                AddMods("Implicit", mods.ImplicitMods);
+                AddMods("Explicit", mods.ExplicitMods);
+                AddMods("Enchant", mods.EnchantMods);
+                AddMods("Hellscape/Crucible", mods.HellscapeMods);
+            }
+            else
+            {
+                lines.Add("  Mods component: absent");
+            }
+            if (item.TryGetComponent<ObjectMagicProperties>(out var magic))
+                AddMods("ObjectMagicProperties", magic.Mods);
+        }
+        catch (Exception ex)
+        {
+            lines.Add($"  Item read failed: {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    private void AddMods(string label, List<(string name, (float value0, float value1) values)> mods)
+    {
+        if (mods == null || mods.Count == 0) return;
+        lines.Add($"  {label} mods ({mods.Count}):");
+        foreach (var mod in mods)
+            lines.Add($"    - {mod.name} | values=({FormatFloat(mod.values.value0)}, {FormatFloat(mod.values.value1)})");
+    }
+
+    private static string FormatFloat(float value) => float.IsNaN(value) ? "NaN" : value.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+
+    private IntPtr FindItemAddress(IntPtr elementAddress)
+    {
+        for (var offset = ScanStartOffset; offset + IntPtr.Size <= ScanEndOffset; offset += IntPtr.Size)
+        {
+            if (!TryReadMemory(elementAddress + offset, out IntPtr candidate)) continue;
+            if (IsValidItemEntity(candidate)) return candidate;
+        }
+        return IntPtr.Zero;
+    }
+
+    private bool IsValidItemEntity(IntPtr address)
+    {
+        if (!IsUserPointer(address)) return false;
+        try
+        {
+            if (!TryReadMemory(address + 0x08, out IntPtr details) || !IsUserPointer(details)) return false;
+            if (!TryReadMemory(details + 0x08, out StdWString name)) return false;
+            var path = ReadStdWString(name);
+            return path.StartsWith("Metadata/Items", StringComparison.Ordinal);
+        }
+        catch { return false; }
+    }
+
+    private bool IsElementVisible(IntPtr address)
+    {
+        var current = address;
+        for (var depth = 0; current != IntPtr.Zero && depth < 20; depth++)
+        {
+            if (!TryReadMemory(current, out UiElementBaseOffset data)) return false;
+            if (data.Self != IntPtr.Zero && data.Self != current) return false;
+            if (!UiElementBaseFuncs.IsVisibleChecker(data.Flags)) return false;
+            current = data.ParentPtr;
+        }
+        return current == IntPtr.Zero;
+    }
+
+    private IntPtr ResolvePath(IntPtr root, int[] path)
+    {
+        var current = root;
+        foreach (var index in path)
+        {
+            if (current == IntPtr.Zero) return IntPtr.Zero;
+            var data = ReadMemory<UiElementBaseOffset>(current);
+            var children = ReadVector<IntPtr>(data.ChildrensPtr);
+            if (index < 0 || index >= children.Length) return IntPtr.Zero;
+            current = children[index];
+        }
+        return current;
+    }
+
+    private T ReadMemory<T>(IntPtr address) where T : unmanaged
+    {
+        if (!readMemoryMethods.TryGetValue(typeof(T), out var method))
+        {
+            method = handle.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                .First(m => m.Name == "ReadMemory" && m.IsGenericMethod && m.GetParameters().Length == 1)
+                .MakeGenericMethod(typeof(T));
+            readMemoryMethods[typeof(T)] = method;
+        }
+        return (T)method.Invoke(handle, new object[] { address })!;
+    }
+
+    private bool TryReadMemory<T>(IntPtr address, out T value) where T : unmanaged
+    {
+        value = default;
+        try
+        {
+            if (!tryReadMemoryMethods.TryGetValue(typeof(T), out var method))
+            {
+                method = handle.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                    .First(m => m.Name == "TryReadMemory" && m.IsGenericMethod && m.GetParameters().Length == 2)
+                    .MakeGenericMethod(typeof(T));
+                tryReadMemoryMethods[typeof(T)] = method;
+            }
+            var args = new object[] { address, default(T) };
+            var ok = (bool)method.Invoke(handle, args)!;
+            value = (T)args[1];
+            return ok;
+        }
+        catch { return false; }
+    }
+
+    private T[] ReadVector<T>(StdVector vector) where T : unmanaged
+    {
+        if (!readVectorMethods.TryGetValue(typeof(T), out var method))
+        {
+            method = handle.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                .First(m => m.Name == "ReadStdVector" && m.IsGenericMethod)
+                .MakeGenericMethod(typeof(T));
+            readVectorMethods[typeof(T)] = method;
+        }
+        return (T[])method.Invoke(handle, new object[] { vector })!;
+    }
+
+    private string ReadStdWString(StdWString value)
+    {
+        try { return readStdWStringMethod.Invoke(handle, new object[] { value }) as string ?? string.Empty; }
+        catch { return string.Empty; }
+    }
+
+    private static bool IsUserPointer(IntPtr ptr)
+    {
+        var value = unchecked((ulong)ptr.ToInt64());
+        return value >= 0x10000 && value <= 0x00007FFFFFFFFFFF;
+    }
+}

@@ -3,6 +3,7 @@ namespace ModFinder;
 using GameHelper;
 using GameHelper.Plugin;
 using GameHelper.RemoteObjects.UiElement;
+using GameHelper.RemoteObjects.States.InGameStateObjects;
 using GameOffsets.Objects.UiElement;
 using GameOffsets.Natives;
 using ImGuiNET;
@@ -56,6 +57,9 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         ImGui.SameLine();
         if (ImGui.Button("Scan subtree"))
             ScanSubtree();
+        ImGui.SameLine();
+        if (ImGui.Button("Scan active stash + items"))
+            ScanActiveStash();
 
         ImGui.Separator();
         ImGui.TextUnformatted("Runtime object explorer (managed wrapper metadata)");
@@ -141,6 +145,30 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
 
         rootAddress = $"0x{root.ToInt64():X}";
         return root;
+    }
+
+
+    private void ScanActiveStash()
+    {
+        report.Clear();
+        nodesScanned = 0;
+        try
+        {
+            if (handle == null) InitializeReader();
+            if (handle == null) return;
+
+            var root = GetRoot();
+            var scanner = new StashScanDiagnostic(handle);
+            var scanLines = scanner.Run(root);
+            report.AddRange(scanLines);
+            nodesScanned = scanner.NodesScanned;
+            status = scanner.Status;
+        }
+        catch (Exception ex)
+        {
+            status = $"Stash scan failed: {ex.GetType().Name}: {ex.Message}";
+            report.Add(status);
+        }
     }
 
     private void InspectSelectedNode(bool includeChildren)
