@@ -554,7 +554,10 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         {
             ImGui.PushID($"{category}-stash-tab-{tab.Index}");
             var selected = selectedTabs.Contains(tab.Index);
-            var label = $"Tab {tab.Index + 1} ({tab.Type})";
+            var displayName = string.IsNullOrWhiteSpace(tab.Name)
+                ? $"Tab {tab.Index + 1}"
+                : $"Tab {tab.Index + 1}: {tab.Name}";
+            var label = $"{displayName} ({tab.Type})";
             if (ImGui.Checkbox(label, ref selected))
             {
                 if (selected && !selectedTabs.Contains(tab.Index))
