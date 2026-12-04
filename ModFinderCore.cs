@@ -213,7 +213,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         }
 
         ImGui.Separator();
-        var UINodeReportVisible = ImGui.BeginChild("UINodeReport", new Vector2(0, 420), ImGuiChildFlags.Borders))
+        var UINodeReportVisible = ImGui.BeginChild("UINodeReport", new Vector2(0, 420), ImGuiChildFlags.Borders);
         
         try
         {
@@ -354,7 +354,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             .ToList();
 
         ImGui.Text($"Showing {explicitEntries.Count:N0} of {selectedBase.ModifierPools.Count:N0} entries.");
-        var ModFinderExplicitListVisible = ImGui.BeginChild("ModFinderExplicitList", new Vector2(0, 260), ImGuiChildFlags.Borders))
+        var ModFinderExplicitListVisible = ImGui.BeginChild("ModFinderExplicitList", new Vector2(0, 260), ImGuiChildFlags.Borders);
         
         try
         {
@@ -411,7 +411,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             .ToList();
 
         ImGui.Text($"Showing {implicitEntries.Count:N0} of {selectedBase.ImplicitModifierIds.Count:N0} references.");
-        var ModFinderImplicitListVisible = ImGui.BeginChild("ModFinderImplicitList", new Vector2(0, 180), ImGuiChildFlags.Borders))
+        var ModFinderImplicitListVisible = ImGui.BeginChild("ModFinderImplicitList", new Vector2(0, 180), ImGuiChildFlags.Borders);
         
         try
         {
