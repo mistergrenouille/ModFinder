@@ -2846,15 +2846,13 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
 
             DrawRawModifierValueGroup("Implicit", data.Details0.Mods.ImplicitMods, modsComponent.ImplicitMods);
 
-            // The four Waystone area bonuses are aggregate totals contributed
-            // by multiple explicit modifiers. Keep this experimental summary
-            // separate from the individual modifier descriptions.
+            // Waystone area bonuses are hidden contributions on both explicit
+            // and implicit modifiers. Sum both groups independently of GameHelper's
+            // aggregate-stat API; this is the same model used by Search Builder.
             var aggregateWaystoneBonuses = new Dictionary<string, long>(StringComparer.Ordinal);
             DrawRawModifierValueGroup("Explicit", data.Details0.Mods.ExplicitMods, modsComponent.ExplicitMods, aggregateTotals: aggregateWaystoneBonuses);
+            DrawRawModifierValueGroup("Implicit", data.Details0.Mods.ImplicitMods, modsComponent.ImplicitMods, aggregateTotals: aggregateWaystoneBonuses);
             DrawAggregateWaystoneBonuses(aggregateWaystoneBonuses);
-
-            DrawRawModifierValueGroup("Enchant", data.Details0.Mods.EnchantMods, modsComponent.EnchantMods);
-            DrawRawModifierValueGroup("Hellscape / Crucible", data.Details0.Mods.HellscapeMods, modsComponent.HellscapeMods, data.Details0.Mods.CrucibleMods);
             ImGui.TreePop();
         }
         catch (Exception ex)
@@ -2997,14 +2995,22 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         IReadOnlyList<int> runtimeValues,
         Dictionary<string, long> totals)
     {
-        if (modifier.Raw["stats"] is not JsonArray stats ||
-            stats.Count != runtimeValues.Count)
+        if (modifier.Raw["stats"] is not JsonArray stats)
             return;
 
-        for (var index = 0; index < stats.Count; index++)
+        // Game data can include display-only dummy stats. They do not have a
+        // corresponding runtime value, so map values against meaningful stats.
+        var meaningfulStats = stats.OfType<JsonObject>()
+            .Where(stat => !string.Equals(
+                stat["id"]?.ToString(), "dummy_stat_display_nothing", StringComparison.Ordinal))
+            .ToArray();
+        if (meaningfulStats.Length != runtimeValues.Count)
+            return;
+
+        for (var index = 0; index < meaningfulStats.Length; index++)
         {
-            if (stats[index] is not JsonObject stat ||
-                stat["id"] is not JsonValue idNode ||
+            var stat = meaningfulStats[index];
+            if (stat["id"] is not JsonValue idNode ||
                 !idNode.TryGetValue<string>(out var statId))
                 continue;
 
@@ -3028,7 +3034,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         if (!ImGui.TreeNode("Aggregate Waystone area bonuses (experimental)"))
             return;
 
-        ImGui.TextWrapped("Totals are summed from matching stat IDs across explicit modifiers. Only modifiers with an exact ExileData stat-count/runtime-value-count match are included.");
+        ImGui.TextWrapped("Totals are summed from matching stat IDs across explicit and implicit modifiers. Enchant and Hellscape/Crucible groups are intentionally excluded. A contribution is included only when its runtime values can be mapped unambiguously to the ExileData stat definitions.");
         foreach (var entry in WaystoneAreaBonusLabels)
         {
             if (totals.TryGetValue(entry.Key, out var value))
