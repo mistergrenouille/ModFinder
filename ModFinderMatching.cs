@@ -17,16 +17,10 @@ public static class ModFinderModifierCatalog
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(itemBase);
 
-        // Waystone map bonuses are represented by map-stat modifiers in ExileData.
-        // They are configured through the four dedicated target boxes, not as
-        // regular explicit affixes. Exclude any pool modifier containing one.
-        var implicitIds = itemBase.ImplicitModifierIds.ToHashSet(StringComparer.Ordinal);
-        var isWaystone = itemBase.ItemClassName.Contains("Waystone", StringComparison.OrdinalIgnoreCase) ||
-                         itemBase.ItemClassId.Contains("Waystone", StringComparison.OrdinalIgnoreCase);
-        // Exclude only the four area-wide Waystone stats configured by the
-        // dedicated target boxes. Do not blanket-filter "map_*": ordinary
-        // Waystone affixes also use map-prefixed stat IDs.
-        var waystoneTargetStatIds = new HashSet<string>(StringComparer.Ordinal)
+        // These four area-wide map stats have dedicated target controls in
+        // Search Builder. Keep the underlying Waystone modifier selectable,
+        // but omit those extra area-stat lines from its displayed affix text.
+        var waystoneAreaStatIds = new HashSet<string>(StringComparer.Ordinal)
         {
             "map_item_drop_rarity_+%_final_from_map",
             "map_pack_size_+%_final_from_map",
@@ -37,11 +31,12 @@ public static class ModFinderModifierCatalog
             .Replace("_+_", "_+%_", StringComparison.Ordinal)
             .Replace("_-_", "_-%_", StringComparison.Ordinal);
 
+        var implicitIds = itemBase.ImplicitModifierIds.ToHashSet(StringComparer.Ordinal);
+        var isWaystone = itemBase.ItemClassName.Contains("Waystone", StringComparison.OrdinalIgnoreCase) ||
+                         itemBase.ItemClassId.Contains("Waystone", StringComparison.OrdinalIgnoreCase);
         var pools = itemBase.ModifierPools
             .Where(pool => snapshot.Modifiers.ContainsKey(pool.ModifierId) &&
-                           !implicitIds.Contains(pool.ModifierId) &&
-                           (!isWaystone || !snapshot.Modifiers[pool.ModifierId].StatIds
-                               .Any(statId => waystoneTargetStatIds.Contains(CanonicalStatId(statId)))))
+                           !implicitIds.Contains(pool.ModifierId))
             .GroupBy(pool => pool.ModifierId, StringComparer.Ordinal)
             .Select(group => group.OrderBy(pool => pool.RequiredLevel).First());
 
@@ -54,7 +49,10 @@ public static class ModFinderModifierCatalog
                 !string.Equals(affixType, generation, StringComparison.OrdinalIgnoreCase))
                 continue;
 
-            var effects = snapshot.FormatModifierStats(modifier)
+            var formattedStats = isWaystone
+                ? snapshot.FormatModifierStats(modifier, waystoneAreaStatIds)
+                : snapshot.FormatModifierStats(modifier);
+            var effects = formattedStats
                 .Where(IsPlayerFacingEffect)
                 .Distinct(StringComparer.Ordinal)
                 .ToArray();
