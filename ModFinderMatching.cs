@@ -1,6 +1,7 @@
 namespace ModFinder;
 
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 
 /// <summary>
 /// Builds player-facing modifier choices from the imported ExileData definitions.
@@ -115,8 +116,11 @@ public static class ModFinderModifierCatalog
                             MaximumRoll = related.Max(candidate => candidate.MaximumRoll!.Value)
                         };
                     }).ToArray();
+                    var mergedDisplayText = MergeDisplayRanges(
+                        strongest.DisplayText, strongest.StatRanges, mergedRanges);
                     return strongest with
                     {
+                        DisplayText = mergedDisplayText,
                         StatRanges = mergedRanges,
                         Tier = 0,
                         VariantModifierIds = variants.Select(option => option.ModifierId).ToArray(),
@@ -135,6 +139,34 @@ public static class ModFinderModifierCatalog
             .ThenBy(option => option.ModifierId, StringComparer.Ordinal)
             .ToArray();
     }
+
+    private static string MergeDisplayRanges(
+        string displayText,
+        IReadOnlyList<ModFinderStatRange> originalRanges,
+        IReadOnlyList<ModFinderStatRange> mergedRanges)
+    {
+        var replacements = originalRanges.Zip(mergedRanges)
+            .Where(pair => pair.First.MinimumRoll.HasValue && pair.First.MaximumRoll.HasValue &&
+                           pair.Second.MinimumRoll.HasValue && pair.Second.MaximumRoll.HasValue)
+            .Select(pair => (
+                OldMin: pair.First.MinimumRoll!.Value,
+                OldMax: pair.First.MaximumRoll!.Value,
+                NewMin: pair.Second.MinimumRoll!.Value,
+                NewMax: pair.Second.MaximumRoll!.Value))
+            .Where(pair => pair.OldMin != pair.NewMin || pair.OldMax != pair.NewMax)
+            .ToArray();
+
+        foreach (var replacement in replacements)
+        {
+            var oldRange = $"{FormatRoll(replacement.OldMin)}-{FormatRoll(replacement.OldMax)}";
+            var newRange = $"{FormatRoll(replacement.NewMin)}-{FormatRoll(replacement.NewMax)}";
+            displayText = displayText.Replace(oldRange, newRange, StringComparison.Ordinal);
+        }
+        return displayText;
+    }
+
+    private static string FormatRoll(double value) =>
+        value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
 
     private static string GetRelicStatGroup(ModFinderModifierOption option) =>
         option.StatIds.Count == 0
