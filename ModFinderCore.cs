@@ -625,7 +625,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
 
         ImGui.TableSetupColumn("Modifier", ImGuiTableColumnFlags.WidthStretch);
         ImGui.TableSetupColumn("Target", ImGuiTableColumnFlags.WidthFixed, 250);
-        ImGui.TableSetupColumn("Value", ImGuiTableColumnFlags.WidthFixed, 90);
+        ImGui.TableSetupColumn("Value", ImGuiTableColumnFlags.WidthFixed, 125);
         ImGui.TableSetupColumn("", ImGuiTableColumnFlags.WidthFixed, 72);
         ImGui.TableHeadersRow();
 
@@ -665,7 +665,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                     builderModifierTargetValues[id] = target;
 
                 ImGui.TableSetColumnIndex(2);
-                ImGui.SetNextItemWidth(-1);
+                ImGui.SetNextItemWidth(68);
                 ImGui.InputInt("##builder-target-value", ref target, 0, 0);
                 target = Math.Clamp(target, min, max);
                 builderModifierTargetValues[id] = target;
