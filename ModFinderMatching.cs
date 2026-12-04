@@ -40,6 +40,8 @@ public static class ModFinderModifierCatalog
             .GroupBy(pool => pool.ModifierId, StringComparer.Ordinal)
             .Select(group => group.OrderBy(pool => pool.RequiredLevel).First());
 
+        var isTablet = itemBase.ItemClassName.Contains("Tablet", StringComparison.OrdinalIgnoreCase) ||
+                       itemBase.ItemClassId.Contains("Tablet", StringComparison.OrdinalIgnoreCase);
         var options = new List<ModFinderModifierOption>();
         foreach (var pool in pools)
         {
@@ -67,10 +69,15 @@ public static class ModFinderModifierCatalog
             // Keep those choices available instead of silently dropping most of
             // the class. Prefer the exported mod text; use stat IDs only as a
             // clearly labelled last-resort diagnostic.
-            var displayEffects = effects.Length > 0
-                ? effects
-                : modifier.Text.Where(text => !string.IsNullOrWhiteSpace(text))
-                    .Distinct(StringComparer.Ordinal).ToArray();
+            var untranslatedEffects = formattedStats.Any(line =>
+                line.StartsWith("Untranslated stat:", StringComparison.OrdinalIgnoreCase) ||
+                line.StartsWith("Grouped stat translation unavailable:", StringComparison.OrdinalIgnoreCase));
+            var exportedText = snapshot.FormatModifierText(modifier)
+                .Where(text => !string.IsNullOrWhiteSpace(text))
+                .Distinct(StringComparer.Ordinal).ToArray();
+            var displayEffects = isTablet && untranslatedEffects && exportedText.Length > 0
+                ? exportedText
+                : effects.Length > 0 ? effects : exportedText;
             if (displayEffects.Length == 0)
             {
                 displayEffects = modifier.StatSummaries
@@ -235,6 +242,11 @@ public static class ModFinderModifierCatalog
                line.Contains("more chance of Monster Modifiers", StringComparison.OrdinalIgnoreCase);
     }
 
+    public static bool HasVariableNumericRoll(ModFinderModifierOption option) =>
+        option.StatRanges.Any(range => range.MinimumRoll.HasValue && range.MaximumRoll.HasValue &&
+                                       range.MinimumRoll.Value != range.MaximumRoll.Value) &&
+        Regex.IsMatch(option.DisplayText, @"\d");
+
     private static IReadOnlyList<ModFinderStatRange> ReadStatRanges(ExileDataModifier modifier)
     {
         if (modifier.Raw["stats"] is not JsonArray stats)
@@ -358,8 +370,9 @@ public static class ModFinderMatcher
         if (criteria.Count == 0)
             return true;
 
-        bool IsSatisfied(ModFinderModifierCriterion criterion)
+        IReadOnlyList<string> SatisfiedCandidateIds(ModFinderModifierCriterion criterion)
         {
+            var satisfied = new List<string>();
             var candidateIds = new[] { criterion.ModifierId }
                 .Concat(criterion.AlternativeModifierIds ?? [])
                 .Distinct(StringComparer.Ordinal);
@@ -369,17 +382,21 @@ public static class ModFinderMatcher
                     (includeImplicit && item.ImplicitModifierIds.Contains(candidateId));
                 if (!present) continue;
                 if (criterion.MinimumValues == null || criterion.MinimumValues.Count == 0)
-                    return true;
+                {
+                    satisfied.Add(candidateId);
+                    continue;
+                }
                 if (item.ModifierStatValues.TryGetValue(candidateId, out var modifierValues) &&
                     criterion.MinimumValues.All(threshold =>
                         modifierValues.TryGetValue(threshold.Key, out var actual) && actual >= threshold.Value))
-                    return true;
+                    satisfied.Add(candidateId);
             }
-            return false;
+            return satisfied;
         }
 
+        var satisfiedByCriterion = criteria.Select(SatisfiedCandidateIds).ToArray();
         if (mode == ModFinderMatchMode.Any)
-            return criteria.Any(IsSatisfied);
+            return satisfiedByCriterion.Any(ids => ids.Count > 0);
 
         var required = mode == ModFinderMatchMode.All
             ? criteria.Count
@@ -387,21 +404,29 @@ public static class ModFinderMatcher
         if (required == 0)
             return true;
 
-        // A physical affix may satisfy only one selected criterion. Use a
-        // distinct assignment rather than counting repeated matches to the same ID.
-        var candidates = criteria
-            .Select((criterion, index) => (criterion, index))
-            .Where(entry => IsSatisfied(entry.criterion))
-            .GroupBy(entry => entry.criterion.ModifierId, StringComparer.Ordinal)
-            .Select(group => group.First())
-            .ToArray();
+        var assignedCriterionByModifier = new Dictionary<string, int>(StringComparer.Ordinal);
+        bool TryAssign(int criterionIndex, HashSet<string> visited)
+        {
+            foreach (var modifierId in satisfiedByCriterion[criterionIndex])
+            {
+                if (!visited.Add(modifierId))
+                    continue;
+                if (!assignedCriterionByModifier.TryGetValue(modifierId, out var previousCriterion) ||
+                    TryAssign(previousCriterion, visited))
+                {
+                    assignedCriterionByModifier[modifierId] = criterionIndex;
+                    return true;
+                }
+            }
+            return false;
+        }
 
-        // For All, every criterion must be satisfied and duplicate IDs cannot
-        // masquerade as multiple independent affixes.
-        if (mode == ModFinderMatchMode.All)
-            return candidates.Length == criteria.Count;
+        var matched = 0;
+        for (var index = 0; index < criteria.Count; index++)
+            if (TryAssign(index, new HashSet<string>(StringComparer.Ordinal)))
+                matched++;
 
-        return candidates.Length >= required;
+        return matched >= required;
     }
 
     public static bool MatchesAreaThresholds(
