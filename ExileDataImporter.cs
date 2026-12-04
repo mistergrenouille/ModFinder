@@ -839,6 +839,30 @@ public sealed class ExileDataSnapshot
     public IReadOnlyDictionary<string, JsonObject> StatTranslations { get; }
     public IReadOnlyDictionary<string, JsonObject> StatValueHandlers { get; }
 
+    private static string? ReadString(JsonObject obj, string key) =>
+        obj[key] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+
+    private static double? ReadNumber(JsonNode? node)
+    {
+        if (node is not JsonValue)
+            return null;
+
+        return double.TryParse(node.ToJsonString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var value)
+            ? value
+            : null;
+    }
+
+    private static IReadOnlyList<string> ReadStringArray(JsonNode? node)
+    {
+        if (node is not JsonArray array)
+            return [];
+
+        return array.Select(ReadStringValue).Where(value => value != null).Cast<string>().ToArray();
+    }
+
+    private static string? ReadStringValue(JsonNode? node) =>
+        node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+
     public int BasesWithModifierPools => Bases.Values.Count(itemBase => itemBase.ModifierPools.Count > 0);
     public int BasesWithoutModifierPools => Bases.Count - BasesWithModifierPools;
     public int ImplicitReferenceCount => Bases.Values.Sum(itemBase => itemBase.ImplicitModifierIds.Count);
