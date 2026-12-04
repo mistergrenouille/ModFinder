@@ -280,6 +280,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         ExplicitMatchAllStatIds = requireAllStatIds,
         ExplicitGeneration = explicitGenerationFilter,
         ExplicitDomain = explicitDomainFilter,
+        IncludeDomainlessExplicitModifiers = includeDomainlessExplicitModifiers,
         ExplicitMinimumLevel = explicitMinimumRequiredLevel,
         ExplicitMaximumLevel = explicitMaximumRequiredLevel,
         ImplicitText = implicitModifierSearchText,
@@ -303,6 +304,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         requireAllStatIds = profile.ExplicitMatchAllStatIds;
         explicitGenerationFilter = profile.ExplicitGeneration ?? "All";
         explicitDomainFilter = profile.ExplicitDomain ?? "All";
+        includeDomainlessExplicitModifiers = profile.IncludeDomainlessExplicitModifiers;
         explicitMinimumRequiredLevel = Math.Clamp(profile.ExplicitMinimumLevel, 0, 100);
         explicitMaximumRequiredLevel = Math.Clamp(profile.ExplicitMaximumLevel, 0, 100);
         implicitModifierSearchText = profile.ImplicitText ?? string.Empty;
