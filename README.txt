@@ -1,31 +1,46 @@
-# ModFinder ExileData importer patch
+# ModFinder — PoE2 ExileData browser
 
-This patch adds `ExileDataImporter.cs` as a data-only importer/index layer.
+ModFinder imports the published ExileData dataset and provides an in-plugin browser for
+PoE2 item bases, explicit modifier pools, and base implicit modifiers.
 
-## What it does
+## Data import
 
-- Reads ExileData's published `index.json` and selects the latest published PoE2 patch.
-- Downloads the dataset ZIP and verifies the byte count and SHA-256 published in the index.
-- Extracts `base_items`, `item_classes`, `mods`, `mods_by_base`, `stats`, `tags`, and `tag_details`.
-- Builds a base index by joining `base_items.item_class` to `item_classes`, then matching
-  `mods_by_base` using the plural item-class name and the exact comma-joined base tags.
-- Keeps base implicit modifier IDs separate from the explicit modifier pool.
-- Retains raw JSON for bases, modifiers, item classes, stats and tags.
-- Does not hard-code Waystone or Tablet item classes; all exported item classes and bases
-  are indexed, so newly introduced tablet classes/bases are discovered from the dataset.
+- Reads ExileData's published index and selects the latest published PoE2 dataset.
+- Downloads the dataset ZIP and verifies the published byte count and SHA-256.
+- Extracts base items, item classes, modifiers, modifier pools, stats, tags, tag details,
+  keywords, stat translations, and stat value handlers.
+- Joins base items to item classes and resolves explicit pools using the dataset's
+  item-class and base-tag keys.
+- Keeps explicit modifier pools separate from base implicit modifier references.
+- Retains raw JSON for data inspection and stat rendering.
+- Uses a local cache; invalid or incomplete newest cache entries are skipped in favour
+  of older valid entries. New imports are validated before being committed to cache.
+- Loads/imports asynchronously so the settings UI remains responsive.
 
-## Integration notes
+## Browser
 
-The source is designed for the existing `net10.0-windows` project and uses only BCL APIs.
-It intentionally does not modify `ModFinderCore.cs`, `ModFinderSettings.cs`,
-`StashScanDiagnostic.cs`, or `.github/workflows/build.yml`.
+- Browse bases by item class, then select an individual base.
+- Search explicit and implicit modifiers independently by text/ID, stat IDs, and groups.
+- Filter explicit and implicit pools independently by generation type and domain.
+- Filter explicit pool entries by required level.
+- Compare explicit and implicit modifier availability between two bases.
+- Search modifier availability across every imported base and item class, including
+  whether each match is an explicit pool entry, a base implicit, or both.
+- Render translated stat descriptions where ExileData provides the required data;
+  unresolved translations and modifier IDs remain visible for diagnosis.
+- Discover tablet-like and Waystone-like candidates heuristically from the imported
+  item-class names, IDs, and tags. These are diagnostics, not hard-coded item lists.
 
-The next integration step is to add an asynchronous UI action in `ModFinderCore` that calls
-`ImportLatestAsync`, displays progress/status, and hands the resulting `ExileDataSnapshot`
-to the item-mod search UI.
+## Build
 
-## Verification limitation
+The GitHub Actions workflow builds against GameHelper v1.5.11 with .NET 10 and uploads
+the compiled plugin DLL as a workflow artifact. Pushes to `main` and `feature/**`
+branches and pull requests targeting `main` trigger the build; manual dispatch is
+also available.
 
-The GitHub App connection returned HTTP 403 (`Resource not accessible by integration`)
-when creating a feature branch. Therefore this patch is provided as a local source bundle;
-it has not been committed to the repository or built against the GameHelper dependency.
+## Scope and limitations
+
+This is currently a data browser and diagnostic foundation, not yet a complete in-game
+item-highlighting/profile engine. ExileData's exported data and joins determine what can
+be discovered; heuristic tablet/Waystone matching is intended to expose candidates and
+coverage gaps rather than assert game semantics.
