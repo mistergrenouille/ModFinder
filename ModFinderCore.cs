@@ -656,6 +656,9 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         if (ImGui.Button($"Refresh stash tabs##{category}"))
             RefreshAvailableStashTabs();
         ImGui.SameLine();
+        if (ImGui.Button($"Export stash UI diagnostic##{category}"))
+            ExportStashUiDiagnostic();
+        ImGui.SameLine();
         ImGui.TextDisabled(stashTabDiscoveryStatus);
 
         if (availableStashTabs.Count == 0)
@@ -707,6 +710,39 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
 
         if (selectedKeys.Count == 0)
             ImGui.TextColored(new Vector4(1f, 0.75f, 0.25f, 1f), "No tabs selected — this category is disabled for live evaluation.");
+    }
+
+    private void ExportStashUiDiagnostic()
+    {
+        try
+        {
+            if (handle == null)
+                InitializeReader();
+            if (handle == null)
+            {
+                stashTabDiscoveryStatus = "Game memory reader unavailable.";
+                return;
+            }
+
+            var root = GetStashRoot();
+            if (root == IntPtr.Zero)
+            {
+                stashTabDiscoveryStatus = "Open the stash before exporting its UI diagnostic.";
+                return;
+            }
+
+            var scanner = new StashScanDiagnostic(handle);
+            var lines = scanner.RunTabMetadataDiagnostic(root);
+            var directory = Path.Combine(DllDirectory, "config");
+            Directory.CreateDirectory(directory);
+            var filePath = Path.Combine(directory, "stash_tab_ui_diagnostic.txt");
+            File.WriteAllLines(filePath, lines, Encoding.UTF8);
+            stashTabDiscoveryStatus = $"Diagnostic saved: {filePath}";
+        }
+        catch (Exception ex)
+        {
+            stashTabDiscoveryStatus = $"Diagnostic export failed: {ex.GetType().Name}: {ex.Message}";
+        }
     }
 
     private void RefreshAvailableStashTabs()
