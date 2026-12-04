@@ -30,7 +30,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     private readonly ExileDataImporter exileDataImporter = new();
     private readonly ConcurrentQueue<string> exileDataProgress = new();
     private CancellationTokenSource? exileDataCancellation;
-    private Task<ExileDataSnapshot>? exileDataImportTask;
+    private Task<ExileDataSnapshot?>? exileDataImportTask;
     private ExileDataSnapshot? exileDataSnapshot;
     private string exileDataStatus = "Not imported yet.";
 
