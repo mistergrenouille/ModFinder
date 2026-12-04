@@ -40,8 +40,6 @@ public static class ModFinderModifierCatalog
             .GroupBy(pool => pool.ModifierId, StringComparer.Ordinal)
             .Select(group => group.OrderBy(pool => pool.RequiredLevel).First());
 
-        var isTablet = itemBase.ItemClassName.Contains("Tablet", StringComparison.OrdinalIgnoreCase) ||
-                       itemBase.ItemClassId.Contains("Tablet", StringComparison.OrdinalIgnoreCase);
         var options = new List<ModFinderModifierOption>();
         foreach (var pool in pools)
         {
@@ -69,9 +67,6 @@ public static class ModFinderModifierCatalog
             // Keep those choices available instead of silently dropping most of
             // the class. Prefer the exported mod text; use stat IDs only as a
             // clearly labelled last-resort diagnostic.
-            var untranslatedEffects = formattedStats.Any(line =>
-                line.StartsWith("Untranslated stat:", StringComparison.OrdinalIgnoreCase) ||
-                line.StartsWith("Grouped stat translation unavailable:", StringComparison.OrdinalIgnoreCase));
             var exportedText = snapshot.FormatModifierText(modifier)
                 .Where(text => !string.IsNullOrWhiteSpace(text))
                 .Distinct(StringComparer.Ordinal).ToArray();
