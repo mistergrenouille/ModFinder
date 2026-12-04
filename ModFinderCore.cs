@@ -1287,8 +1287,10 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 SaveSettings();
             }
             ImGui.SameLine();
-            var color = UnpackFilterColor(filter.ColorRgba);
-            ImGui.ColorButton("##filter-color", color, ImGuiColorEditFlags.NoTooltip | ImGuiColorEditFlags.NoDragDrop, new Vector2(22, 18));
+            ImGui.ColorButton("##filter-color",
+                UnpackFilterColor(filter.ColorRgba),
+                ImGuiColorEditFlags.NoTooltip | ImGuiColorEditFlags.NoDragDrop,
+                new Vector2(22, 18));
             ImGui.SameLine();
             ImGui.TextUnformatted(filter.Name);
             ImGui.SameLine();
@@ -1297,6 +1299,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 selectedSearchProfileIndex = entry.Index;
                 searchProfileName = filter.Name;
                 ApplySearchProfile(filter);
+                SaveBuilderCategoryState(category);
             }
             ImGui.PopID();
         }
@@ -1313,52 +1316,48 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             var name = searchProfileName.Trim();
             if (name.Length > 0)
             {
+                // The name is the key within this category. Saving an existing
+                // name replaces that filter; a different name creates another,
+                // regardless of which filter was last loaded into the editor.
+                var existingIndex = Settings.SearchProfiles.FindIndex(filter =>
+                    string.Equals(filter.BuilderCategory, category, StringComparison.Ordinal) &&
+                    string.Equals(filter.Name, name, StringComparison.OrdinalIgnoreCase));
+
                 var filter = CaptureSearchProfile(name);
                 filter.BuilderCategory = category;
-                filter.IsEnabled = false;
-                Settings.SearchProfiles.Add(filter);
-                selectedSearchProfileIndex = Settings.SearchProfiles.Count - 1;
+                filter.IsEnabled = existingIndex >= 0 &&
+                    Settings.SearchProfiles[existingIndex].IsEnabled;
+
+                if (existingIndex >= 0)
+                {
+                    Settings.SearchProfiles[existingIndex] = filter;
+                    selectedSearchProfileIndex = existingIndex;
+                }
+                else
+                {
+                    Settings.SearchProfiles.Add(filter);
+                    selectedSearchProfileIndex = Settings.SearchProfiles.Count - 1;
+                }
+
                 SaveSettings();
+                SaveBuilderCategoryState(category);
             }
         }
 
-        var editingCurrentCategoryFilter =
+        var canDeleteSelected =
             selectedSearchProfileIndex >= 0 &&
             selectedSearchProfileIndex < Settings.SearchProfiles.Count &&
             string.Equals(Settings.SearchProfiles[selectedSearchProfileIndex].BuilderCategory, category, StringComparison.Ordinal);
 
         ImGui.SameLine();
-        ImGui.BeginDisabled(!editingCurrentCategoryFilter);
-        if (ImGui.Button("Save changes"))
-        {
-            var existing = Settings.SearchProfiles[selectedSearchProfileIndex];
-            var name = searchProfileName.Trim();
-            if (name.Length > 0)
-            {
-                var duplicate = Enumerable.Range(0, Settings.SearchProfiles.Count)
-                    .FirstOrDefault(index => index != selectedSearchProfileIndex &&
-                        string.Equals(Settings.SearchProfiles[index].BuilderCategory, category, StringComparison.Ordinal) &&
-                        string.Equals(Settings.SearchProfiles[index].Name, name, StringComparison.OrdinalIgnoreCase), -1);
-                if (duplicate < 0)
-                {
-                    var updated = CaptureSearchProfile(name);
-                    updated.BuilderCategory = category;
-                    updated.IsEnabled = existing.IsEnabled;
-                    Settings.SearchProfiles[selectedSearchProfileIndex] = updated;
-                    SaveSettings();
-                }
-            }
-        }
-        ImGui.EndDisabled();
-
-        ImGui.SameLine();
-        ImGui.BeginDisabled(!editingCurrentCategoryFilter);
+        ImGui.BeginDisabled(!canDeleteSelected);
         if (ImGui.Button("Delete filter"))
         {
             Settings.SearchProfiles.RemoveAt(selectedSearchProfileIndex);
             selectedSearchProfileIndex = -1;
             searchProfileName = "New filter";
             SaveSettings();
+            SaveBuilderCategoryState(category);
         }
         ImGui.EndDisabled();
     }
