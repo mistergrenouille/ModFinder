@@ -147,12 +147,22 @@ internal sealed class StashScanDiagnostic
 
     private static bool IsUsefulTabName(string value)
     {
+        value = value.Trim();
         if (string.IsNullOrWhiteSpace(value) || value.Length > 80)
             return false;
-        if (value.Equals("Root", StringComparison.OrdinalIgnoreCase) ||
+
+        // Game UI placeholders can contain whitespace around the question mark.
+        var withoutPlaceholderMarks = value.Trim().Trim('?').Trim();
+        if (withoutPlaceholderMarks.Length == 0 ||
+            value.Equals("Root", StringComparison.OrdinalIgnoreCase) ||
             value.Equals("Tab", StringComparison.OrdinalIgnoreCase) ||
-            value.Trim('?').Length == 0)
+            value.Equals("Unknown", StringComparison.OrdinalIgnoreCase))
             return false;
+
+        // Reject internal resource paths and non-display identifiers.
+        if (value.StartsWith("Metadata/", StringComparison.OrdinalIgnoreCase))
+            return false;
+
         return !value.Any(char.IsControl);
     }
 
