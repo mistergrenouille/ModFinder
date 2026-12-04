@@ -48,6 +48,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     {
         status = isGameOpened ? "Enabled; ready to inspect UI nodes." : "Enabled; waiting for game.";
         InitializeReader();
+        StartCachedExileDataLoad();
     }
 
     public override void OnDisable()
@@ -409,6 +410,30 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                modifier.Tags.Any(tag => tag.Contains(search, StringComparison.OrdinalIgnoreCase));
     }
 
+    private void StartCachedExileDataLoad()
+    {
+        if (exileDataImportTask != null)
+            return;
+
+        while (exileDataProgress.TryDequeue(out _)) { }
+        exileDataCancellation?.Dispose();
+        exileDataCancellation = new CancellationTokenSource();
+        exileDataStatus = "Checking local ExileData cache…";
+
+        try
+        {
+            exileDataImportTask = exileDataImporter.LoadCachedLatestAsync(
+                new QueueProgress(exileDataProgress),
+                exileDataCancellation.Token)!;
+        }
+        catch (Exception ex)
+        {
+            exileDataStatus = $"Cached ExileData load could not start: {ex.GetType().Name}: {ex.Message}";
+            exileDataCancellation.Dispose();
+            exileDataCancellation = null;
+        }
+    }
+
     private void StartExileDataImport()
     {
         if (exileDataImportTask != null)
@@ -444,7 +469,9 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         try
         {
             exileDataSnapshot = exileDataImportTask.GetAwaiter().GetResult();
-            exileDataStatus = $"Imported ExileData {exileDataSnapshot.GameVersion} successfully.";
+            exileDataStatus = exileDataSnapshot == null
+                ? "No cached ExileData dataset found. Use Import / update ExileData."
+                : $"Loaded ExileData {exileDataSnapshot.GameVersion} successfully.";
         }
         catch (OperationCanceledException)
         {
