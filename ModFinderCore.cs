@@ -455,7 +455,11 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             var capturedBaseId = capturedItem.TryGetComponent<Base>(out var capturedBase)
                 ? capturedBase.InternalName ?? string.Empty : string.Empty;
             ImGui.TextWrapped($"Last captured item: {capturedBase?.BaseItemName ?? capturedItem.Path} | {capturedBaseId}");
-            if (!string.Equals(capturedBaseId, selectedBase.Id, StringComparison.Ordinal))
+            if (!IsSameBaseId(selectedBase, capturedBaseId) &&
+                !(baseVariantsById.TryGetValue(selectedBase.Id, out var diagnosticVariants) &&
+                  diagnosticVariants.Any(id => string.Equals(
+                      id.Replace('\\', '/').TrimEnd('/').Split('/').Last(),
+                      capturedBaseId, StringComparison.Ordinal))))
                 ImGui.TextWrapped("Captured item base does not match the selected base.");
         }
 
@@ -495,6 +499,21 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         if (!string.IsNullOrWhiteSpace(builderLastEvaluation))
             ImGui.TextWrapped(builderLastEvaluation);
         ImGui.TextWrapped("This evaluates one captured item only. It does not search the stash or inventory automatically.");
+    }
+
+    private static bool IsSameBaseId(ExileDataBase itemBase, string runtimeInternalName)
+    {
+        if (string.IsNullOrWhiteSpace(runtimeInternalName))
+            return false;
+        if (string.Equals(itemBase.Id, runtimeInternalName, StringComparison.Ordinal))
+            return true;
+
+        // ExileData stores the full metadata path, while GameHelper's Base
+        // component exposes only the final internal base name.
+        var normalizedId = itemBase.Id.Replace('\\', '/').TrimEnd('/');
+        var separator = normalizedId.LastIndexOf('/');
+        var metadataBaseName = separator >= 0 ? normalizedId[(separator + 1)..] : normalizedId;
+        return string.Equals(metadataBaseName, runtimeInternalName, StringComparison.Ordinal);
     }
 
     private string builderLastEvaluation = string.Empty;
@@ -807,12 +826,11 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
 
         // Some displayed bases (especially Relics) merge several ExileData
         // records with the same player-facing base name. Accept any variant.
-        var validBaseIds = exileDataSnapshot.Bases.Values
+        var runtimeBaseId = baseComponent.InternalName ?? string.Empty;
+        var validBases = exileDataSnapshot.Bases.Values
             .Where(candidate => candidate.Name == profileBase.Name &&
-                                candidate.ItemClassId == profileBase.ItemClassId)
-            .Select(candidate => candidate.Id)
-            .ToHashSet(StringComparer.Ordinal);
-        if (!validBaseIds.Contains(baseComponent.InternalName ?? string.Empty))
+                                candidate.ItemClassId == profileBase.ItemClassId);
+        if (!validBases.Any(candidate => IsSameBaseId(candidate, runtimeBaseId)))
             return false;
 
         var selectedIds = (profile.BuilderPrefixIds ?? [])
@@ -896,7 +914,10 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     {
         if (exileDataSnapshot == null ||
             !itemEntity.TryGetComponent<Base>(out var baseComponent) ||
-            !builderSelectedBaseIds.Contains(baseComponent.InternalName ?? string.Empty))
+            (!IsSameBaseId(selectedBase, baseComponent.InternalName ?? string.Empty) &&
+             !builderSelectedBaseIds.Any(id => string.Equals(
+                 id.Replace('\\', '/').TrimEnd('/').Split('/').Last(),
+                 baseComponent.InternalName ?? string.Empty, StringComparison.Ordinal))))
             return "No match: captured item is not the selected base.";
 
         if (!itemEntity.TryGetComponent<Mods>(out var mods))
