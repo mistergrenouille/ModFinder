@@ -1017,15 +1017,18 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             {
                 if (!exileDataSnapshot!.Modifiers.TryGetValue(entry.Key, out var modifier) ||
                     modifier.Raw["stats"] is not JsonArray stats ||
-                    stats.Count != entry.Value.Length)
+                    stats.OfType<JsonObject>().Count(stat => !string.Equals(stat["id"]?.ToString(), "dummy_stat_display_nothing", StringComparison.Ordinal)) != entry.Value.Length)
                     continue;
 
                 var values = new Dictionary<string, double>(StringComparer.Ordinal);
                 var valid = true;
-                for (var index = 0; index < stats.Count; index++)
+                var meaningfulStats = stats.OfType<JsonObject>()
+                    .Where(stat => !string.Equals(stat["id"]?.ToString(), "dummy_stat_display_nothing", StringComparison.Ordinal))
+                    .ToArray();
+                for (var index = 0; index < meaningfulStats.Length; index++)
                 {
-                    if (stats[index] is not JsonObject stat ||
-                        stat["id"] is not JsonValue idNode ||
+                    var stat = meaningfulStats[index];
+                    if (stat["id"] is not JsonValue idNode ||
                         !idNode.TryGetValue<string>(out var statId) ||
                         string.IsNullOrWhiteSpace(statId) ||
                         values.ContainsKey(statId))
