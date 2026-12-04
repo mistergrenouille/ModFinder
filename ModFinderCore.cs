@@ -508,7 +508,15 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 var shared = currentIds.Intersect(otherIds, StringComparer.Ordinal).OrderBy(id => id, StringComparer.Ordinal).ToList();
                 var currentOnly = currentIds.Except(otherIds, StringComparer.Ordinal).OrderBy(id => id, StringComparer.Ordinal).ToList();
                 var otherOnly = otherIds.Except(currentIds, StringComparer.Ordinal).OrderBy(id => id, StringComparer.Ordinal).ToList();
-                ImGui.Text($"Shared modifier IDs: {shared.Count:N0} | Only {selectedBase.Name}: {currentOnly.Count:N0} | Only {comparisonBase.Name}: {otherOnly.Count:N0}");
+                var currentPoolKeys = selectedBase.ModifierPools
+                    .Select(pool => (pool.ModifierId, pool.RequiredLevel))
+                    .ToHashSet();
+                var otherPoolKeys = comparisonBase.ModifierPools
+                    .Select(pool => (pool.ModifierId, pool.RequiredLevel))
+                    .ToHashSet();
+                var sharedPoolKeys = currentPoolKeys.Intersect(otherPoolKeys).Count();
+                ImGui.Text($"Modifier IDs — shared: {shared.Count:N0} | only {selectedBase.Name}: {currentOnly.Count:N0} | only {comparisonBase.Name}: {otherOnly.Count:N0}");
+                ImGui.Text($"Pool entries — {selectedBase.Name}: {selectedBase.ModifierPools.Count:N0} | {comparisonBase.Name}: {comparisonBase.ModifierPools.Count:N0} | shared ID + level pairs: {sharedPoolKeys:N0}");
                 if (ImGui.TreeNode("Comparison details"))
                 {
                     DrawModifierIdGroup("Shared", shared, exileDataSnapshot);
