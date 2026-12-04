@@ -417,24 +417,25 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         ImGui.SetNextItemWidth(150);
         if (ImGui.BeginCombo("Generation type", explicitGenerationFilter))
         {
-            foreach (var option in new[] { "All", "Prefix", "Suffix", "Other" })
+            foreach (var option in new[] { "All", "Prefix", "Suffix", "Corrupted", "Other" })
             {
                 var selected = string.Equals(option, explicitGenerationFilter, StringComparison.Ordinal);
                 if (ImGui.Selectable(option, selected))
+                {
                     explicitGenerationFilter = option;
+                    explicitModifierPage = 0;
+                }
                 if (selected)
                     ImGui.SetItemDefaultFocus();
             }
             ImGui.EndCombo();
         }
         ImGui.SameLine();
-        ImGui.SetNextItemWidth(130);
-        ImGui.InputInt("Min required level (0 = any)", ref explicitMinimumRequiredLevel);
+        DrawRequiredLevelFilter("Min required level", "##MinRequiredLevelSlider", "##MinRequiredLevelInput",
+            ref explicitMinimumRequiredLevel);
         ImGui.SameLine();
-        ImGui.SetNextItemWidth(130);
-        ImGui.InputInt("Max required level (0 = any)", ref explicitMaximumRequiredLevel);
-        explicitMinimumRequiredLevel = Math.Max(0, explicitMinimumRequiredLevel);
-        explicitMaximumRequiredLevel = Math.Max(0, explicitMaximumRequiredLevel);
+        DrawRequiredLevelFilter("Max required level", "##MaxRequiredLevelSlider", "##MaxRequiredLevelInput",
+            ref explicitMaximumRequiredLevel);
 
         var explicitEntries = selectedBase.ModifierPools
             .Select(pool =>
@@ -450,7 +451,8 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 (explicitGenerationFilter == "All" ||
                     (entry.Modifier != null && (explicitGenerationFilter == "Other"
                         ? !string.Equals(entry.Modifier.GenerationType, "prefix", StringComparison.OrdinalIgnoreCase) &&
-                          !string.Equals(entry.Modifier.GenerationType, "suffix", StringComparison.OrdinalIgnoreCase)
+                          !string.Equals(entry.Modifier.GenerationType, "suffix", StringComparison.OrdinalIgnoreCase) &&
+                          !string.Equals(entry.Modifier.GenerationType, "corrupted", StringComparison.OrdinalIgnoreCase)
                         : string.Equals(entry.Modifier.GenerationType, explicitGenerationFilter, StringComparison.OrdinalIgnoreCase)))) &&
                 (explicitMinimumRequiredLevel == 0 || entry.Pool.RequiredLevel >= explicitMinimumRequiredLevel) &&
                 (explicitMaximumRequiredLevel == 0 || entry.Pool.RequiredLevel <= explicitMaximumRequiredLevel))
@@ -570,6 +572,22 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         {
             ImGui.EndChild();
         }
+    }
+
+    private static void DrawRequiredLevelFilter(
+        string label,
+        string sliderId,
+        string inputId,
+        ref int value)
+    {
+        ImGui.TextUnformatted(label);
+        ImGui.SameLine();
+        ImGui.SetNextItemWidth(115);
+        ImGui.SliderInt(sliderId, ref value, 0, 100, value == 0 ? "Any" : "%d");
+        ImGui.SameLine();
+        ImGui.SetNextItemWidth(65);
+        ImGui.InputInt(inputId, ref value, 0, 0);
+        value = Math.Clamp(value, 0, 100);
     }
 
     private static bool ModifierMatches(ExileDataSnapshot snapshot, ExileDataModifier modifier, string search)
