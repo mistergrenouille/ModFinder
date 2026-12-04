@@ -637,6 +637,20 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 var sharedPoolKeys = currentPoolKeys.Intersect(otherPoolKeys).Count();
                 ImGui.Text($"Modifier IDs — shared: {shared.Count:N0} | only {selectedBase.Name}: {currentOnly.Count:N0} | only {comparisonBase.Name}: {otherOnly.Count:N0}");
                 ImGui.Text($"Pool entries — {selectedBase.Name}: {selectedBase.ModifierPools.Count:N0} | {comparisonBase.Name}: {comparisonBase.ModifierPools.Count:N0} | shared ID + level pairs: {sharedPoolKeys:N0}");
+
+                var currentImplicitIds = selectedBase.ImplicitModifierIds.ToHashSet(StringComparer.Ordinal);
+                var otherImplicitIds = comparisonBase.ImplicitModifierIds.ToHashSet(StringComparer.Ordinal);
+                var sharedImplicit = currentImplicitIds.Intersect(otherImplicitIds, StringComparer.Ordinal).OrderBy(id => id, StringComparer.Ordinal).ToList();
+                var currentOnlyImplicit = currentImplicitIds.Except(otherImplicitIds, StringComparer.Ordinal).OrderBy(id => id, StringComparer.Ordinal).ToList();
+                var otherOnlyImplicit = otherImplicitIds.Except(currentImplicitIds, StringComparer.Ordinal).OrderBy(id => id, StringComparer.Ordinal).ToList();
+                ImGui.Text($"Implicit IDs — shared: {sharedImplicit.Count:N0} | only {selectedBase.Name}: {currentOnlyImplicit.Count:N0} | only {comparisonBase.Name}: {otherOnlyImplicit.Count:N0}");
+                if (ImGui.TreeNode("Implicit comparison details"))
+                {
+                    DrawModifierIdGroup("Shared implicits", sharedImplicit, exileDataSnapshot);
+                    DrawModifierIdGroup($"Only {selectedBase.Name}", currentOnlyImplicit, exileDataSnapshot);
+                    DrawModifierIdGroup($"Only {comparisonBase.Name}", otherOnlyImplicit, exileDataSnapshot);
+                    ImGui.TreePop();
+                }
                 if (ImGui.TreeNode("Comparison details"))
                 {
                     DrawModifierIdGroup("Shared", shared, exileDataSnapshot);
