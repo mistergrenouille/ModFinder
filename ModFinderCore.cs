@@ -87,6 +87,9 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     private bool requireAllStatIds = true;
     private string comparisonBaseId = string.Empty;
     private string implicitModifierSearchText = string.Empty;
+    private string implicitStatIdSearchText = string.Empty;
+    private string implicitGroupSearchText = string.Empty;
+    private bool implicitRequireAllStatIds = true;
     private string explicitGenerationFilter = "All";
     private string explicitDomainFilter = "All";
     private int explicitMinimumRequiredLevel;
@@ -672,6 +675,12 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         ImGui.TextUnformatted($"Base implicits ({selectedBase.ImplicitModifierIds.Count:N0} references)");
         ImGui.SetNextItemWidth(420);
         ImGui.InputText("Search implicit modifiers", ref implicitModifierSearchText, 200);
+        ImGui.SetNextItemWidth(420);
+        ImGui.InputText("Implicit stat IDs (; separated)", ref implicitStatIdSearchText, 300);
+        ImGui.SameLine();
+        ImGui.Checkbox("Match all##implicit", ref implicitRequireAllStatIds);
+        ImGui.SetNextItemWidth(420);
+        ImGui.InputText("Implicit modifier group", ref implicitGroupSearchText, 160);
 
         var implicitEntries = selectedBase.ImplicitModifierIds
             .Distinct(StringComparer.Ordinal)
@@ -680,9 +689,14 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 exileDataSnapshot.Modifiers.TryGetValue(id, out var modifier);
                 return (Id: id, Modifier: modifier);
             })
-            .Where(entry => string.IsNullOrWhiteSpace(implicitModifierSearchText) ||
-                entry.Id.Contains(implicitModifierSearchText, StringComparison.OrdinalIgnoreCase) ||
-                (entry.Modifier != null && ModifierMatches(exileDataSnapshot, entry.Modifier, implicitModifierSearchText)))
+            .Where(entry =>
+                (string.IsNullOrWhiteSpace(implicitModifierSearchText) ||
+                    entry.Id.Contains(implicitModifierSearchText, StringComparison.OrdinalIgnoreCase) ||
+                    (entry.Modifier != null && ModifierMatches(exileDataSnapshot, entry.Modifier, implicitModifierSearchText))) &&
+                (string.IsNullOrWhiteSpace(implicitStatIdSearchText) ||
+                    (entry.Modifier != null && ModifierMatchesStatIds(entry.Modifier, implicitStatIdSearchText, implicitRequireAllStatIds))) &&
+                (string.IsNullOrWhiteSpace(implicitGroupSearchText) ||
+                    (entry.Modifier != null && entry.Modifier.Groups.Any(group => group.Contains(implicitGroupSearchText, StringComparison.OrdinalIgnoreCase)))))
             .ToList();
 
         var implicitPageCount = Math.Max(1, (int)Math.Ceiling(implicitEntries.Count / (double)ModifierEntriesPerPage));
