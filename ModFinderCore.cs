@@ -14,6 +14,49 @@ using System.Collections;
 using System.Text.RegularExpressions;
 using System.Collections.Concurrent;
 
+internal sealed class NaturalStringComparer : IComparer<string>
+{
+    public static readonly NaturalStringComparer OrdinalIgnoreCase = new();
+
+    public int Compare(string? x, string? y)
+    {
+        if (ReferenceEquals(x, y)) return 0;
+        if (x is null) return -1;
+        if (y is null) return 1;
+
+        var left = Regex.Split(x, @"(\\d+)");
+        var right = Regex.Split(y, @"(\\d+)");
+        var count = Math.Min(left.Length, right.Length);
+
+        for (var i = 0; i < count; i++)
+        {
+            var leftPart = left[i];
+            var rightPart = right[i];
+            var leftDigits = leftPart.Length > 0 && leftPart.All(char.IsDigit);
+            var rightDigits = rightPart.Length > 0 && rightPart.All(char.IsDigit);
+
+            int comparison;
+            if (leftDigits && rightDigits)
+            {
+                var normalizedLeft = leftPart.TrimStart('0');
+                var normalizedRight = rightPart.TrimStart('0');
+                comparison = normalizedLeft.Length.CompareTo(normalizedRight.Length);
+                if (comparison == 0)
+                    comparison = string.Compare(normalizedLeft, normalizedRight, StringComparison.Ordinal);
+            }
+            else
+            {
+                comparison = string.Compare(leftPart, rightPart, StringComparison.OrdinalIgnoreCase);
+            }
+
+            if (comparison != 0)
+                return comparison;
+        }
+
+        return left.Length.CompareTo(right.Length);
+    }
+}
+
 public sealed class ModFinderCore : PCore<ModFinderSettings>
 {
     private object? handle;
@@ -323,7 +366,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             .Where(itemBase => string.IsNullOrWhiteSpace(baseSearchText) ||
                 itemBase.Name.Contains(baseSearchText, StringComparison.OrdinalIgnoreCase) ||
                 itemBase.Id.Contains(baseSearchText, StringComparison.OrdinalIgnoreCase))
-            .OrderBy(itemBase => itemBase.Name, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(itemBase => itemBase.Name, NaturalStringComparer.OrdinalIgnoreCase)
             .ThenBy(itemBase => itemBase.Id, StringComparer.Ordinal)
             .ToList();
 
