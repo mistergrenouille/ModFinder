@@ -90,6 +90,8 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     private string implicitStatIdSearchText = string.Empty;
     private string implicitGroupSearchText = string.Empty;
     private bool implicitRequireAllStatIds = true;
+    private string implicitGenerationFilter = "All";
+    private string implicitDomainFilter = "All";
     private string explicitGenerationFilter = "All";
     private string explicitDomainFilter = "All";
     private int explicitMinimumRequiredLevel;
@@ -755,6 +757,71 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         ImGui.SetNextItemWidth(420);
         ImGui.InputText("Implicit modifier group", ref implicitGroupSearchText, 160);
 
+        var availableImplicitGenerationTypes = selectedBase.ImplicitModifierIds
+            .Select(id => exileDataSnapshot.Modifiers.TryGetValue(id, out var modifier) ? modifier.GenerationType : null)
+            .Where(type => !string.IsNullOrWhiteSpace(type))
+            .Cast<string>()
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(type => type, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var implicitGenerationOptions = new[] { "All" }
+            .Concat(availableImplicitGenerationTypes)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (implicitGenerationFilter != "All" &&
+            !implicitGenerationOptions.Contains(implicitGenerationFilter, StringComparer.OrdinalIgnoreCase))
+        {
+            implicitGenerationFilter = "All";
+            implicitModifierPage = 0;
+        }
+
+        ImGui.SetNextItemWidth(180);
+        if (ImGui.BeginCombo("Implicit generation type", implicitGenerationFilter))
+        {
+            foreach (var option in implicitGenerationOptions)
+            {
+                var selected = string.Equals(option, implicitGenerationFilter, StringComparison.OrdinalIgnoreCase);
+                if (ImGui.Selectable(option, selected))
+                {
+                    implicitGenerationFilter = option;
+                    implicitModifierPage = 0;
+                }
+                if (selected) ImGui.SetItemDefaultFocus();
+            }
+            ImGui.EndCombo();
+        }
+        ImGui.SameLine();
+
+        var availableImplicitDomains = selectedBase.ImplicitModifierIds
+            .Select(id => exileDataSnapshot.Modifiers.TryGetValue(id, out var modifier) ? modifier.Domain : null)
+            .Where(domain => !string.IsNullOrWhiteSpace(domain))
+            .Cast<string>()
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(domain => domain, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (implicitDomainFilter != "All" &&
+            !availableImplicitDomains.Contains(implicitDomainFilter, StringComparer.OrdinalIgnoreCase))
+        {
+            implicitDomainFilter = "All";
+            implicitModifierPage = 0;
+        }
+
+        ImGui.SetNextItemWidth(180);
+        if (ImGui.BeginCombo("Implicit domain", implicitDomainFilter))
+        {
+            foreach (var option in new[] { "All" }.Concat(availableImplicitDomains))
+            {
+                var selected = string.Equals(option, implicitDomainFilter, StringComparison.OrdinalIgnoreCase);
+                if (ImGui.Selectable(option, selected))
+                {
+                    implicitDomainFilter = option;
+                    implicitModifierPage = 0;
+                }
+                if (selected) ImGui.SetItemDefaultFocus();
+            }
+            ImGui.EndCombo();
+        }
+
         var implicitEntries = selectedBase.ImplicitModifierIds
             .Distinct(StringComparer.Ordinal)
             .Select(id =>
@@ -769,7 +836,11 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 (string.IsNullOrWhiteSpace(implicitStatIdSearchText) ||
                     (entry.Modifier != null && ModifierMatchesStatIds(entry.Modifier, implicitStatIdSearchText, implicitRequireAllStatIds))) &&
                 (string.IsNullOrWhiteSpace(implicitGroupSearchText) ||
-                    (entry.Modifier != null && entry.Modifier.Groups.Any(group => group.Contains(implicitGroupSearchText, StringComparison.OrdinalIgnoreCase)))))
+                    (entry.Modifier != null && entry.Modifier.Groups.Any(group => group.Contains(implicitGroupSearchText, StringComparison.OrdinalIgnoreCase)))) &&
+                (implicitGenerationFilter == "All" ||
+                    (entry.Modifier != null && string.Equals(entry.Modifier.GenerationType, implicitGenerationFilter, StringComparison.OrdinalIgnoreCase))) &&
+                (implicitDomainFilter == "All" ||
+                    (entry.Modifier != null && string.Equals(entry.Modifier.Domain, implicitDomainFilter, StringComparison.OrdinalIgnoreCase))))
             .ToList();
 
         var implicitPageCount = Math.Max(1, (int)Math.Ceiling(implicitEntries.Count / (double)ModifierEntriesPerPage));
