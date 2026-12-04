@@ -146,6 +146,10 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     private string builderSelectedImplicitId = string.Empty;
     private string builderMatchMode = "AND";
     private int builderMinimumMatches = 1;
+    private int builderItemRarity = 100;
+    private int builderPackSize = 100;
+    private int builderMonsterEffectiveness = 100;
+    private int builderWaystoneDropChance = 100;
     private string? uiRenderError;
 
     public override string GetDescription() =>
@@ -393,7 +397,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         {
             ImGui.Separator();
             ImGui.TextUnformatted("3. Waystone implicits");
-            DrawBuilderWaystoneImplicits(selectedBase);
+            DrawBuilderWaystoneTargets();
         }
 
         var options = ModFinderModifierCatalog.BuildOptions(exileDataSnapshot, selectedBase);
@@ -497,9 +501,19 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             foreach (var option in filtered)
             {
                 var selected = option.ModifierId == selectedId;
-                var safeLabel = option.DisplayText.Replace("%", "%%", StringComparison.Ordinal);
-                ImGui.Selectable($"{safeLabel}##{label}-{option.ModifierId}", selected);
+                var fullLabel = option.DisplayText.Replace("%", "%%", StringComparison.Ordinal);
+                const int maximumVisibleCharacters = 64;
+                var visibleLabel = fullLabel.Length > maximumVisibleCharacters
+                    ? fullLabel[..(maximumVisibleCharacters - 1)] + "…"
+                    : fullLabel;
+                ImGui.Selectable($"{visibleLabel}##{label}-{option.ModifierId}", selected);
                 var clicked = ImGui.IsItemClicked();
+                if (ImGui.IsItemHovered() && fullLabel.Length > maximumVisibleCharacters)
+                {
+                    ImGui.BeginTooltip();
+                    ImGui.TextUnformatted(fullLabel.Replace("%%", "%", StringComparison.Ordinal));
+                    ImGui.EndTooltip();
+                }
                 if (option.Tier > 0)
                 {
                     var tierLabel = $"T{option.Tier}";
@@ -608,6 +622,30 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         }
 
         ImGui.EndTable();
+    }
+
+    private void DrawBuilderWaystoneTargets()
+    {
+        ImGui.Spacing();
+        if (!ImGui.BeginTable("builder-waystone-targets", 4, ImGuiTableFlags.SizingStretchSame))
+            return;
+
+        DrawWaystoneTarget("Item rarity", ref builderItemRarity);
+        DrawWaystoneTarget("Pack size", ref builderPackSize);
+        DrawWaystoneTarget("Monster effectiveness", ref builderMonsterEffectiveness);
+        DrawWaystoneTarget("Waystone drop chance", ref builderWaystoneDropChance);
+        ImGui.EndTable();
+    }
+
+    private static void DrawWaystoneTarget(string label, ref int value)
+    {
+        ImGui.TableNextColumn();
+        ImGui.PushID(label);
+        ImGui.TextUnformatted(label);
+        ImGui.SetNextItemWidth(-1);
+        ImGui.InputInt("##target", ref value, 0, 0);
+        value = Math.Clamp(value, 0, 300);
+        ImGui.PopID();
     }
 
     private void DrawBuilderWaystoneImplicits(ExileDataBase selectedBase)
