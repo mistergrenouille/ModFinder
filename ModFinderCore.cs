@@ -97,7 +97,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     private int crossBaseMaximumRequiredLevel;
     private bool crossBaseSearchHasRun;
     private string crossBaseLastSearchSummary = "Set filters and press Search.";
-    private List<(ExileDataBase Base, ExileDataModifier? Modifier, string Id, bool Explicit, bool Implicit, int RequiredLevel)> crossBaseCachedResults = [];
+    private List<(ExileDataBase Base, ExileDataModifier? Modifier, string Id, bool Explicit, bool Implicit, int RequiredLevel, string PoolPath)> crossBaseCachedResults = [];
     private string combinationCriteriaText = "Adds # to maximum Life\\nIncreased rarity of items found";
     private bool combinationIncludeExplicit = true;
     private bool combinationIncludeImplicit;
@@ -708,17 +708,18 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                             !string.Equals(candidateBase.ItemClassName, crossBaseItemClassFilter, StringComparison.Ordinal))
                             continue;
 
-                        var explicitById = crossBaseIncludeExplicit
+                        var explicitPools = crossBaseIncludeExplicit
                             ? candidateBase.ModifierPools
                                 .Where(pool => (crossBaseMinimumRequiredLevel == 0 || pool.RequiredLevel >= crossBaseMinimumRequiredLevel) &&
                                                (crossBaseMaximumRequiredLevel == 0 || pool.RequiredLevel <= crossBaseMaximumRequiredLevel))
-                                .GroupBy(pool => pool.ModifierId, StringComparer.Ordinal)
-                                .ToDictionary(group => group.Key, group => group.Min(pool => pool.RequiredLevel), StringComparer.Ordinal)
-                            : new Dictionary<string, int>(StringComparer.Ordinal);
+                                .ToArray()
+                            : [];
                         var implicitIds = crossBaseIncludeImplicit
                             ? candidateBase.ImplicitModifierIds.ToHashSet(StringComparer.Ordinal)
                             : new HashSet<string>(StringComparer.Ordinal);
-                        var candidateIds = explicitById.Keys.Concat(implicitIds).Distinct(StringComparer.Ordinal);
+                        var candidateIds = explicitPools.Select(pool => pool.ModifierId)
+                            .Concat(implicitIds)
+                            .Distinct(StringComparer.Ordinal);
                         foreach (var id in candidateIds)
                         {
                             exileDataSnapshot.Modifiers.TryGetValue(id, out var modifier);
@@ -732,9 +733,22 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                                 (modifier == null || !ModifierMatchesStatIds(modifier, crossBaseStatIdSearchText, crossBaseRequireAllStatIds)))
                                 continue;
 
-                            var isExplicit = explicitById.TryGetValue(id, out var requiredLevel);
-                            crossBaseCachedResults.Add((candidateBase, modifier, id, isExplicit,
-                                implicitIds.Contains(id), isExplicit ? requiredLevel : 0));
+                            var matchingPools = explicitPools
+                                .Where(pool => string.Equals(pool.ModifierId, id, StringComparison.Ordinal))
+                                .ToArray();
+                            var isImplicit = implicitIds.Contains(id);
+                            if (matchingPools.Length == 0)
+                            {
+                                crossBaseCachedResults.Add((candidateBase, modifier, id, false, isImplicit, 0, string.Empty));
+                            }
+                            else
+                            {
+                                // Preserve each pool reference. The same modifier ID can appear
+                                // in multiple groups or at different required levels for one base.
+                                foreach (var pool in matchingPools)
+                                    crossBaseCachedResults.Add((candidateBase, modifier, id, true, isImplicit,
+                                        pool.RequiredLevel, pool.GroupPath));
+                            }
                         }
                     }
 
@@ -742,6 +756,8 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                         .OrderBy(result => result.Base.ItemClassName, NaturalStringComparer.OrdinalIgnoreCase)
                         .ThenBy(result => result.Base.Name, NaturalStringComparer.OrdinalIgnoreCase)
                         .ThenBy(result => result.Modifier?.Name ?? result.Id, NaturalStringComparer.OrdinalIgnoreCase)
+                        .ThenBy(result => result.RequiredLevel)
+                        .ThenBy(result => result.PoolPath, NaturalStringComparer.OrdinalIgnoreCase)
                         .ToList();
                     crossBaseLastSearchSummary =
                         $"Matches: {crossBaseCachedResults.Count:N0} base/modifier combinations across " +
@@ -764,8 +780,10 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 {
                     foreach (var result in crossBaseCachedResults.Take(250))
                     {
-                        var source = result.Explicit && result.Implicit ? "EXPLICIT + IMPLICIT" :
+                        var source = result.Explicit && result.Implicit ? $"EXPLICIT + IMPLICIT (required level {result.RequiredLevel})" :
                             result.Explicit ? $"EXPLICIT (required level {result.RequiredLevel})" : "IMPLICIT";
+                        if (result.Explicit && !string.IsNullOrWhiteSpace(result.PoolPath))
+                            source += $" | {result.PoolPath}";
                         ImGui.TextWrapped($"{result.Base.ItemClassName} | {result.Base.Name} | {result.Modifier?.Name ?? result.Id} | {source} | {result.Id}");
                     }
                     if (crossBaseCachedResults.Count > 250)
