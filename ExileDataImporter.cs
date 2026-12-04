@@ -933,17 +933,23 @@ public sealed class ExileDataSnapshot
             }
 
             var translationIds = ReadStringArray(translation["ids"]);
-            if (translationIds.Count > 1 && translationIds.All(statsById.ContainsKey))
+            if (translationIds.Count > 1)
             {
-                var groupedStats = translationIds.Select(id => statsById[id]).ToArray();
-                var groupedLine = RenderTranslation(translation, groupedStats);
-                if (!string.IsNullOrWhiteSpace(groupedLine))
+                if (translationIds.All(statsById.ContainsKey))
                 {
-                    lines.Add(groupedLine);
-                    foreach (var id in translationIds)
-                        renderedIds.Add(id);
-                    continue;
+                    var groupedStats = translationIds.Select(id => statsById[id]).ToArray();
+                    var groupedLine = RenderTranslation(translation, groupedStats);
+                    if (!string.IsNullOrWhiteSpace(groupedLine))
+                    {
+                        lines.Add(groupedLine);
+                        foreach (var id in translationIds)
+                            renderedIds.Add(id);
+                        continue;
+                    }
                 }
+
+                lines.Add($"Grouped stat translation unavailable: {string.Join(", ", translationIds)}");
+                continue;
             }
 
             var line = RenderTranslation(translation, [stat]);
