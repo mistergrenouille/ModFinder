@@ -963,7 +963,19 @@ public sealed class ExileDataSnapshot
     /// </summary>
     public IReadOnlyList<string> FormatModifierStats(ExileDataModifier modifier)
     {
-        return FormatModifierStatsCore(modifier, null);
+        return FormatModifierStatsCore(modifier, null, null);
+    }
+
+    /// <summary>
+    /// Formats modifier descriptions while omitting selected stat IDs from the
+    /// rendered text. The modifier itself remains selectable and matchable.
+    /// </summary>
+    public IReadOnlyList<string> FormatModifierStats(
+        ExileDataModifier modifier,
+        IReadOnlySet<string> excludedStatIds)
+    {
+        ArgumentNullException.ThrowIfNull(excludedStatIds);
+        return FormatModifierStatsCore(modifier, null, excludedStatIds);
     }
 
     /// <summary>
@@ -975,12 +987,13 @@ public sealed class ExileDataSnapshot
         ExileDataModifier modifier,
         IReadOnlyList<int> runtimeValues)
     {
-        return FormatModifierStatsCore(modifier, runtimeValues);
+        return FormatModifierStatsCore(modifier, runtimeValues, null);
     }
 
     private IReadOnlyList<string> FormatModifierStatsCore(
         ExileDataModifier modifier,
-        IReadOnlyList<int>? runtimeValues)
+        IReadOnlyList<int>? runtimeValues,
+        IReadOnlySet<string>? excludedStatIds)
     {
         var lines = new List<string>();
         if (modifier.Raw["stats"] is not JsonArray statsArray)
@@ -1014,6 +1027,9 @@ public sealed class ExileDataSnapshot
 
             var statId = ReadString(stat, "id");
             if (string.IsNullOrWhiteSpace(statId) || !renderedIds.Add(statId))
+                continue;
+
+            if (excludedStatIds?.Contains(statId) == true)
                 continue;
 
             // This is an intentional placeholder stat used by the game to
