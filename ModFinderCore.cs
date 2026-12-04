@@ -186,6 +186,10 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     {
         status = isGameOpened ? "Enabled; ready to inspect UI nodes." : "Enabled; waiting for game.";
         LoadSettings();
+        availableStashTabs = Settings.CachedStashTabs
+            .Select(tab => new StashScanDiagnostic.StashTabInfo(tab.Index, tab.Type, tab.Name, false))
+            .OrderBy(tab => tab.Index)
+            .ToList();
         InitializeReader();
         StartLatestOrUpdateDataLoad();
     }
@@ -526,56 +530,147 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         ImGui.TextWrapped("This evaluates one captured item only. It does not search the stash or inventory automatically.");
     }
 
+    private static string BuildStashTabKey(string name, string type, int index, int duplicateOrdinal = 0)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            return $"index:{index}";
+        var normalizedName = Regex.Replace(name.Trim(), @"\\s+", " ").ToUpperInvariant();
+        var normalizedType = string.IsNullOrWhiteSpace(type) ? "UNKNOWN" : type.Trim().ToUpperInvariant();
+        return $"tab:{normalizedType}:{normalizedName}:{duplicateOrdinal}";
+    }
+
+    private void MergeDiscoveredStashTabs(List<StashScanDiagnostic.StashTabInfo> discovered)
+    {
+        if (discovered.Count == 0)
+            return;
+
+        var oldCache = Settings.CachedStashTabs ?? [];
+        var oldByKey = oldCache.ToDictionary(tab => tab.Key, tab => tab, StringComparer.Ordinal);
+        var occurrence = new Dictionary<string, int>(StringComparer.Ordinal);
+        var updated = new List<ModFinderStashTab>();
+
+        foreach (var tab in discovered.OrderBy(tab => tab.Index))
+        {
+            var name = tab.Name?.Trim() ?? string.Empty;
+            var type = string.IsNullOrWhiteSpace(tab.Type) ? "Unknown" : tab.Type;
+            var group = $"{type.ToUpperInvariant()}|{name.ToUpperInvariant()}";
+            occurrence.TryGetValue(group, out var duplicateOrdinal);
+            occurrence[group] = duplicateOrdinal + 1;
+            var key = BuildStashTabKey(name, type, tab.Index, duplicateOrdinal);
+            updated.Add(new ModFinderStashTab
+            {
+                Key = key,
+                Index = tab.Index,
+                Name = name,
+                Type = type
+            });
+        }
+
+        // Migrate the original index-based assignments once a real catalogue is
+        // available. Keep them as a compatibility fallback for old settings.
+        foreach (var category in Settings.CategoryStashTabIndices.Keys.ToArray())
+        {
+            if (!Settings.CategoryStashTabKeys.TryGetValue(category, out var keys) || keys.Count == 0)
+            {
+                keys = Settings.CategoryStashTabIndices[category]
+                    .Select(index => updated.FirstOrDefault(tab => tab.Index == index)?.Key)
+                    .Where(key => !string.IsNullOrWhiteSpace(key))
+                    .Cast<string>()
+                    .Distinct(StringComparer.Ordinal)
+                    .ToList();
+                Settings.CategoryStashTabKeys[category] = keys;
+            }
+        }
+
+        // Preserve category assignments across reordering. If a custom tab was
+        // renamed, fall back to its previous position as the best available match.
+        foreach (var category in Settings.CategoryStashTabKeys.Keys.ToArray())
+        {
+            var keys = Settings.CategoryStashTabKeys[category];
+            if (keys == null) { Settings.CategoryStashTabKeys[category] = []; continue; }
+            var remapped = new List<string>();
+            foreach (var key in keys)
+            {
+                var match = updated.FirstOrDefault(tab => tab.Key == key);
+                if (match == null && oldByKey.TryGetValue(key, out var oldTab))
+                    match = updated.FirstOrDefault(tab => tab.Index == oldTab.Index);
+                if (match != null && !remapped.Contains(match.Key, StringComparer.Ordinal))
+                    remapped.Add(match.Key);
+            }
+            Settings.CategoryStashTabKeys[category] = remapped;
+        }
+
+        Settings.CachedStashTabs = updated;
+        availableStashTabs = discovered
+            .OrderBy(tab => tab.Index)
+            .ToList();
+        SaveSettings();
+    }
+
     private void DrawCategoryStashTabSelector(string category)
     {
         ImGui.Separator();
         ImGui.TextUnformatted("Stash tabs");
-        ImGui.TextWrapped("Select one or more stash tabs for this category. Filters only evaluate items while one of the selected tabs is active.");
 
-        if (!Settings.CategoryStashTabIndices.TryGetValue(category, out var selectedTabs))
+        if (!Settings.CategoryStashTabKeys.TryGetValue(category, out var selectedKeys) || selectedKeys == null)
         {
-            selectedTabs = [];
-            Settings.CategoryStashTabIndices[category] = selectedTabs;
+            selectedKeys = [];
+            Settings.CategoryStashTabKeys[category] = selectedKeys;
         }
 
         if (ImGui.Button($"Refresh stash tabs##{category}"))
             RefreshAvailableStashTabs();
-
         ImGui.SameLine();
         ImGui.TextDisabled(stashTabDiscoveryStatus);
 
         if (availableStashTabs.Count == 0)
         {
-            ImGui.TextDisabled("No stash tabs discovered yet. Open the stash, then refresh.");
+            ImGui.TextDisabled("No saved stash-tab list yet. Open the stash once and refresh to build it.");
             return;
         }
 
-        foreach (var tab in availableStashTabs)
+        var selectedTabs = availableStashTabs
+            .Where(tab => selectedKeys.Contains(BuildStashTabKey(tab.Name, tab.Type, tab.Index,
+                availableStashTabs.Where(other => other.Index < tab.Index &&
+                    string.Equals(other.Name, tab.Name, StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(other.Type, tab.Type, StringComparison.OrdinalIgnoreCase)).Count())))
+            .ToArray();
+        var summary = selectedTabs.Length == 0
+            ? "Select stash tabs..."
+            : string.Join(", ", selectedTabs.Select(tab => $"{(string.IsNullOrWhiteSpace(tab.Name) ? $"Tab {tab.Index + 1}" : tab.Name)} ({tab.Type})"));
+
+        ImGui.SetNextItemWidth(520);
+        if (ImGui.BeginCombo($"Tabs linked to {category}##{category}", summary, ImGuiComboFlags.HeightLarge))
         {
-            ImGui.PushID($"{category}-stash-tab-{tab.Index}");
-            var selected = selectedTabs.Contains(tab.Index);
-            var displayName = string.IsNullOrWhiteSpace(tab.Name)
-                ? $"Tab {tab.Index + 1}"
-                : $"Tab {tab.Index + 1}: {tab.Name}";
-            var label = $"{displayName} ({tab.Type})";
-            if (ImGui.Checkbox(label, ref selected))
+            foreach (var tab in availableStashTabs.OrderBy(tab => tab.Index))
             {
-                if (selected && !selectedTabs.Contains(tab.Index))
-                    selectedTabs.Add(tab.Index);
-                else if (!selected)
-                    selectedTabs.Remove(tab.Index);
-                selectedTabs.Sort();
-                SaveSettings();
+                var duplicateOrdinal = availableStashTabs
+                    .Where(other => other.Index < tab.Index &&
+                        string.Equals(other.Name, tab.Name, StringComparison.OrdinalIgnoreCase) &&
+                        string.Equals(other.Type, tab.Type, StringComparison.OrdinalIgnoreCase))
+                    .Count();
+                var key = BuildStashTabKey(tab.Name, tab.Type, tab.Index, duplicateOrdinal);
+                var selected = selectedKeys.Contains(key, StringComparer.Ordinal);
+                var displayName = string.IsNullOrWhiteSpace(tab.Name) ? $"Tab {tab.Index + 1}" : tab.Name;
+                var label = $"{displayName} ({tab.Type})##stash-tab-{tab.Index}";
+                if (ImGui.Checkbox(label, ref selected))
+                {
+                    if (selected && !selectedKeys.Contains(key, StringComparer.Ordinal))
+                        selectedKeys.Add(key);
+                    else if (!selected)
+                        selectedKeys.Remove(key);
+                    SaveSettings();
+                }
+                if (tab.IsActive)
+                {
+                    ImGui.SameLine();
+                    ImGui.TextColored(new Vector4(0.35f, 0.9f, 0.45f, 1f), "ACTIVE");
+                }
             }
-            if (tab.IsActive)
-            {
-                ImGui.SameLine();
-                ImGui.TextColored(new Vector4(0.35f, 0.9f, 0.45f, 1f), "ACTIVE");
-            }
-            ImGui.PopID();
+            ImGui.EndCombo();
         }
 
-        if (selectedTabs.Count == 0)
+        if (selectedKeys.Count == 0)
             ImGui.TextColored(new Vector4(1f, 0.75f, 0.25f, 1f), "No tabs selected — this category is disabled for live evaluation.");
     }
 
@@ -594,25 +689,32 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             var root = GetStashRoot();
             if (root == IntPtr.Zero)
             {
-                availableStashTabs = [];
+                availableStashTabs = Settings.CachedStashTabs
+                    .Select(tab => new StashScanDiagnostic.StashTabInfo(tab.Index, tab.Type, tab.Name, false))
+                    .OrderBy(tab => tab.Index)
+                    .ToList();
                 cachedActiveStashTabIndex = -1;
-                stashTabDiscoveryStatus = "Stash is closed. Open the stash, then refresh.";
+                stashTabDiscoveryStatus = availableStashTabs.Count > 0
+                    ? $"Stash closed — {availableStashTabs.Count} saved tab(s) available."
+                    : "Stash is closed. Open it once to build the local tab list.";
                 return;
             }
 
             var scanner = new StashScanDiagnostic(handle);
-            availableStashTabs = scanner.DiscoverTabs(root);
-            cachedActiveStashTabIndex = availableStashTabs.FirstOrDefault(tab => tab.IsActive)?.Index ?? -1;
+            var discovered = scanner.DiscoverTabs(root);
+            if (discovered.Count > 0)
+            {
+                MergeDiscoveredStashTabs(discovered);
+                cachedActiveStashTabIndex = discovered.FirstOrDefault(tab => tab.IsActive)?.Index ?? -1;
+            }
             nextActiveStashTabPollUtc = DateTime.UtcNow.AddMilliseconds(250);
             nextStashTabRefreshUtc = DateTime.UtcNow.AddSeconds(2);
-            stashTabDiscoveryStatus = availableStashTabs.Count == 0
-                ? "No tabs found; ensure the stash is open."
-                : $"{availableStashTabs.Count} tab(s) found.";
+            stashTabDiscoveryStatus = discovered.Count == 0
+                ? "No tabs found; the previous saved list was retained."
+                : $"{discovered.Count} tab(s) refreshed and saved.";
         }
         catch (Exception ex)
         {
-            availableStashTabs = [];
-            cachedActiveStashTabIndex = -1;
             stashTabDiscoveryStatus = $"Discovery failed: {ex.GetType().Name}: {ex.Message}";
         }
     }
