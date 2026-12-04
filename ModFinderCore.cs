@@ -413,13 +413,18 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         ImGui.TextUnformatted($"{label} selector ({options.Count:N0} translated options)");
         ImGui.SetNextItemWidth(320);
         ImGui.InputText($"Find {label.ToLowerInvariant()}##builder", ref search, 160);
+        var searchTerm = search;
         var filtered = options.Where(option =>
-            string.IsNullOrWhiteSpace(search) ||
-            option.DisplayText.Contains(search, StringComparison.OrdinalIgnoreCase))
+            string.IsNullOrWhiteSpace(searchTerm) ||
+            option.DisplayText.Contains(searchTerm, StringComparison.OrdinalIgnoreCase))
             .ToArray();
-        if (!filtered.Any(option => option.ModifierId == selectedId))
-            selectedId = filtered.FirstOrDefault()?.ModifierId ?? string.Empty;
-        var current = filtered.FirstOrDefault(option => option.ModifierId == selectedId);
+        var currentSelection = selectedId;
+        if (!filtered.Any(option => option.ModifierId == currentSelection))
+        {
+            currentSelection = filtered.FirstOrDefault()?.ModifierId ?? string.Empty;
+            selectedId = currentSelection;
+        }
+        var current = filtered.FirstOrDefault(option => option.ModifierId == currentSelection);
         ImGui.SetNextItemWidth(460);
         if (ImGui.BeginCombo($"{label}##builder-affix", current?.DisplayText ?? "No translated matches"))
         {
