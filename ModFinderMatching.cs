@@ -98,9 +98,14 @@ public static class ModFinderModifierCatalog
             }).ToList();
         }
 
-        return options
-            .OrderBy(option => option.DisplayText, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(option => option.Tier)
+        // Relic options are reviewed by tier: show the highest tier first,
+        // then keep names alphabetically stable within each tier. Other item
+        // classes retain the normal alphabetical ordering.
+        return (isRelic
+                ? options.OrderBy(option => option.Tier == 0 ? int.MaxValue : option.Tier)
+                    .ThenBy(option => option.DisplayText, StringComparer.OrdinalIgnoreCase)
+                : options.OrderBy(option => option.DisplayText, StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(option => option.Tier))
             .ThenBy(option => option.ModifierId, StringComparer.Ordinal)
             .ToArray();
     }
