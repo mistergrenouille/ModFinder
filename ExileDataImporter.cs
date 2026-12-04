@@ -500,19 +500,60 @@ public sealed class ExileDataImporter
         try
         {
             var root = JsonNode.Parse(bytes);
+
             if (root is JsonObject obj)
                 return obj;
+
+            // Some ExileData game exports (notably tags.json) are JSON arrays,
+            // not dictionaries. Normalize arrays into a keyed object so the
+            // rest of the importer can retain their records without assuming
+            // every source file has the same root shape.
+            if (root is JsonArray array)
+            {
+                var result = new JsonObject();
+                var index = 0;
+
+                foreach (var node in array)
+                {
+                    if (node == null)
+                    {
+                        index++;
+                        continue;
+                    }
+
+                    string? key = null;
+                    if (node is JsonObject record)
+                    {
+                        key = GetString(record, "id")
+                              ?? GetString(record, "name")
+                              ?? GetString(record, "tag")
+                              ?? GetString(record, "key");
+                    }
+                    else if (node is JsonValue value &&
+                             value.TryGetValue<string>(out var text))
+                    {
+                        key = text;
+                    }
+
+                    key ??= $"#{index}";
+                    if (!result.ContainsKey(key))
+                        result[key] = node.DeepClone();
+
+                    index++;
+                }
+
+                return result;
+            }
 
             var rootType = root switch
             {
                 null => "null",
-                JsonArray => "array",
                 JsonValue => "value",
                 _ => root.GetType().Name
             };
 
             throw new InvalidDataException(
-                $"{label} has a JSON root type of '{rootType}', but the importer expected an object.");
+                $"{label} has a JSON root type of '{rootType}', which is not supported.");
         }
         catch (JsonException ex)
         {
