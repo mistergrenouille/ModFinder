@@ -1580,7 +1580,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             return cachedHoveredItem;
 
         nextHoveredItemScanUtc = DateTime.UtcNow.AddMilliseconds(100);
-        var newlyHoveredItem = FindHoveredUiItem();
+        Entity? newlyHoveredItem = FindHoveredUiItem();
 
         // MouseOverEntity covers ground-world entities; inventory and stash slots
         // are separate UI item entities and are found by the UI-slot scan above.
