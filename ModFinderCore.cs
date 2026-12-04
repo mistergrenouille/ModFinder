@@ -449,7 +449,8 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                     (entry.Modifier != null && ModifierMatches(exileDataSnapshot, entry.Modifier, explicitModifierSearchText))) &&
                 (explicitGenerationFilter == "All" ||
                     (entry.Modifier != null && (explicitGenerationFilter == "Other"
-                        ? entry.Modifier.GenerationType != "prefix" && entry.Modifier.GenerationType != "suffix"
+                        ? !string.Equals(entry.Modifier.GenerationType, "prefix", StringComparison.OrdinalIgnoreCase) &&
+                          !string.Equals(entry.Modifier.GenerationType, "suffix", StringComparison.OrdinalIgnoreCase)
                         : string.Equals(entry.Modifier.GenerationType, explicitGenerationFilter, StringComparison.OrdinalIgnoreCase)))) &&
                 (explicitMinimumRequiredLevel == 0 || entry.Pool.RequiredLevel >= explicitMinimumRequiredLevel) &&
                 (explicitMaximumRequiredLevel == 0 || entry.Pool.RequiredLevel <= explicitMaximumRequiredLevel))
