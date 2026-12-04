@@ -7,6 +7,7 @@ using GameHelper.RemoteObjects.States.InGameStateObjects;
 using GameHelper.RemoteObjects.Components;
 using GameHelper.RemoteEnums.Entity;
 using GameOffsets.Objects.UiElement;
+using GameOffsets.Objects.Components;
 using GameOffsets.Natives;
 using ImGuiNET;
 using System.Reflection;
@@ -1565,6 +1566,11 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             displayedGroups += DrawLiveModGroup("Explicit mods", modsComponent.ExplicitMods);
             displayedGroups += DrawLiveModGroup("Enchant mods", modsComponent.EnchantMods);
             displayedGroups += DrawLiveModGroup("Hellscape / Crucible mods", modsComponent.HellscapeMods);
+
+            // GameHelper's public modifier tuples expose at most two values. Read the
+            // same component's underlying ModArrayStruct vectors for a diagnostic view
+            // of every stored value, without guessing how ExileData stat IDs map to them.
+            DrawCompleteRuntimeModifierValues(modsComponent);
         }
 
         if (hovered.TryGetComponent<ObjectMagicProperties>(out var magicProperties))
@@ -1723,6 +1729,101 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         }
 
         return false;
+    }
+
+    private void DrawCompleteRuntimeModifierValues(Mods modsComponent)
+    {
+        if (handle == null)
+            InitializeReader();
+        if (handle == null)
+        {
+            ImGui.TextUnformatted("Full modifier-value diagnostics unavailable: memory reader is not initialized.");
+            return;
+        }
+
+        try
+        {
+            var data = ReadMemory<ModsOffsets>(modsComponent.Address);
+            ImGui.Separator();
+            if (!ImGui.TreeNode("Advanced diagnostics — complete raw modifier values"))
+                return;
+
+            ImGui.TextWrapped("Reads each modifier's complete underlying integer Values vector from the Mods component. These are raw runtime values; their relationship to individual ExileData stats is not inferred here.");
+
+            DrawRawModifierValueGroup("Implicit", data.Details0.Mods.ImplicitMods, modsComponent.ImplicitMods);
+            DrawRawModifierValueGroup("Explicit", data.Details0.Mods.ExplicitMods, modsComponent.ExplicitMods);
+            DrawRawModifierValueGroup("Enchant", data.Details0.Mods.EnchantMods, modsComponent.EnchantMods);
+            DrawRawModifierValueGroup("Hellscape", data.Details0.Mods.HellscapeMods, modsComponent.HellscapeMods);
+            DrawRawModifierValueGroup("Crucible", data.Details0.Mods.CrucibleMods, new List<(string name, (float value0, float value1) values)>());
+            ImGui.TreePop();
+        }
+        catch (Exception ex)
+        {
+            ImGui.TextWrapped($"Full modifier-value diagnostics failed safely: {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    private void DrawRawModifierValueGroup(
+        string label,
+        StdVector vector,
+        List<(string name, (float value0, float value1) values)> displayedMods)
+    {
+        const int maxMods = 128;
+        const int maxValuesPerMod = 16;
+        var count = vector.TotalElements(System.Runtime.InteropServices.Marshal.SizeOf<ModArrayStruct>());
+        if (count < 0 || count > maxMods)
+        {
+            ImGui.Text($"{label}: rejected unexpected modifier count ({count}).");
+            return;
+        }
+
+        if (count == 0)
+        {
+            ImGui.Text($"{label}: no raw modifiers.");
+            return;
+        }
+
+        var rawMods = ReadVector<ModArrayStruct>(vector);
+        if (rawMods.Length != count)
+        {
+            ImGui.Text($"{label}: raw read incomplete ({rawMods.Length}/{count}).");
+            return;
+        }
+
+        var visible = rawMods.Where(mod => mod.ModsPtr != IntPtr.Zero).ToArray();
+        if (visible.Length != displayedMods.Count)
+        {
+            ImGui.Text($"{label}: count mismatch; raw={visible.Length}, GameHelper={displayedMods.Count}. Names were not paired.");
+            return;
+        }
+
+        if (!ImGui.TreeNode($"{label} raw values ({visible.Length})"))
+            return;
+
+        for (var i = 0; i < visible.Length; i++)
+        {
+            var raw = visible[i];
+            var valuesCount = raw.Values.TotalElements(sizeof(int));
+            if (valuesCount < 0 || valuesCount > maxValuesPerMod)
+            {
+                ImGui.BulletText($"{displayedMods[i].name}: rejected unexpected value count ({valuesCount}).");
+                continue;
+            }
+
+            var values = valuesCount == 0 ? Array.Empty<int>() : ReadVector<int>(raw.Values);
+            if (values.Length != valuesCount)
+            {
+                ImGui.BulletText($"{displayedMods[i].name}: raw value read incomplete ({values.Length}/{valuesCount}).");
+                continue;
+            }
+
+            var fullValues = values.Length == 0
+                ? $"Value0={raw.Value0}; Values=[]"
+                : $"Value0={raw.Value0}; Values=[{string.Join(", ", values)}]";
+            ImGui.BulletText($"{displayedMods[i].name}: {fullValues}");
+        }
+
+        ImGui.TreePop();
     }
 
     private int DrawLiveModGroup(
