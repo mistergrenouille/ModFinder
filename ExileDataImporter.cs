@@ -468,7 +468,7 @@ public sealed class ExileDataImporter
             StringComparer.Ordinal);
 
         var pools = FlattenModifierPools(poolsJson);
-        var bases = BuildBaseIndex(basesJson, classesJson, pools);
+        var bases = BuildBaseIndex(basesJson, classesJson, poolsJson, pools);
 
         return new ExileDataSnapshot(
             version,
@@ -488,6 +488,7 @@ public sealed class ExileDataImporter
     private static Dictionary<string, ExileDataBase> BuildBaseIndex(
         JsonObject basesJson,
         JsonObject classesJson,
+        JsonObject poolsJson,
         IReadOnlyList<ExileDataModifierPool> pools)
     {
         var result = new Dictionary<string, ExileDataBase>(StringComparer.Ordinal);
@@ -522,12 +523,18 @@ public sealed class ExileDataImporter
             var tags = ReadStringArray(raw["tags"]);
             var tagKey = string.Join(",", tags);
 
-            ExileDataModifierPool[] matchingPools = [];
-            if (!poolsByClassAndTags.TryGetValue((className, tagKey), out matchingPools) &&
-                !string.Equals(className, classId, StringComparison.Ordinal))
+            var poolClassKey = className;
+            var classPoolNode = poolsJson[poolClassKey] as JsonObject;
+            if (classPoolNode == null && !string.Equals(className, classId, StringComparison.Ordinal))
             {
-                poolsByClassAndTags.TryGetValue((classId, tagKey), out matchingPools);
+                poolClassKey = classId;
+                classPoolNode = poolsJson[poolClassKey] as JsonObject;
             }
+
+            var classKeyFound = classPoolNode != null;
+            var tagKeyFound = classPoolNode?[tagKey] is JsonObject;
+            poolsByClassAndTags.TryGetValue((poolClassKey, tagKey), out var matchingPools);
+            matchingPools ??= [];
 
             var implicitIds = ReadImplicitModifierIds(raw["implicits"]);
 
@@ -539,7 +546,10 @@ public sealed class ExileDataImporter
                 classDisplayName,
                 tags,
                 implicitIds,
-                matchingPools ?? [],
+                matchingPools,
+                classKeyFound,
+                tagKeyFound,
+                poolClassKey,
                 (JsonObject)raw.DeepClone());
         }
 
@@ -1206,6 +1216,9 @@ public sealed record ExileDataBase(
     IReadOnlyList<string> Tags,
     IReadOnlyList<string> ImplicitModifierIds,
     IReadOnlyList<ExileDataModifierPool> ModifierPools,
+    bool PoolClassKeyFound,
+    bool PoolTagKeyFound,
+    string PoolClassKey,
     JsonObject Raw);
 
 public sealed record ExileDataModifier(
