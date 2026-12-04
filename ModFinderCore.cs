@@ -480,9 +480,32 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         var selectedIdForAdd = selectedId;
         ImGui.TextUnformatted($"{label} selector ({options.Count:N0} options)");
         var current = options.FirstOrDefault(option => option.ModifierId == selectedIdForAdd);
+        const float minimumPopupWidth = 520f;
+        const float screenMargin = 16f;
+        var longestEntryWidth = options
+            .Select(option =>
+            {
+                var tierWidth = option.Tier > 0
+                    ? ImGui.CalcTextSize($"T{option.Tier}").X + ImGui.GetStyle().ItemSpacing.X
+                    : 0f;
+                return ImGui.CalcTextSize(option.DisplayText).X + tierWidth;
+            })
+            .DefaultIfEmpty(0f)
+            .Max();
+        var comboScreenX = ImGui.GetCursorScreenPos().X;
+        var availableScreenWidth = Math.Max(minimumPopupWidth,
+            ImGui.GetIO().DisplaySize.X - comboScreenX - screenMargin);
+        var popupWidth = Math.Min(
+            Math.Max(minimumPopupWidth, longestEntryWidth + ImGui.GetStyle().WindowPadding.X * 2f + 12f),
+            availableScreenWidth);
+
         ImGui.SetNextItemWidth(520);
-        // Bound the popup height so large Relic pools remain scrollable
-        // instead of allowing the popup to expand with every option.
+        // Size the popup once from the longest complete entry (including its
+        // right-aligned tier). Explicit constraints prevent ImGui from
+        // auto-expanding it as rows are rendered.
+        ImGui.SetNextWindowSizeConstraints(
+            new Vector2(popupWidth, 0f),
+            new Vector2(popupWidth, float.MaxValue));
         if (ImGui.BeginCombo($"{label}##builder-affix",
                 current == null ? "Select a modifier" : FormatBuilderModifierLabel(current),
                 ImGuiComboFlags.HeightLarge))
@@ -501,26 +524,17 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             foreach (var option in filtered)
             {
                 var selected = option.ModifierId == selectedId;
-                var fullLabel = option.DisplayText.Replace("%", "%%", StringComparison.Ordinal);
-                const int maximumVisibleCharacters = 64;
-                var visibleLabel = fullLabel.Length > maximumVisibleCharacters
-                    ? fullLabel[..(maximumVisibleCharacters - 1)] + "…"
-                    : fullLabel;
-                ImGui.Selectable($"{visibleLabel}##{label}-{option.ModifierId}", selected);
+                // Selectable receives a literal label; do not escape percent
+                // characters as if this were a printf format string.
+                ImGui.Selectable($"{option.DisplayText}##{label}-{option.ModifierId}", selected);
                 var clicked = ImGui.IsItemClicked();
-                if (ImGui.IsItemHovered() && fullLabel.Length > maximumVisibleCharacters)
-                {
-                    ImGui.BeginTooltip();
-                    ImGui.TextUnformatted(fullLabel.Replace("%%", "%", StringComparison.Ordinal));
-                    ImGui.EndTooltip();
-                }
                 if (option.Tier > 0)
                 {
                     var tierLabel = $"T{option.Tier}";
                     ImGui.SameLine();
                     ImGui.SetCursorPosX(Math.Max(
                         ImGui.GetCursorPosX(),
-                        ImGui.GetWindowWidth() - ImGui.GetStyle().WindowPadding.X - ImGui.CalcTextSize(tierLabel).X));
+                        popupWidth - ImGui.GetStyle().WindowPadding.X - ImGui.CalcTextSize(tierLabel).X));
                     ImGui.TextDisabled(tierLabel);
                 }
                 if (clicked)
