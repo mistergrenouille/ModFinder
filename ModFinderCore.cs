@@ -831,8 +831,24 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             ModifierStatValues = BuildModifierStatValues(runtime)
         };
 
+        var profileOptions = ModFinderModifierCatalog.BuildOptions(exileDataSnapshot, profileBase, "All")
+            .ToDictionary(option => option.ModifierId, StringComparer.Ordinal);
         var criteria = selectedIds.Select(id =>
         {
+            if (profileOptions.TryGetValue(id, out var familyOption) &&
+                familyOption.VariantModifierIds is { Count: > 1 })
+            {
+                var target = profile.BuilderTargetValues != null &&
+                             profile.BuilderTargetValues.TryGetValue(id, out var configured)
+                    ? configured
+                    : familyOption.StatRanges.FirstOrDefault()?.MinimumRoll ?? 0d;
+                var familyThresholds = familyOption.StatRanges
+                    .Select(range => range.StatId)
+                    .Distinct(StringComparer.Ordinal)
+                    .ToDictionary(statId => statId, _ => target, StringComparer.Ordinal);
+                return new ModFinderModifierCriterion(id, familyThresholds, familyOption.VariantModifierIds);
+            }
+
             IReadOnlyDictionary<string, double>? thresholds = null;
             if (exileDataSnapshot.Modifiers.TryGetValue(id, out var modifier) &&
                 modifier.Raw["stats"] is JsonArray stats)
@@ -868,11 +884,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 if (values.Count > 0)
                     thresholds = values;
             }
-            var familyOption = ModFinderModifierCatalog.BuildOptions(exileDataSnapshot,
-                    profileBase, "All")
-                .FirstOrDefault(option => option.ModifierId == id);
-            return new ModFinderModifierCriterion(id, thresholds,
-                familyOption?.VariantModifierIds);
+            return new ModFinderModifierCriterion(id, thresholds);
         }).ToArray();
 
         var minimum = Math.Clamp(profile.BuilderMinimumMatches, 1, criteria.Length);
@@ -900,8 +912,23 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         };
 
         var selectedIds = builderSelectedPrefixIds.Concat(builderSelectedSuffixIds).Distinct(StringComparer.Ordinal).ToArray();
+        var selectedOptions = ModFinderModifierCatalog.BuildOptions(exileDataSnapshot, selectedBase, "All")
+            .ToDictionary(option => option.ModifierId, StringComparer.Ordinal);
         var criteria = selectedIds.Select(id =>
         {
+            if (selectedOptions.TryGetValue(id, out var familyOption) &&
+                familyOption.VariantModifierIds is { Count: > 1 })
+            {
+                var target = builderModifierTargetValues.TryGetValue(id, out var configuredTarget)
+                    ? configuredTarget
+                    : familyOption.StatRanges.FirstOrDefault()?.MinimumRoll ?? 0d;
+                var familyThresholds = familyOption.StatRanges
+                    .Select(range => range.StatId)
+                    .Distinct(StringComparer.Ordinal)
+                    .ToDictionary(statId => statId, _ => target, StringComparer.Ordinal);
+                return new ModFinderModifierCriterion(id, familyThresholds, familyOption.VariantModifierIds);
+            }
+
             IReadOnlyDictionary<string, double>? thresholds = null;
             if (exileDataSnapshot.Modifiers.TryGetValue(id, out var modifier) &&
                 modifier.Raw["stats"] is JsonArray stats)
@@ -934,11 +961,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 }
                 if (values.Count > 0) thresholds = values;
             }
-            var familyOption = ModFinderModifierCatalog.BuildOptions(exileDataSnapshot,
-                    selectedBase, "All")
-                .FirstOrDefault(option => option.ModifierId == id);
-            return new ModFinderModifierCriterion(id, thresholds,
-                familyOption?.VariantModifierIds);
+            return new ModFinderModifierCriterion(id, thresholds);
         }).ToArray();
 
         var matches = ModFinderMatcher.MatchesModifiers(
