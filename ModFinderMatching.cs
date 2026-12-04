@@ -17,8 +17,12 @@ public static class ModFinderModifierCatalog
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(itemBase);
 
+        // The base's implicit modifiers are displayed in their own section.
+        // Never leak them into the explicit Prefix/Suffix selectors.
+        var implicitIds = itemBase.ImplicitModifierIds.ToHashSet(StringComparer.Ordinal);
         var pools = itemBase.ModifierPools
-            .Where(pool => snapshot.Modifiers.ContainsKey(pool.ModifierId))
+            .Where(pool => snapshot.Modifiers.ContainsKey(pool.ModifierId) &&
+                           !implicitIds.Contains(pool.ModifierId))
             .GroupBy(pool => pool.ModifierId, StringComparer.Ordinal)
             .Select(group => group.OrderBy(pool => pool.RequiredLevel).First());
 
