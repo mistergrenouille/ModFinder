@@ -131,6 +131,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     // Search Builder UI prototype state (preview only; matching engine not wired yet).
     private string builderCategory = "Waystones";
     private string builderBaseId = string.Empty;
+    private string builderBaseSearch = string.Empty;
     private string builderPrefixSearch = string.Empty;
     private string builderSuffixSearch = string.Empty;
     private string builderSelectedPrefixId = string.Empty;
@@ -318,13 +319,19 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         ImGui.SetNextItemWidth(520);
         if (ImGui.BeginCombo("Base item##builder", selectedBase.Name))
         {
-            foreach (var itemBase in bases)
+            ImGui.SetNextItemWidth(-1);
+            ImGui.InputTextWithHint("##builder-base-filter", "Type to filter bases...", ref builderBaseSearch, 160);
+            var baseFilter = builderBaseSearch;
+            foreach (var itemBase in bases.Where(itemBase =>
+                         string.IsNullOrWhiteSpace(baseFilter) ||
+                         itemBase.Name.Contains(baseFilter, StringComparison.OrdinalIgnoreCase)))
             {
                 var selected = itemBase.Id == builderBaseId;
                 if (ImGui.Selectable($"{itemBase.Name}##builder-{itemBase.Id}", selected))
                 {
                     builderBaseId = itemBase.Id;
                     selectedBase = itemBase;
+                    builderBaseSearch = string.Empty;
                     builderSelectedPrefixIds.Clear();
                     builderSelectedSuffixIds.Clear();
                     builderSelectedPrefixId = string.Empty;
@@ -411,28 +418,28 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         List<string> selectedIds)
     {
         ImGui.TextUnformatted($"{label} selector ({options.Count:N0} translated options)");
-        ImGui.SetNextItemWidth(320);
-        ImGui.InputText($"Find {label.ToLowerInvariant()}##builder", ref search, 160);
-        var searchTerm = search;
-        var filtered = options.Where(option =>
-            string.IsNullOrWhiteSpace(searchTerm) ||
-            option.DisplayText.Contains(searchTerm, StringComparison.OrdinalIgnoreCase))
-            .ToArray();
-        var currentSelection = selectedId;
-        if (!filtered.Any(option => option.ModifierId == currentSelection))
+        var current = options.FirstOrDefault(option => option.ModifierId == selectedId);
+        ImGui.SetNextItemWidth(520);
+        if (ImGui.BeginCombo($"{label}##builder-affix", current?.DisplayText ?? "Select a modifier"))
         {
-            currentSelection = filtered.FirstOrDefault()?.ModifierId ?? string.Empty;
-            selectedId = currentSelection;
-        }
-        var current = filtered.FirstOrDefault(option => option.ModifierId == currentSelection);
-        ImGui.SetNextItemWidth(460);
-        if (ImGui.BeginCombo($"{label}##builder-affix", current?.DisplayText ?? "No translated matches"))
-        {
+            ImGui.SetNextItemWidth(-1);
+            ImGui.InputTextWithHint($"##builder-{label.ToLowerInvariant()}-filter",
+                "Type to filter modifiers...", ref search, 160);
+            var searchTerm = search;
+            var filtered = options.Where(option =>
+                string.IsNullOrWhiteSpace(searchTerm) ||
+                option.DisplayText.Contains(searchTerm, StringComparison.OrdinalIgnoreCase))
+                .ToArray();
+
             foreach (var option in filtered)
             {
                 var selected = option.ModifierId == selectedId;
-                if (ImGui.Selectable($"{option.DisplayText}##{label}-{option.ModifierId}", selected))
+                var safeLabel = option.DisplayText.Replace("%", "%%", StringComparison.Ordinal);
+                if (ImGui.Selectable($"{safeLabel}##{label}-{option.ModifierId}", selected))
+                {
                     selectedId = option.ModifierId;
+                    search = string.Empty;
+                }
                 if (selected) ImGui.SetItemDefaultFocus();
             }
             ImGui.EndCombo();
