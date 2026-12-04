@@ -164,12 +164,62 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
 
     private void DrawSettingsContent()
     {
-        // Focus this build on the current experiment: compare GameHelper's modifier
-        // names/two-value view with the complete raw runtime Values vectors.
-        // Keep the other inspectors and ExileData browser code intact, but out of
-        // the UI until the raw-value investigation is complete.
         UpdateExileDataImportState();
-        DrawHoveredItemInspector();
+
+        ImGui.TextUnformatted("ModFinder");
+        ImGui.TextWrapped(exileDataSnapshot == null
+            ? exileDataStatus
+            : $"ExileData {exileDataSnapshot.GameVersion} loaded — {exileDataSnapshot.Bases.Count:N0} bases, {exileDataSnapshot.Modifiers.Count:N0} modifiers.");
+
+        if (ImGui.BeginTabBar("ModFinderMainTabs"))
+        {
+            if (ImGui.BeginTabItem("Item & Modifier Search"))
+            {
+                DrawModBrowser();
+                ImGui.EndTabItem();
+            }
+
+            if (ImGui.BeginTabItem("Live Item Inspector"))
+            {
+                DrawHoveredItemInspector();
+                ImGui.EndTabItem();
+            }
+
+            if (ImGui.BeginTabItem("Data"))
+            {
+                DrawDataManagementPanel();
+                ImGui.EndTabItem();
+            }
+
+            ImGui.EndTabBar();
+        }
+    }
+
+    private void DrawDataManagementPanel()
+    {
+        ImGui.TextUnformatted("ExileData");
+        ImGui.TextWrapped(exileDataStatus);
+
+        if (exileDataImportTask is { IsCompleted: false })
+        {
+            if (ImGui.Button("Cancel import"))
+                exileDataCancellation?.Cancel();
+        }
+        else if (ImGui.Button("Import / update ExileData"))
+        {
+            StartLatestOrUpdateDataLoad(forceUpdate: true);
+        }
+
+        if (exileDataSnapshot != null)
+        {
+            ImGui.Separator();
+            ImGui.Text($"Dataset version: {exileDataSnapshot.GameVersion}");
+            ImGui.Text($"Imported: {exileDataSnapshot.ImportedAt.LocalDateTime:g}");
+            ImGui.Text($"Bases: {exileDataSnapshot.Bases.Count:N0}");
+            ImGui.Text($"Modifiers: {exileDataSnapshot.Modifiers.Count:N0}");
+            ImGui.Text($"Modifier pools: {exileDataSnapshot.ModifierPools.Count:N0}");
+            ImGui.Text($"Stat translations: {exileDataSnapshot.StatTranslations.Count:N0}");
+        }
     }
 
     private static void TextWrappedLiteral(string text) =>
