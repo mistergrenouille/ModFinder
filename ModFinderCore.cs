@@ -147,10 +147,26 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     private string builderMatchMode = "AND";
     private int builderMinimumMatches = 1;
     private Vector4 builderFilterColor = new(0.27f, 0.55f, 0.95f, 1f);
-    private int builderItemRarity = 100;
-    private int builderPackSize = 100;
-    private int builderMonsterEffectiveness = 100;
-    private int builderWaystoneDropChance = 100;
+    private readonly Dictionary<string, BuilderCategoryEditorState> builderCategoryStates = new(StringComparer.Ordinal);
+    private sealed class BuilderCategoryEditorState
+    {
+        public string FilterName = "New filter";
+        public Vector4 FilterColor = new(0.27f, 0.55f, 0.95f, 1f);
+        public int SelectedFilterIndex = -1;
+        public string BaseId = string.Empty;
+        public List<string> PrefixIds = [];
+        public List<string> SuffixIds = [];
+        public Dictionary<string, double> ModifierTargets = new(StringComparer.Ordinal);
+        public int MinimumMatches = 1;
+        public int ItemRarity;
+        public int PackSize;
+        public int MonsterEffectiveness;
+        public int WaystoneDropChance;
+    }
+    private int builderItemRarity = 0;
+    private int builderPackSize = 0;
+    private int builderMonsterEffectiveness = 0;
+    private int builderWaystoneDropChance = 0;
     private string? uiRenderError;
 
     public override string GetDescription() =>
@@ -289,10 +305,9 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 {
                     if (!string.Equals(builderCategory, category, StringComparison.Ordinal))
                     {
+                        SaveBuilderCategoryState(builderCategory);
                         builderCategory = category;
-                        builderBaseId = string.Empty;
-                        builderSelectedPrefixIds.Clear();
-                        builderSelectedSuffixIds.Clear();
+                        RestoreBuilderCategoryState(category);
                         builderSelectedPrefixId = string.Empty;
                         builderSelectedSuffixId = string.Empty;
                         builderSelectedImplicitIds.Clear();
@@ -1088,6 +1103,59 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         {
             exileDataStatus = $"Settings could not be saved: {ex.Message}";
         }
+    }
+
+    private void SaveBuilderCategoryState(string category)
+    {
+        builderCategoryStates[category] = new BuilderCategoryEditorState
+        {
+            FilterName = searchProfileName,
+            FilterColor = builderFilterColor,
+            SelectedFilterIndex = selectedSearchProfileIndex,
+            BaseId = builderBaseId,
+            PrefixIds = builderSelectedPrefixIds.ToList(),
+            SuffixIds = builderSelectedSuffixIds.ToList(),
+            ModifierTargets = new Dictionary<string, double>(builderModifierTargetValues, StringComparer.Ordinal),
+            MinimumMatches = builderMinimumMatches,
+            ItemRarity = builderItemRarity,
+            PackSize = builderPackSize,
+            MonsterEffectiveness = builderMonsterEffectiveness,
+            WaystoneDropChance = builderWaystoneDropChance
+        };
+    }
+
+    private void RestoreBuilderCategoryState(string category)
+    {
+        if (!builderCategoryStates.TryGetValue(category, out var state))
+        {
+            searchProfileName = "New filter";
+            builderFilterColor = new Vector4(0.27f, 0.55f, 0.95f, 1f);
+            selectedSearchProfileIndex = -1;
+            builderBaseId = string.Empty;
+            builderSelectedPrefixIds.Clear();
+            builderSelectedSuffixIds.Clear();
+            builderModifierTargetValues.Clear();
+            builderMinimumMatches = 1;
+            builderItemRarity = builderPackSize = builderMonsterEffectiveness = builderWaystoneDropChance = 0;
+            return;
+        }
+
+        searchProfileName = state.FilterName;
+        builderFilterColor = state.FilterColor;
+        selectedSearchProfileIndex = state.SelectedFilterIndex;
+        builderBaseId = state.BaseId;
+        builderSelectedPrefixIds.Clear();
+        builderSelectedPrefixIds.AddRange(state.PrefixIds);
+        builderSelectedSuffixIds.Clear();
+        builderSelectedSuffixIds.AddRange(state.SuffixIds);
+        builderModifierTargetValues.Clear();
+        foreach (var pair in state.ModifierTargets)
+            builderModifierTargetValues[pair.Key] = pair.Value;
+        builderMinimumMatches = state.MinimumMatches;
+        builderItemRarity = state.ItemRarity;
+        builderPackSize = state.PackSize;
+        builderMonsterEffectiveness = state.MonsterEffectiveness;
+        builderWaystoneDropChance = state.WaystoneDropChance;
     }
 
     private ModFinderSearchProfile CaptureSearchProfile(string name) => new()
