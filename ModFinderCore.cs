@@ -328,6 +328,9 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         // available modifiers disappear behind an arbitrary duplicate record.
         var baseGroups = exileDataSnapshot.Bases.Values
             .Where(itemBase => GetBuilderCategory(itemBase) == builderCategory)
+            .Where(itemBase => builderCategory != "Relics" ||
+                (!itemBase.Name.Contains("Sanctified Relic", StringComparison.OrdinalIgnoreCase) &&
+                 !itemBase.Id.Contains("SanctifiedRelic", StringComparison.OrdinalIgnoreCase)))
             .GroupBy(itemBase => (itemBase.Name, itemBase.ItemClassId))
             .Select(group =>
             {
@@ -848,7 +851,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             return false;
 
         var runtime = TryReadCompactRuntimeValues(mods);
-        var modifierStatValues = BuildModifierStatValues(runtime);
+        var modifierStatValues = BuildModifierStatValues(runtime, mods);
         var observed = new ModFinderObservedItem
         {
             BaseId = baseComponent.InternalName ?? string.Empty,
@@ -943,8 +946,8 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             BaseId = baseComponent.InternalName ?? string.Empty,
             ExplicitModifierIds = mods.ExplicitMods.Select(entry => entry.name).ToHashSet(StringComparer.Ordinal),
             ImplicitModifierIds = mods.ImplicitMods.Select(entry => entry.name).ToHashSet(StringComparer.Ordinal),
-            ModifierStatValues = BuildModifierStatValues(runtime),
-            AreaValues = BuildWaystoneAreaValues(BuildModifierStatValues(runtime))
+            ModifierStatValues = BuildModifierStatValues(runtime, mods),
+            AreaValues = BuildWaystoneAreaValues(BuildModifierStatValues(runtime, mods))
         };
 
         var selectedIds = builderSelectedPrefixIds.Concat(builderSelectedSuffixIds).Distinct(StringComparer.Ordinal).ToArray();
@@ -1085,12 +1088,51 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     }
 
     private IReadOnlyDictionary<string, IReadOnlyDictionary<string, double>> BuildModifierStatValues(
-        CompactRuntimeValues runtime)
+        CompactRuntimeValues runtime,
+        Mods modsComponent)
     {
         var result = new Dictionary<string, IReadOnlyDictionary<string, double>>(StringComparer.Ordinal);
         Add(runtime.Explicit);
         Add(runtime.Implicit);
+        AddPublicFallback(modsComponent.ExplicitMods);
+        AddPublicFallback(modsComponent.ImplicitMods);
         return result;
+
+        void AddPublicFallback(List<(string name, (float value0, float value1) values)> displayedMods)
+        {
+            foreach (var (name, publicValues) in displayedMods)
+            {
+                if (result.ContainsKey(name) ||
+                    !exileDataSnapshot!.Modifiers.TryGetValue(name, out var modifier) ||
+                    modifier.Raw["stats"] is not JsonArray statArray)
+                    continue;
+
+                var meaningfulStats = statArray.OfType<JsonObject>()
+                    .Where(stat => !string.Equals(stat["id"]?.ToString(),
+                        "dummy_stat_display_nothing", StringComparison.Ordinal))
+                    .ToArray();
+                if (meaningfulStats.Length < 1 || meaningfulStats.Length > 2)
+                    continue;
+
+                var fallbackValues = new[] { publicValues.value0, publicValues.value1 };
+                var mapped = new Dictionary<string, double>(StringComparer.Ordinal);
+                for (var index = 0; index < meaningfulStats.Length; index++)
+                {
+                    if (meaningfulStats[index]["id"] is not JsonValue idNode ||
+                        !idNode.TryGetValue<string>(out var statId))
+                        continue;
+                    var canonicalId = statId
+                        .Replace("_+_", "_+%_", StringComparison.Ordinal)
+                        .Replace("_-_", "_-%_", StringComparison.Ordinal);
+                    var value = fallbackValues[index];
+                    if (WaystoneAreaBonusLabels.ContainsKey(canonicalId) && float.IsFinite(value))
+                        mapped[statId] = value;
+                }
+
+                if (mapped.Count > 0)
+                    result[name] = mapped;
+            }
+        }
 
         void Add(Dictionary<string, int[]> group)
         {
