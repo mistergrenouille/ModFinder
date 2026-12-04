@@ -310,24 +310,29 @@ internal sealed class StashScanDiagnostic
 
     /// <summary>
     /// Reads the server-side stash-tab name records independently of the UI tree.
-    /// The 0.5.5 chain is AreaInstance+0x5B0 (inline LocalPlayerStruct/ServerDataPtr),
-    /// then outer ServerData+0x38 (TabRecords block). The block's array base and
-    /// inventory-index mapping are not established, so this reports names and
-    /// observed block offsets without assigning them to selector indices.
+    /// The two candidate LocalPlayerStruct offsets are deliberately tested because
+    /// the 0.5.5 reference schema says +0x5B0 while GameHelper2's current
+    /// AreaInstanceOffsets says +0x5B8. Both are inline structures: the qword at
+    /// the candidate offset is ServerDataPtr itself, not a pointer to LocalPlayerStruct.
+    /// TabRecords is on the OUTER ServerData object at +0x38.
     /// </summary>
     public List<string> RunServerTabNameDiagnostic(IntPtr areaInstance)
     {
-        const int playerInfoOffset = 0x5B0;
+        const int serverDataVectorOffset = 0x48;
         const int tabRecordsOffset = 0x38;
         const int recordNameOffset = 0x08;
         const int blockWindow = 0x8000;
+        const int tabRecordStride = 0x18;
+        const int maxTabRecordCandidates = blockWindow / tabRecordStride;
         var output = new List<string>
         {
             "ModFinder — Server-side Stash Tab Name Diagnostic",
             $"Captured: {DateTime.Now:yyyy-MM-dd HH:mm:ss}",
             $"AreaInstance: 0x{areaInstance.ToInt64():X}",
-            "Reference layout: 0.5.5; offsets must be revalidated after game layout changes.",
-            "Names are reported with their offsets in the TabRecords block. These offsets are NOT inventory tab indices.",
+            "Reference layout: PoE2 0.5.5. Candidate PlayerInfo offsets +0x5B0 (PoEformance2) and +0x5B8 (GameHelper2 main).",
+            "Both PlayerInfo candidates are inline LocalPlayerStruct bases; the qword at +0x00 is ServerDataPtr.",
+            "TabRecords is read from OUTER ServerData+0x38. PlayerServerData vector at outer+0x48 is reported as an independent cross-check.",
+            "TabRecords entries are inspected at 0x18-byte stride. Reported offsets are NOT inventory tab indices.",
             ""
         };
 
@@ -339,54 +344,99 @@ internal sealed class StashScanDiagnostic
 
         try
         {
-            if (!TryReadMemory(areaInstance + playerInfoOffset, out IntPtr serverData) ||
-                !IsUserPointer(serverData))
+            var successfulCandidates = 0;
+            foreach (var playerInfoOffset in new[] { 0x5B0, 0x5B8 })
             {
-                output.Add("ERROR: AreaInstance+0x5B0 did not resolve to a valid ServerData pointer.");
-                return output;
+                output.Add($"--- PlayerInfo candidate AreaInstance+0x{playerInfoOffset:X} ---");
+                if (!TryReadMemory(areaInstance + playerInfoOffset, out IntPtr serverData) ||
+                    !IsUserPointer(serverData))
+                {
+                    output.Add("ServerDataPtr: unreadable or implausible.");
+                    continue;
+                }
+
+                output.Add($"ServerDataPtr: 0x{serverData.ToInt64():X}");
+
+                // This vector is not the source of TabRecords. It verifies the
+                // outer ServerData candidate and exposes the local player's inner
+                // ServerDataStructure pointer without confusing the two objects.
+                var vectorValid = false;
+                if (TryReadMemory(serverData + serverDataVectorOffset, out StdVector playerServerData))
+                {
+                    var first = playerServerData.First.ToInt64();
+                    var last = playerServerData.Last.ToInt64();
+                    var capacity = playerServerData.End.ToInt64();
+                    var bytes = last - first;
+                    var capacityBytes = capacity - first;
+                    var count = bytes >= 0 && bytes % IntPtr.Size == 0 ? bytes / IntPtr.Size : -1;
+                    var capacityCount = capacityBytes >= 0 && capacityBytes % IntPtr.Size == 0
+                        ? capacityBytes / IntPtr.Size : -1;
+                    vectorValid = IsUserPointer(playerServerData.First) &&
+                        last >= first && capacity >= last &&
+                        count >= 1 && count <= 64 &&
+                        capacityCount >= count && capacityCount <= 128;
+                    output.Add($"PlayerServerData vector: begin=0x{first:X}, end=0x{last:X}, capacityEnd=0x{capacity:X}, count={count}, capacity={capacityCount}, sane={vectorValid}");
+                    if (vectorValid && TryReadMemory(playerServerData.First, out IntPtr firstStructure))
+                        output.Add($"First ServerDataStructure (local player per reference): 0x{firstStructure.ToInt64():X}, plausible={IsUserPointer(firstStructure)}");
+                    else if (vectorValid)
+                        output.Add("First ServerDataStructure pointer: unreadable.");
+                }
+                else
+                {
+                    output.Add("PlayerServerData vector header: unreadable.");
+                }
+
+                if (!TryReadMemory(serverData + tabRecordsOffset, out IntPtr block) ||
+                    !IsUserPointer(block))
+                {
+                    output.Add($"TabRecords at outer+0x{tabRecordsOffset:X}: unreadable or implausible.");
+                    output.Add("");
+                    continue;
+                }
+
+                successfulCandidates++;
+                output.Add($"TabRecords block: 0x{block.ToInt64():X}");
+                output.Add($"Outer candidate cross-check: PlayerServerData vector sane={vectorValid}");
+
+                var found = new List<(int Offset, IntPtr Record, string Name)>();
+                var seenRecords = new HashSet<long>();
+                var followed = 0;
+                for (var index = 0; index < maxTabRecordCandidates; index++)
+                {
+                    var offset = index * tabRecordStride;
+                    if (!TryReadMemory(block + offset, out IntPtr record) || !IsUserPointer(record))
+                        continue;
+                    if (!seenRecords.Add(record.ToInt64()))
+                        continue;
+
+                    followed++;
+                    if (followed > 4096)
+                        break;
+
+                    if (!TryReadMemory(record + recordNameOffset, out StdWString nameHeader))
+                        continue;
+                    var name = ReadStdWString(nameHeader).Trim();
+                    if (name.Length == 0 || name.Length > 80 || name.Any(char.IsControl))
+                        continue;
+                    found.Add((offset, record, name));
+                }
+
+                output.Add($"0x18-stride entries inspected: {maxTabRecordCandidates}");
+                output.Add($"Distinct plausible record pointers followed: {followed}");
+                output.Add($"Distinct readable names: {found.Count}");
+                foreach (var entry in found.OrderBy(x => x.Offset))
+                    output.Add($"TabRecords+0x{entry.Offset:X4} -> record 0x{entry.Record.ToInt64():X} -> \"{entry.Name}\"");
+
+                if (found.Count == 0)
+                    output.Add("No names recognised. This does not prove the list is absent; the candidate block may be stale, the list may begin later, or the layout may differ.");
+                else
+                    output.Add("IMPORTANT: These offsets are block-relative observations, not inventory indices. The list can include guild tabs; its true start, length and inventory-ID mapping remain unresolved.");
+                output.Add("");
             }
 
-            if (!TryReadMemory(serverData + tabRecordsOffset, out IntPtr block) ||
-                !IsUserPointer(block))
-            {
-                output.Add($"ERROR: ServerData+0x{tabRecordsOffset:X} did not resolve to a valid TabRecords block.");
-                return output;
-            }
-
-            output.Add($"ServerData: 0x{serverData.ToInt64():X}");
-            output.Add($"TabRecords block: 0x{block.ToInt64():X}");
-            var found = new List<(int Offset, IntPtr Record, string Name)>();
-            var seenRecords = new HashSet<long>();
-            var scanned = 0;
-            for (var offset = 0; offset + IntPtr.Size <= blockWindow; offset += IntPtr.Size)
-            {
-                if (!TryReadMemory(block + offset, out IntPtr record) || !IsUserPointer(record))
-                    continue;
-                if (!seenRecords.Add(record.ToInt64()))
-                    continue;
-
-                scanned++;
-                if (scanned > 4096)
-                    break;
-
-                if (!TryReadMemory(record + recordNameOffset, out StdWString nameHeader))
-                    continue;
-                var name = ReadStdWString(nameHeader).Trim();
-                if (name.Length == 0 || name.Length > 80 || name.Any(char.IsControl))
-                    continue;
-                found.Add((offset, record, name));
-            }
-
-            output.Add($"Pointer candidates followed: {scanned}");
-            output.Add($"Distinct readable names: {found.Count}");
-            output.Add("");
-            foreach (var entry in found.OrderBy(x => x.Offset))
-                output.Add($"Block+0x{entry.Offset:X4} -> record 0x{entry.Record.ToInt64():X} -> \"{entry.Name}\"");
-
-            if (found.Count == 0)
-                output.Add("No names recognised. This is not proof the list is absent: the pointer block may be unreadable or the layout may have drifted.");
-            else
-                output.Add("IMPORTANT: Do not map these rows to inventory tab indices by order. The source research confirms the list can include guild tabs and its base/index mapping remains unresolved.");
+            output.Add($"Candidate offsets with readable ServerDataPtr and TabRecords pointer: {successfulCandidates}/2");
+            if (successfulCandidates == 0)
+                output.Add("Neither candidate resolved. Do not infer the stash-name chain is absent; capture again in a loaded area and re-check the live layout.");
         }
         catch (Exception ex)
         {
