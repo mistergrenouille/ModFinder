@@ -135,9 +135,8 @@ internal sealed class StashScanDiagnostic
                         candidates.Add(value);
                 }
 
-                // StringId is an internal UI identifier, but can reveal the
-                // specialized stash family when no structural signature exists.
-                var data = ReadMemory<UiElementBaseOffset>(address);
+                // Internal StringIds are intentionally excluded from the custom
+                // tab name; they are examined separately for stash-family hints.
                 var data = ReadMemory<UiElementBaseOffset>(address);
                 if (depth >= MaxTabLabelDepth)
                     continue;
