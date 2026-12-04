@@ -17,6 +17,7 @@ public sealed class ModFinderSearchProfile
 {
     public string Name { get; set; } = string.Empty;
     public bool IsEnabled { get; set; }
+    public uint ColorRgba { get; set; } = 0xFFCC8844;
     public string ItemClassName { get; set; } = string.Empty;
     public string BaseId { get; set; } = string.Empty;
 
