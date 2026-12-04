@@ -378,54 +378,57 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             DrawModBrowser();
         }
 
-        ImGui.SetNextItemWidth(360);
-        ImGui.InputText("Node path", ref selectedPath, 256);
-        if (ImGui.Button("Inspect node"))
-            InspectSelectedNode(false);
-        ImGui.SameLine();
-        if (ImGui.Button("Inspect node + children"))
-            InspectSelectedNode(true);
-        ImGui.SameLine();
-        if (ImGui.Button("Scan StringId metadata"))
-            ScanStringIds();
-        ImGui.SameLine();
-        if (ImGui.Button("Scan subtree"))
-            ScanSubtree();
-        ImGui.SameLine();
-        if (ImGui.Button("Scan active stash + items"))
-            ScanActiveStash();
-
-        ImGui.Separator();
-        ImGui.TextUnformatted("Runtime object explorer (managed wrapper metadata)");
-        ImGui.SetNextItemWidth(520);
-        ImGui.InputText("Object path", ref runtimeObjectPath, 512);
-        if (ImGui.Button("Inspect runtime object"))
-            InspectRuntimeObject();
-
-        if (ImGui.Button("Export report"))
-            ExportReport();
-        ImGui.SameLine();
-        if (ImGui.Button("Clear"))
+        // Keep the low-level UI/runtime inspection tools available for troubleshooting,
+        // but collapsed by default while the plugin focuses on live item modifier data.
+        if (ImGui.CollapsingHeader("Advanced diagnostics — UI/runtime inspector"))
         {
-            report.Clear();
-            nodesScanned = 0;
-        }
+            ImGui.SetNextItemWidth(360);
+            ImGui.InputText("Node path", ref selectedPath, 256);
+            if (ImGui.Button("Inspect node"))
+                InspectSelectedNode(false);
+            ImGui.SameLine();
+            if (ImGui.Button("Inspect node + children"))
+                InspectSelectedNode(true);
+            ImGui.SameLine();
+            if (ImGui.Button("Scan StringId metadata"))
+                ScanStringIds();
+            ImGui.SameLine();
+            if (ImGui.Button("Scan subtree"))
+                ScanSubtree();
+            ImGui.SameLine();
+            if (ImGui.Button("Scan active stash + items"))
+                ScanActiveStash();
 
-        ImGui.Separator();
-        var UINodeReportVisible = ImGui.BeginChild("UINodeReport", new Vector2(0, 420), ImGuiChildFlags.Borders);
-        
-        try
-        {
-            if (UINodeReportVisible)
+            ImGui.Separator();
+            ImGui.TextUnformatted("Runtime object explorer (managed wrapper metadata)");
+            ImGui.SetNextItemWidth(520);
+            ImGui.InputText("Object path", ref runtimeObjectPath, 512);
+            if (ImGui.Button("Inspect runtime object"))
+                InspectRuntimeObject();
+
+            if (ImGui.Button("Export report"))
+                ExportReport();
+            ImGui.SameLine();
+            if (ImGui.Button("Clear"))
             {
-            foreach (var line in report)
-                ImGui.TextUnformatted(line);
-        
+                report.Clear();
+                nodesScanned = 0;
             }
-        }
-        finally
-        {
-            ImGui.EndChild();
+
+            ImGui.Separator();
+            var uiNodeReportVisible = ImGui.BeginChild("UINodeReport", new Vector2(0, 420), ImGuiChildFlags.Borders);
+            try
+            {
+                if (uiNodeReportVisible)
+                {
+                    foreach (var line in report)
+                        ImGui.TextUnformatted(line);
+                }
+            }
+            finally
+            {
+                ImGui.EndChild();
+            }
         }
     }
 
@@ -1517,10 +1520,20 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         var hovered = GetHoveredItem();
         if (hovered == null)
         {
-            ImGui.TextUnformatted("No inventory, stash, or ground item currently hovered.");
+            ImGui.TextUnformatted("No item captured yet. Hover an inventory or stash item.");
             return;
         }
 
+        ImGui.SameLine();
+        if (ImGui.SmallButton("Clear captured item"))
+        {
+            cachedHoveredItem = null;
+            hovered = null;
+            ImGui.TextUnformatted("Captured item cleared.");
+            return;
+        }
+
+        ImGui.TextWrapped("Captured item stays selected while you move the cursor into ModFinder. Hover another item to replace it.");
         ImGui.Text($"Item path: {hovered.Path}");
         ImGui.Text($"Entity address: 0x{hovered.Address.ToInt64():X}");
 
@@ -1567,18 +1580,25 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             return cachedHoveredItem;
 
         nextHoveredItemScanUtc = DateTime.UtcNow.AddMilliseconds(100);
-        cachedHoveredItem = FindHoveredUiItem();
+        var newlyHoveredItem = FindHoveredUiItem();
 
         // MouseOverEntity covers ground-world entities; inventory and stash slots
         // are separate UI item entities and are found by the UI-slot scan above.
-        if (cachedHoveredItem == null)
+        if (newlyHoveredItem == null)
         {
             var mouseOverEntity = Core.States.InGameStateObject?.MouseOverEntity;
             if (mouseOverEntity != null &&
                 mouseOverEntity.IsValid &&
                 mouseOverEntity.EntityType == EntityTypes.Item)
-                cachedHoveredItem = mouseOverEntity;
+                newlyHoveredItem = mouseOverEntity;
         }
+
+        // Preserve the last successfully captured item when the cursor moves onto
+        // ModFinder, so the user can expand and read its modifier details.
+        if (newlyHoveredItem != null)
+            cachedHoveredItem = newlyHoveredItem;
+        else if (cachedHoveredItem != null && !cachedHoveredItem.IsValid)
+            cachedHoveredItem = null;
 
         return cachedHoveredItem;
     }
