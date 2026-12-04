@@ -376,9 +376,15 @@ internal sealed class StashScanDiagnostic
                         capacityCount >= count && capacityCount <= 128;
                     output.Add($"PlayerServerData vector: begin=0x{first:X}, end=0x{last:X}, capacityEnd=0x{capacity:X}, count={count}, capacity={capacityCount}, sane={vectorValid}");
                     if (vectorValid && TryReadMemory(playerServerData.First, out IntPtr firstStructure))
+                    {
                         output.Add($"First ServerDataStructure (local player per reference): 0x{firstStructure.ToInt64():X}, plausible={IsUserPointer(firstStructure)}");
+                        if (IsUserPointer(firstStructure))
+                            AppendPlayerInventorySnapshot(output, firstStructure);
+                    }
                     else if (vectorValid)
+                    {
                         output.Add("First ServerDataStructure pointer: unreadable.");
+                    }
                 }
                 else
                 {
@@ -458,6 +464,98 @@ internal sealed class StashScanDiagnostic
         }
 
         return output;
+    }
+
+    /// <summary>
+    /// Reads the PlayerInventories vector from the INNER ServerDataStructure.
+    /// This gives us the game's inventory IDs and their order, independently of
+    /// the TabRecords arena. It deliberately does not infer a tab-name mapping.
+    /// </summary>
+    private void AppendPlayerInventorySnapshot(List<string> output, IntPtr holder)
+    {
+        const int playerInventoriesOffset = 0x320;
+        const int inventoryEntrySize = 0x18;
+        const int inventoryIdOffset = 0x00;
+        const int inventoryPointerOffset = 0x08;
+        const int columnsOffset = 0x150;
+        const int rowsOffset = 0x154;
+        const int itemListFirstOffset = 0x170;
+        const int itemListLastOffset = 0x178;
+        const int maxInventories = 256;
+        const int maxCells = 1024;
+
+        output.Add($"PlayerInventories vector at inner+0x{playerInventoriesOffset:X}:");
+        if (!TryReadMemory(holder + playerInventoriesOffset, out StdVector inventories))
+        {
+            output.Add("  Vector header: unreadable.");
+            return;
+        }
+
+        long first = inventories.First.ToInt64();
+        long last = inventories.Last.ToInt64();
+        long capacityEnd = inventories.End.ToInt64();
+        long bytes = last - first;
+        long capacityBytes = capacityEnd - first;
+        long count = bytes >= 0 && bytes % inventoryEntrySize == 0
+            ? bytes / inventoryEntrySize : -1;
+        long capacity = capacityBytes >= 0 && capacityBytes % inventoryEntrySize == 0
+            ? capacityBytes / inventoryEntrySize : -1;
+        bool sane = IsUserPointer(inventories.First) && last >= first &&
+            capacityEnd >= last && count >= 1 && count <= maxInventories &&
+            capacity >= count && capacity <= maxInventories;
+
+        output.Add($"  begin=0x{first:X}, end=0x{last:X}, capacityEnd=0x{capacityEnd:X}, count={count}, capacity={capacity}, sane={sane}");
+        if (!sane)
+        {
+            output.Add("  Inventory entries not read because the vector failed validation.");
+            return;
+        }
+
+        output.Add("  Entries (array order; IDs are game IDs, not tab-name indices):");
+        var validEntries = 0;
+        var stashEntries = 0;
+        var loadedEntries = 0;
+        for (var i = 0; i < count; i++)
+        {
+            var entry = new IntPtr(first + i * inventoryEntrySize);
+            if (!TryReadMemory(entry + inventoryIdOffset, out int id) ||
+                !TryReadMemory(entry + inventoryPointerOffset, out IntPtr inventory) ||
+                !IsUserPointer(inventory))
+            {
+                output.Add($"    [{i}] unreadable or invalid entry.");
+                continue;
+            }
+
+            if (!TryReadMemory(inventory + columnsOffset, out int columns) ||
+                !TryReadMemory(inventory + rowsOffset, out int rows) ||
+                columns is < 1 or > 64 || rows is < 1 or > 64)
+            {
+                output.Add($"    [{i}] id={id} inventory=0x{inventory.ToInt64():X} invalid grid ({columns}x{rows}).");
+                continue;
+            }
+
+            validEntries++;
+            bool isShop = id < 0;
+            bool isPlayerInventory = id == 1 || id is >= 2 and <= 12 || id is 15 or 16;
+            if (!isPlayerInventory) stashEntries++;
+
+            var itemFirst = IntPtr.Zero;
+            var itemLast = IntPtr.Zero;
+            TryReadMemory(inventory + itemListFirstOffset, out itemFirst);
+            TryReadMemory(inventory + itemListLastOffset, out itemLast);
+            long itemBytes = itemLast.ToInt64() - itemFirst.ToInt64();
+            long cells = IsUserPointer(itemFirst) && itemBytes >= 0 &&
+                itemBytes % IntPtr.Size == 0
+                ? Math.Min(itemBytes / IntPtr.Size, maxCells) : -1;
+            if (cells > 0) loadedEntries++;
+
+            var category = isShop ? "shop-page" : isPlayerInventory ? "player" : "stash-candidate";
+            var loadState = cells < 0 ? "not-loaded/invalid" : cells == 0 ? "loaded-empty" : $"loaded-cells={cells}";
+            output.Add($"    [{i}] id={id} ({category}) inventory=0x{inventory.ToInt64():X} grid={columns}x{rows} itemList={loadState}");
+        }
+
+        output.Add($"  Summary: valid inventories={validEntries}/{count}; stash candidates={stashEntries}; inventories with non-empty item lists={loadedEntries}.");
+        output.Add("  Note: an unallocated item list is not proof that the inventory does not exist; unopened tabs may not have their contents loaded.");
     }
 
     /// <summary>
