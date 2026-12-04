@@ -1174,6 +1174,8 @@ public sealed class ExileDataSnapshot
                 $"{number}% more Pack size",
             "map_item_drop_rarity_+%_final_from_map" =>
                 $"{number}% more Rarity of Items found in this Area",
+            "map_monster_rarity_+%_final_from_map" =>
+                $"{number}% more Monster Rarity",
             "map_monster_potency_+%_final_from_map" =>
                 $"Monsters have {number}% more Effectiveness",
             _ => string.Empty
