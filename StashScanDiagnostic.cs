@@ -200,6 +200,82 @@ internal sealed class StashScanDiagnostic
         return string.Empty;
     }
 
+    /// <summary>
+    /// Finds item entity pointers actually referenced by the currently active stash-tab UI
+    /// subtree. These are compared against InventoryItem.Item pointers in server inventories.
+    /// </summary>
+    public HashSet<long> DiscoverActiveTabItemEntities(IntPtr leftPanel, out int activeIndex)
+    {
+        activeIndex = -1;
+        var result = new HashSet<long>();
+        var candidatePaths = new[]
+        {
+            new[] { 3, 0, 0, 0, 2 },
+            new[] { 2, 0, 0, 0, 1, 1 },
+            new[] { 2, 0, 0, 0, 0, 1, 1 }
+        };
+
+        IntPtr container = IntPtr.Zero;
+        foreach (var path in candidatePaths)
+        {
+            try
+            {
+                var candidate = ResolvePath(leftPanel, path);
+                if (candidate != IntPtr.Zero && IsElementVisible(candidate))
+                {
+                    container = candidate;
+                    break;
+                }
+            }
+            catch { }
+        }
+        if (container == IntPtr.Zero)
+            return result;
+
+        IntPtr activeRoot = IntPtr.Zero;
+        try
+        {
+            var tabs = ReadVector<IntPtr>(ReadMemory<UiElementBaseOffset>(container).ChildrensPtr);
+            for (var i = 0; i < tabs.Length; i++)
+            {
+                if (tabs[i] == IntPtr.Zero || !IsElementVisible(tabs[i]))
+                    continue;
+                activeIndex = i;
+                activeRoot = tabs[i];
+                break;
+            }
+        }
+        catch { return result; }
+
+        if (activeRoot == IntPtr.Zero)
+            return result;
+
+        var queue = new Queue<(IntPtr Address, int Depth)>();
+        var visited = new HashSet<long>();
+        queue.Enqueue((activeRoot, 0));
+        while (queue.Count > 0 && visited.Count < MaxNodes)
+        {
+            var (address, depth) = queue.Dequeue();
+            if (address == IntPtr.Zero || !visited.Add(address.ToInt64()))
+                continue;
+            try
+            {
+                var entity = FindItemAddress(address);
+                if (entity != IntPtr.Zero)
+                    result.Add(entity.ToInt64());
+
+                if (depth >= MaxDepth)
+                    continue;
+                var children = ReadVector<IntPtr>(ReadMemory<UiElementBaseOffset>(address).ChildrensPtr);
+                foreach (var child in children)
+                    if (child != IntPtr.Zero)
+                        queue.Enqueue((child, depth + 1));
+            }
+            catch { }
+        }
+        return result;
+    }
+
     public int DiscoverActiveTabIndex(IntPtr leftPanel)
     {
         var candidatePaths = new[]
@@ -316,7 +392,7 @@ internal sealed class StashScanDiagnostic
     /// the candidate offset is ServerDataPtr itself, not a pointer to LocalPlayerStruct.
     /// TabRecords is on the OUTER ServerData object at +0x38.
     /// </summary>
-    public List<string> RunServerTabNameDiagnostic(IntPtr areaInstance)
+    public List<string> RunServerTabNameDiagnostic(IntPtr areaInstance, HashSet<long>? activeUiItemEntities = null)
     {
         const int serverDataVectorOffset = 0x48;
         const int tabRecordsOffset = 0x38;
@@ -379,7 +455,7 @@ internal sealed class StashScanDiagnostic
                     {
                         output.Add($"First ServerDataStructure (local player per reference): 0x{firstStructure.ToInt64():X}, plausible={IsUserPointer(firstStructure)}");
                         if (IsUserPointer(firstStructure))
-                            AppendPlayerInventorySnapshot(output, firstStructure);
+                            AppendPlayerInventorySnapshot(output, firstStructure, activeUiItemEntities);
                     }
                     else if (vectorValid)
                     {
@@ -471,7 +547,7 @@ internal sealed class StashScanDiagnostic
     /// This gives us the game's inventory IDs and their order, independently of
     /// the TabRecords arena. It deliberately does not infer a tab-name mapping.
     /// </summary>
-    private void AppendPlayerInventorySnapshot(List<string> output, IntPtr holder)
+    private void AppendPlayerInventorySnapshot(List<string> output, IntPtr holder, HashSet<long>? activeUiItemEntities)
     {
         const int playerInventoriesOffset = 0x320;
         const int inventoryEntrySize = 0x18;
@@ -553,10 +629,39 @@ internal sealed class StashScanDiagnostic
 
             var category = isShop ? "shop-page" : isPlayerInventory ? "player" : "stash-candidate";
             var loadState = cells < 0 ? "not-loaded/invalid" : cells == 0 ? "loaded-empty" : $"loaded-cells={cells}";
-            output.Add($"    [{i}] id={id} ({category}) inventory=0x{inventory.ToInt64():X} grid={columns}x{rows} itemList={loadState}");
+            var matchedEntities = new List<(long Entity, int Left, int Top)>();
+            if (cells > 0 && activeUiItemEntities != null)
+            {
+                var seen = new HashSet<long>();
+                var cellCount = (int)Math.Min(cells, maxCells);
+                for (var cellIndex = 0; cellIndex < cellCount; cellIndex++)
+                {
+                    var cellAddress = new IntPtr(itemFirst.ToInt64() + cellIndex * IntPtr.Size);
+                    if (!TryReadMemory(cellAddress, out IntPtr cell) || !IsUserPointer(cell))
+                        continue;
+                    if (!TryReadMemory(cell, out IntPtr entity) || !IsUserPointer(entity))
+                        continue;
+                    var entityValue = entity.ToInt64();
+                    if (!seen.Add(entityValue) || !activeUiItemEntities.Contains(entityValue))
+                        continue;
+                    var left = 0;
+                    var top = 0;
+                    TryReadMemory(cell + 0x08, out left);
+                    TryReadMemory(cell + 0x0C, out top);
+                    matchedEntities.Add((entityValue, left, top));
+                }
+            }
+
+            output.Add($"    [{i}] id={id} ({category}) inventory=0x{inventory.ToInt64():X} grid={columns}x{rows} itemList={loadState}" +
+                (activeUiItemEntities == null ? string.Empty : $" active-UI-matches={matchedEntities.Count}"));
+            foreach (var match in matchedEntities)
+                output.Add($"        UI entity match: 0x{match.Entity:X} at ({match.Left},{match.Top})");
         }
 
         output.Add($"  Summary: valid inventories={validEntries}/{count}; stash candidates={stashEntries}; inventories with non-empty item lists={loadedEntries}.");
+        if (activeUiItemEntities != null)
+            output.Add($"  Active UI item entities: {activeUiItemEntities.Count}; total server inventory matches: {output.Count(line => line.Contains(\"UI entity match:\", StringComparison.Ordinal))}.");
+        output.Add("  Note: item matches compare InventoryItem.Item entity pointers with item entities found in the active UI tab subtree.");
         output.Add("  Note: an unallocated item list is not proof that the inventory does not exist; unopened tabs may not have their contents loaded.");
     }
 
