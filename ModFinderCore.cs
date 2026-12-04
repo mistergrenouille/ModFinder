@@ -81,6 +81,8 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     private string selectedItemClassName = string.Empty;
     private string selectedBaseId = string.Empty;
     private string baseSearchText = string.Empty;
+    private string searchProfileName = "New profile";
+    private int selectedSearchProfileIndex = -1;
     private string crossBaseModifierSearchText = string.Empty;
     private string crossBaseStatIdSearchText = string.Empty;
     private bool crossBaseRequireAllStatIds = true;
@@ -112,6 +114,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     public override void OnEnable(bool isGameOpened)
     {
         status = isGameOpened ? "Enabled; ready to inspect UI nodes." : "Enabled; waiting for game.";
+        LoadSettings();
         InitializeReader();
         StartLatestOrUpdateDataLoad();
     }
@@ -420,6 +423,173 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     private static void TextWrappedLiteral(string text) =>
         ImGui.TextWrapped(text.Replace("%", "%%", StringComparison.Ordinal));
 
+
+    private string SettingPathname => Path.Combine(DllDirectory, "config", "settings.json");
+
+    private void LoadSettings()
+    {
+        try
+        {
+            if (!File.Exists(SettingPathname))
+                return;
+
+            var loaded = System.Text.Json.JsonSerializer.Deserialize<ModFinderSettings>(
+                File.ReadAllText(SettingPathname));
+            if (loaded != null)
+                Settings = loaded;
+            Settings.SearchProfiles ??= [];
+            Settings.SearchProfiles = Settings.SearchProfiles
+                .Where(profile => profile != null && !string.IsNullOrWhiteSpace(profile.Name))
+                .ToList();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or
+                                   System.Text.Json.JsonException or NotSupportedException)
+        {
+            exileDataStatus = $"Settings could not be loaded: {ex.Message}";
+        }
+    }
+
+    public override void SaveSettings()
+    {
+        try
+        {
+            var directory = Path.GetDirectoryName(SettingPathname);
+            if (!string.IsNullOrWhiteSpace(directory))
+                Directory.CreateDirectory(directory);
+            File.WriteAllText(SettingPathname, System.Text.Json.JsonSerializer.Serialize(
+                Settings, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or
+                                   System.Text.Json.JsonException or NotSupportedException)
+        {
+            exileDataStatus = $"Settings could not be saved: {ex.Message}";
+        }
+    }
+
+    private ModFinderSearchProfile CaptureSearchProfile(string name) => new()
+    {
+        Name = name.Trim(),
+        ItemClassName = selectedItemClassName,
+        BaseId = selectedBaseId,
+        ExplicitText = explicitModifierSearchText,
+        ExplicitStatIds = explicitStatIdSearchText,
+        ExplicitGroups = explicitGroupSearchText,
+        ExplicitMatchAllStatIds = requireAllStatIds,
+        ExplicitGeneration = explicitGenerationFilter,
+        ExplicitDomain = explicitDomainFilter,
+        ExplicitMinimumLevel = explicitMinimumRequiredLevel,
+        ExplicitMaximumLevel = explicitMaximumRequiredLevel,
+        ImplicitText = implicitModifierSearchText,
+        ImplicitStatIds = implicitStatIdSearchText,
+        ImplicitGroups = implicitGroupSearchText,
+        ImplicitMatchAllStatIds = implicitRequireAllStatIds,
+        ImplicitGeneration = implicitGenerationFilter,
+        ImplicitDomain = implicitDomainFilter
+    };
+
+    private void ApplySearchProfile(ModFinderSearchProfile profile)
+    {
+        selectedItemClassName = profile.ItemClassName ?? string.Empty;
+        selectedBaseId = profile.BaseId ?? string.Empty;
+        explicitModifierSearchText = profile.ExplicitText ?? string.Empty;
+        explicitStatIdSearchText = profile.ExplicitStatIds ?? string.Empty;
+        explicitGroupSearchText = profile.ExplicitGroups ?? string.Empty;
+        requireAllStatIds = profile.ExplicitMatchAllStatIds;
+        explicitGenerationFilter = profile.ExplicitGeneration ?? "All";
+        explicitDomainFilter = profile.ExplicitDomain ?? "All";
+        explicitMinimumRequiredLevel = Math.Clamp(profile.ExplicitMinimumLevel, 0, 100);
+        explicitMaximumRequiredLevel = Math.Clamp(profile.ExplicitMaximumLevel, 0, 100);
+        implicitModifierSearchText = profile.ImplicitText ?? string.Empty;
+        implicitStatIdSearchText = profile.ImplicitStatIds ?? string.Empty;
+        implicitGroupSearchText = profile.ImplicitGroups ?? string.Empty;
+        implicitRequireAllStatIds = profile.ImplicitMatchAllStatIds;
+        implicitGenerationFilter = profile.ImplicitGeneration ?? "All";
+        implicitDomainFilter = profile.ImplicitDomain ?? "All";
+        explicitModifierPage = 0;
+        implicitModifierPage = 0;
+    }
+
+    private void DrawSearchProfiles()
+    {
+        ImGui.Separator();
+        ImGui.TextUnformatted("Saved search profiles");
+        ImGui.TextWrapped("Save the current base selection and explicit/implicit modifier criteria. Profiles are stored in ModFinder/config/settings.json.");
+        ImGui.SetNextItemWidth(260);
+        ImGui.InputText("Profile name", ref searchProfileName, 100);
+
+        if (ImGui.Button("Save as new profile"))
+        {
+            var name = searchProfileName.Trim();
+            if (name.Length > 0)
+            {
+                var existing = Settings.SearchProfiles.FindIndex(profile =>
+                    string.Equals(profile.Name, name, StringComparison.OrdinalIgnoreCase));
+                if (existing >= 0)
+                    Settings.SearchProfiles[existing] = CaptureSearchProfile(name);
+                else
+                    Settings.SearchProfiles.Add(CaptureSearchProfile(name));
+                selectedSearchProfileIndex = Settings.SearchProfiles.FindIndex(profile => profile.Name == name);
+                SaveSettings();
+            }
+        }
+
+        ImGui.SameLine();
+        if (ImGui.Button("Update selected") &&
+            selectedSearchProfileIndex >= 0 &&
+            selectedSearchProfileIndex < Settings.SearchProfiles.Count)
+        {
+            var existing = Settings.SearchProfiles[selectedSearchProfileIndex];
+            var name = string.IsNullOrWhiteSpace(searchProfileName) ? existing.Name : searchProfileName.Trim();
+            var duplicate = Settings.SearchProfiles.FindIndex(profile =>
+                !ReferenceEquals(profile, existing) &&
+                string.Equals(profile.Name, name, StringComparison.OrdinalIgnoreCase));
+            if (duplicate < 0)
+            {
+                existing = CaptureSearchProfile(name);
+                Settings.SearchProfiles[selectedSearchProfileIndex] = existing;
+                SaveSettings();
+            }
+        }
+
+        ImGui.SetNextItemWidth(320);
+        var preview = selectedSearchProfileIndex >= 0 && selectedSearchProfileIndex < Settings.SearchProfiles.Count
+            ? Settings.SearchProfiles[selectedSearchProfileIndex].Name
+            : "Select a saved profile";
+        if (ImGui.BeginCombo("Saved profile", preview))
+        {
+            for (var index = 0; index < Settings.SearchProfiles.Count; index++)
+            {
+                var profile = Settings.SearchProfiles[index];
+                var selected = index == selectedSearchProfileIndex;
+                if (ImGui.Selectable($"{profile.Name}##profile-{index}", selected))
+                {
+                    selectedSearchProfileIndex = index;
+                    searchProfileName = profile.Name;
+                }
+                if (selected) ImGui.SetItemDefaultFocus();
+            }
+            ImGui.EndCombo();
+        }
+
+        ImGui.SameLine();
+        if (ImGui.Button("Load profile") &&
+            selectedSearchProfileIndex >= 0 &&
+            selectedSearchProfileIndex < Settings.SearchProfiles.Count)
+        {
+            ApplySearchProfile(Settings.SearchProfiles[selectedSearchProfileIndex]);
+        }
+        ImGui.SameLine();
+        if (ImGui.Button("Delete profile") &&
+            selectedSearchProfileIndex >= 0 &&
+            selectedSearchProfileIndex < Settings.SearchProfiles.Count)
+        {
+            Settings.SearchProfiles.RemoveAt(selectedSearchProfileIndex);
+            selectedSearchProfileIndex = -1;
+            SaveSettings();
+        }
+        ImGui.Text($"Saved profiles: {Settings.SearchProfiles.Count:N0}");
+    }
+
     private void DrawModBrowser()
     {
         if (exileDataSnapshot == null)
@@ -428,6 +598,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         ImGui.Separator();
         ImGui.TextUnformatted("Mod Finder — Item and modifier browser");
         ImGui.TextWrapped("Choose an item category and base. Explicit modifier pools and base implicits are displayed separately.");
+        DrawSearchProfiles();
 
         var categories = exileDataSnapshot.Bases.Values
             .GroupBy(itemBase => itemBase.ItemClassName)
