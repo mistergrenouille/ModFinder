@@ -425,7 +425,47 @@ internal sealed class StashScanDiagnostic
                 output.Add($"Distinct plausible record pointers followed: {followed}");
                 output.Add($"Distinct readable names: {found.Count}");
                 foreach (var entry in found.OrderBy(x => x.Offset))
+                {
                     output.Add($"TabRecords+0x{entry.Offset:X4} -> record 0x{entry.Record.ToInt64():X} -> \"{entry.Name}\"");
+                    if (TryReadMemory(entry.Record + recordNameOffset, out StdWString primaryName))
+                        output.Add($"  Name header @ record+0x08: {primaryName}");
+                    output.Add("  Record qwords (offset:value):");
+                    for (var fieldOffset = 0; fieldOffset < 0xA0; fieldOffset += IntPtr.Size)
+                    {
+                        if (TryReadMemory(entry.Record + fieldOffset, out IntPtr raw))
+                            output.Add($"    +0x{fieldOffset:X2}: 0x{raw.ToInt64():X}");
+                    }
+
+                    // Probe aligned fields for additional plausible std::wstring members.
+                    // This is structural evidence only; it does not assign semantic meaning.
+                    output.Add("  Other plausible std::wstring fields:");
+                    for (var fieldOffset = 0; fieldOffset <= 0x80; fieldOffset += 8)
+                    {
+                        if (fieldOffset == recordNameOffset ||
+                            !TryReadMemory(entry.Record + fieldOffset, out StdWString candidateName))
+                            continue;
+                        if (candidateName.Length <= 0 || candidateName.Length > 80 ||
+                            candidateName.Capacity < candidateName.Length || candidateName.Capacity > 256)
+                            continue;
+                        var candidateText = ReadStdWString(candidateName).Trim();
+                        if (candidateText.Length == 0 || candidateText.Length > 80 ||
+                            candidateText.Any(char.IsControl))
+                            continue;
+                        output.Add($"    +0x{fieldOffset:X2}: {candidateName} -> \"{candidateText}\"");
+                    }
+
+                    // Show neighboring 0x18-byte slots to help identify the actual
+                    // contiguous record-array boundaries rather than assuming a scan window.
+                    output.Add("  Neighboring TabRecords slots (-0x60..+0x60):");
+                    for (var delta = -0x60; delta <= 0x60; delta += tabRecordStride)
+                    {
+                        var slotOffset = entry.Offset + delta;
+                        if (slotOffset < 0 || slotOffset >= blockWindow ||
+                            !TryReadMemory(block + slotOffset, out IntPtr neighbor))
+                            continue;
+                        output.Add($"    block+0x{slotOffset:X4}: 0x{neighbor.ToInt64():X} plausible={IsUserPointer(neighbor)}");
+                    }
+                }
 
                 if (found.Count == 0)
                     output.Add("No names recognised. This does not prove the list is absent; the candidate block may be stale, the list may begin later, or the layout may differ.");
