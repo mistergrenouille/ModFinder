@@ -112,6 +112,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     private string implicitDomainFilter = "All";
     private string explicitGenerationFilter = "All";
     private string explicitDomainFilter = "All";
+    private bool includeDomainlessExplicitModifiers;
     private int explicitMinimumRequiredLevel;
     private int explicitMaximumRequiredLevel;
     private int explicitModifierPage;
@@ -412,7 +413,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
 
         var categories = exileDataSnapshot.Bases.Values
             .GroupBy(itemBase => itemBase.ItemClassName)
-            .OrderBy(group => group.Key, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(group => group.Key, NaturalStringComparer.OrdinalIgnoreCase)
             .ToList();
 
         if (categories.Count == 0)
@@ -868,6 +869,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             ImGui.EndCombo();
         }
         ImGui.SameLine();
+        ImGui.Checkbox("Include entries without a domain", ref includeDomainlessExplicitModifiers);
         DrawRequiredLevelFilter("Min required level", "##MinRequiredLevelSlider", "##MinRequiredLevelInput",
             ref explicitMinimumRequiredLevel);
         ImGui.SameLine();
@@ -898,6 +900,8 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                         : string.Equals(entry.Modifier.GenerationType, explicitGenerationFilter, StringComparison.OrdinalIgnoreCase)))) &&
                 (explicitDomainFilter == "All" ||
                     (entry.Modifier != null && string.Equals(entry.Modifier.Domain, explicitDomainFilter, StringComparison.OrdinalIgnoreCase))) &&
+                (includeDomainlessExplicitModifiers ||
+                    (entry.Modifier != null && !string.IsNullOrWhiteSpace(entry.Modifier.Domain))) &&
                 (explicitMinimumRequiredLevel == 0 || entry.Pool.RequiredLevel >= explicitMinimumRequiredLevel) &&
                 (explicitMaximumRequiredLevel == 0 || entry.Pool.RequiredLevel <= explicitMaximumRequiredLevel))
             .OrderBy(entry => entry.Pool.RequiredLevel)
