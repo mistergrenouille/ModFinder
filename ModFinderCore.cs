@@ -1657,6 +1657,12 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             ["map_item_drop_rarity_+%_final_from_map"] = "Item Rarity"
         };
 
+    private static bool IsWaystoneAggregateBonusLine(string line) =>
+        line.Contains("Waystones found in Area", StringComparison.OrdinalIgnoreCase) ||
+        line.Contains("Pack size", StringComparison.OrdinalIgnoreCase) ||
+        line.Contains("Effectiveness", StringComparison.OrdinalIgnoreCase) ||
+        line.Contains("Rarity of Items found in this Area", StringComparison.OrdinalIgnoreCase);
+
     private static void AccumulateWaystoneAreaBonuses(
         ExileDataModifier modifier,
         IReadOnlyList<int> runtimeValues,
@@ -1794,12 +1800,22 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                     if (translatedLines.Count > 0 &&
                         !translatedLines.Any(line => line.StartsWith("Runtime/stat count mismatch", StringComparison.Ordinal)))
                     {
-                        foreach (var line in translatedLines)
+                        // Waystone area-wide bonuses are already represented by the
+                        // map's aggregate totals. Keep their individual contributions
+                        // in Advanced diagnostics, but avoid repeating them under each
+                        // explicit modifier in this compact view.
+                        var compactLines = translatedLines
+                            .Where(line => !IsWaystoneAggregateBonusLine(line))
+                            .ToArray();
+
+                        foreach (var line in compactLines)
                         {
                             ImGui.Bullet();
                             ImGui.SameLine();
                             ImGui.TextUnformatted(line);
                         }
+                        if (compactLines.Length == 0)
+                            ImGui.TextUnformatted("(Area bonus contribution shown in map totals)");
                         continue;
                     }
                 }
