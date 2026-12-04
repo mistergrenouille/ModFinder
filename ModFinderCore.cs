@@ -1253,7 +1253,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     {
         ImGui.Separator();
         ImGui.TextUnformatted("Live item inspection");
-        ImGui.TextWrapped("Hover an item in your inventory or stash to inspect its actual modifier names and rolled values read by GameHelper2. Exact ExileData matches are shown when available.");
+        ImGui.TextWrapped("Hover an inventory or stash item. Compare the modifier names and GameHelper values with the complete raw runtime Values vectors below.");
 
         var hovered = GetHoveredItem();
         if (hovered == null)
