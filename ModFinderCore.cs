@@ -733,14 +733,46 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
 
             var scanner = new StashScanDiagnostic(handle);
             var lines = scanner.RunTabMetadataDiagnostic(root);
+            var tabs = scanner.DiscoverTabs(root);
+            var activeTab = tabs.FirstOrDefault(tab => tab.IsActive);
+            var captureTime = DateTime.Now;
+            var serverDiagnostic = scanner.RunServerTabNameDiagnostic(
+                Core.States.InGameStateObject.CurrentAreaInstance.Address);
+
             lines.Add("");
-            lines.AddRange(scanner.RunServerTabNameDiagnostic(
-                Core.States.InGameStateObject.CurrentAreaInstance.Address));
+            lines.Add("=== UI TAB CATALOGUE / ACTIVE SELECTION ===");
+            lines.Add($"Active UI tab index: {(activeTab == null ? -1 : activeTab.Index)}");
+            lines.Add($"Active UI tab type: {activeTab?.Type ?? "Unknown"}");
+            lines.Add($"UI tab children discovered: {tabs.Count}");
+            foreach (var tab in tabs.OrderBy(tab => tab.Index))
+                lines.Add($"  UI tab[{tab.Index}] active={tab.IsActive} type={tab.Type} name=[{tab.Name}]");
+            lines.Add("");
+            lines.AddRange(serverDiagnostic);
+
             var directory = Path.Combine(DllDirectory, "config");
             Directory.CreateDirectory(directory);
             var filePath = Path.Combine(directory, "stash_tab_ui_diagnostic.txt");
             File.WriteAllLines(filePath, lines, Encoding.UTF8);
-            stashTabDiscoveryStatus = $"Diagnostic saved: {filePath}";
+
+            // Keep a compact sequence of captures across tab switches. The UI
+            // diagnostic above remains a single latest snapshot; this log lets us
+            // compare the active UI tab with server inventory IDs and loaded item
+            // lists after the user selects different tabs and exports again.
+            var correlationPath = Path.Combine(directory, "stash_tab_correlation.txt");
+            var correlationLines = new List<string>
+            {
+                "",
+                $"========== CAPTURE {captureTime:yyyy-MM-dd HH:mm:ss.fff} ==========",
+                $"Active UI tab index: {(activeTab == null ? -1 : activeTab.Index)}",
+                $"Active UI tab type: {activeTab?.Type ?? "Unknown"}",
+                $"UI tab children discovered: {tabs.Count}"
+            };
+            foreach (var tab in tabs.OrderBy(tab => tab.Index))
+                correlationLines.Add($"  UI tab[{tab.Index}] active={tab.IsActive} type={tab.Type} name=[{tab.Name}]");
+            correlationLines.AddRange(serverDiagnostic);
+            File.AppendAllLines(correlationPath, correlationLines, Encoding.UTF8);
+
+            stashTabDiscoveryStatus = $"Diagnostics saved: {filePath} and {correlationPath}";
         }
         catch (Exception ex)
         {
