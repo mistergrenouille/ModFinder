@@ -215,6 +215,18 @@ public static class ModFinderModifierCatalog
             return $"Players have {value} increased Armour, Evasion and Energy Shield";
         }
 
+        // This Expedition Tablet suffix has a grouped ExileData translation
+        // that does not render for this modifier record. Its stat summary still
+        // carries the actual roll range, so render this one known stat directly
+        // rather than exposing the internal stat ID in the modifier selector.
+        if (statId.Equals(
+                "map_expedition_first_X_unearth_runic_monsters_are_rare",
+                StringComparison.Ordinal))
+        {
+            var value = string.IsNullOrWhiteSpace(range) ? "1-2" : range;
+            return $"The first {value} unearthed Runic Monsters will be Rare Monsters in Map";
+        }
+
         return $"Untranslated: {summary}";
     }
 
