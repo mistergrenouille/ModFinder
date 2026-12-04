@@ -856,6 +856,10 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             .ToDictionary(option => option.ModifierId, StringComparer.Ordinal);
         var criteria = selectedIds.Select(id =>
         {
+            if (profileOptions.TryGetValue(id, out var presenceOption) &&
+                !ModFinderModifierCatalog.HasVariableNumericRoll(presenceOption))
+                return new ModFinderModifierCriterion(id);
+
             if (profileOptions.TryGetValue(id, out var familyOption) &&
                 familyOption.VariantModifierIds is { Count: > 1 })
             {
@@ -940,6 +944,10 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             .ToDictionary(option => option.ModifierId, StringComparer.Ordinal);
         var criteria = selectedIds.Select(id =>
         {
+            if (selectedOptions.TryGetValue(id, out var presenceOption) &&
+                !ModFinderModifierCatalog.HasVariableNumericRoll(presenceOption))
+                return new ModFinderModifierCriterion(id);
+
             if (selectedOptions.TryGetValue(id, out var familyOption) &&
                 familyOption.VariantModifierIds is { Count: > 1 })
             {
