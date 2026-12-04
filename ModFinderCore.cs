@@ -186,6 +186,9 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     {
         status = isGameOpened ? "Enabled; ready to inspect UI nodes." : "Enabled; waiting for game.";
         LoadSettings();
+        Settings.CachedStashTabs ??= [];
+        Settings.CategoryStashTabKeys ??= new(StringComparer.Ordinal);
+        Settings.CategoryStashTabIndices ??= new(StringComparer.Ordinal);
         availableStashTabs = Settings.CachedStashTabs
             .Select(tab => new StashScanDiagnostic.StashTabInfo(tab.Index, tab.Type, tab.Name, false))
             .OrderBy(tab => tab.Index)
@@ -609,6 +612,9 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
 
     private void DrawCategoryStashTabSelector(string category)
     {
+        if (DateTime.UtcNow >= nextStashTabRefreshUtc && GetStashRoot() != IntPtr.Zero)
+            RefreshAvailableStashTabs();
+
         ImGui.Separator();
         ImGui.TextUnformatted("Stash tabs");
 
@@ -708,7 +714,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 cachedActiveStashTabIndex = discovered.FirstOrDefault(tab => tab.IsActive)?.Index ?? -1;
             }
             nextActiveStashTabPollUtc = DateTime.UtcNow.AddMilliseconds(250);
-            nextStashTabRefreshUtc = DateTime.UtcNow.AddSeconds(2);
+            nextStashTabRefreshUtc = DateTime.UtcNow.AddSeconds(30);
             stashTabDiscoveryStatus = discovered.Count == 0
                 ? "No tabs found; the previous saved list was retained."
                 : $"{discovered.Count} tab(s) refreshed and saved.";
@@ -758,8 +764,8 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     private bool IsProfileTabActive(ModFinderSearchProfile profile, out string rejectionReason)
     {
         rejectionReason = string.Empty;
-        if (!Settings.CategoryStashTabIndices.TryGetValue(profile.BuilderCategory, out var selectedTabs) ||
-            selectedTabs == null || selectedTabs.Count == 0)
+        if (!Settings.CategoryStashTabKeys.TryGetValue(profile.BuilderCategory, out var selectedKeys) ||
+            selectedKeys == null || selectedKeys.Count == 0)
         {
             rejectionReason = $"No stash tabs selected for {profile.BuilderCategory}.";
             return false;
@@ -785,8 +791,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 string.Equals(tab.Type, activeInfo.Type, StringComparison.OrdinalIgnoreCase))
             .Count();
         var activeKey = BuildStashTabKey(activeInfo.Name, activeInfo.Type, activeInfo.Index, duplicateOrdinal);
-        if (!Settings.CategoryStashTabKeys.TryGetValue(profile.BuilderCategory, out var selectedKeys) ||
-            selectedKeys == null || !selectedKeys.Contains(activeKey, StringComparer.Ordinal))
+        if (!selectedKeys.Contains(activeKey, StringComparer.Ordinal))
         {
             rejectionReason = $"Active stash tab '{activeInfo.Name} ({activeInfo.Type})' is not selected for {profile.BuilderCategory}.";
             return false;
