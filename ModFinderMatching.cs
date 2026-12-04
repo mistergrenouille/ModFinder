@@ -141,8 +141,7 @@ public enum ModFinderMatchMode
 /// </summary>
 public sealed record ModFinderModifierCriterion(
     string ModifierId,
-    string? StatId = null,
-    double? MinimumValue = null);
+    IReadOnlyDictionary<string, double>? MinimumValues = null);
 
 /// <summary>
 /// Runtime item facts supplied by the GameHelper adapter. Values are keyed by
@@ -153,8 +152,8 @@ public sealed class ModFinderObservedItem
     public string BaseId { get; init; } = string.Empty;
     public IReadOnlySet<string> ExplicitModifierIds { get; init; } = new HashSet<string>(StringComparer.Ordinal);
     public IReadOnlySet<string> ImplicitModifierIds { get; init; } = new HashSet<string>(StringComparer.Ordinal);
-    public IReadOnlyDictionary<string, double> StatValues { get; init; } =
-        new Dictionary<string, double>(StringComparer.Ordinal);
+    public IReadOnlyDictionary<string, IReadOnlyDictionary<string, double>> ModifierStatValues { get; init; } =
+        new Dictionary<string, IReadOnlyDictionary<string, double>>(StringComparer.Ordinal);
     public ModFinderAreaValues AreaValues { get; init; } = new();
 }
 
@@ -199,11 +198,15 @@ public static class ModFinderMatcher
             if (!present)
                 return false;
 
-            if (string.IsNullOrWhiteSpace(criterion.StatId) || criterion.MinimumValue is null)
+            if (criterion.MinimumValues == null || criterion.MinimumValues.Count == 0)
                 return true;
 
-            return item.StatValues.TryGetValue(criterion.StatId, out var actual) &&
-                actual >= criterion.MinimumValue.Value;
+            if (!item.ModifierStatValues.TryGetValue(criterion.ModifierId, out var modifierValues))
+                return false;
+
+            return criterion.MinimumValues.All(threshold =>
+                modifierValues.TryGetValue(threshold.Key, out var actual) &&
+                actual >= threshold.Value);
         }
 
         if (mode == ModFinderMatchMode.Any)
