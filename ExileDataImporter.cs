@@ -4,6 +4,8 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Globalization;
+using System.Text.RegularExpressions;
 
 /// <summary>
 /// Downloads and indexes the official ExileData community export for Path of Exile 2.
@@ -870,6 +872,199 @@ public sealed class ExileDataSnapshot
         StatTranslations = statTranslations;
         StatValueHandlers = statValueHandlers;
     }
+
+    /// <summary>
+    /// Renders the modifier's stat ids using ExileData's English stat descriptions,
+    /// conditions, format tokens and index handlers. Unknown/hidden stats remain
+    /// visible as raw ids instead of being silently discarded.
+    /// </summary>
+    public IReadOnlyList<string> FormatModifierStats(ExileDataModifier modifier)
+    {
+        var lines = new List<string>();
+        if (modifier.Raw["stats"] is not JsonArray statsArray)
+            return lines;
+
+        foreach (var statNode in statsArray)
+        {
+            if (statNode is not JsonObject stat)
+                continue;
+
+            var statId = GetString(stat, "id");
+            if (string.IsNullOrWhiteSpace(statId))
+                continue;
+
+            var min = ReadNumber(stat["min"]);
+            var max = ReadNumber(stat["max"]);
+            if (!StatTranslations.TryGetValue(statId, out var translation))
+            {
+                lines.Add($"Untranslated stat: {statId}{FormatRawRange(min, max)}");
+                continue;
+            }
+
+            var rendered = RenderTranslation(translation, statId, min, max);
+            lines.Add(rendered ?? $"Untranslated stat: {statId}{FormatRawRange(min, max)}");
+        }
+
+        return lines;
+    }
+
+    private string? RenderTranslation(JsonObject translation, string statId, double? min, double? max)
+    {
+        if (translation["English"] is not JsonArray variants)
+            return null;
+
+        foreach (var variantNode in variants)
+        {
+            if (variantNode is not JsonObject variant ||
+                variant["string"] is not JsonValue stringNode ||
+                !stringNode.TryGetValue<string>(out var template) ||
+                string.IsNullOrWhiteSpace(template))
+                continue;
+
+            if (!ConditionsMatch(variant["condition"], min, max))
+                continue;
+
+            var formats = ReadNestedStringArray(variant["format"]);
+            var handlers = ReadNestedStringArray(variant["index_handlers"]);
+            var rendered = template;
+
+            // A translation entry can describe multiple stat ids. For a single
+            // stat in this modifier, index zero is the matching value placeholder.
+            var formatted = FormatStatRange(min, max, formats.FirstOrDefault() ?? "#", handlers.FirstOrDefault() ?? []);
+            rendered = rendered.Replace("{0}", formatted, StringComparison.Ordinal);
+            rendered = ReplaceMarkup(rendered);
+            return rendered;
+        }
+
+        return null;
+    }
+
+    private bool ConditionsMatch(JsonNode? conditionsNode, double? min, double? max)
+    {
+        if (conditionsNode is not JsonArray conditions || conditions.Count == 0)
+            return true;
+
+        var condition = conditions[0] as JsonObject;
+        if (condition == null)
+            return true;
+
+        bool Matches(double? value)
+        {
+            if (!value.HasValue)
+                return true;
+
+            var matches = true;
+            var lower = ReadNumber(condition["min"]);
+            var upper = ReadNumber(condition["max"]);
+            if (lower.HasValue && value.Value < lower.Value) matches = false;
+            if (upper.HasValue && value.Value > upper.Value) matches = false;
+
+            if (condition["negated"] is JsonValue negatedNode &&
+                negatedNode.TryGetValue<bool>(out var negated) && negated)
+                matches = !matches;
+
+            return matches;
+        }
+
+        return Matches(min) && Matches(max);
+    }
+
+    private string FormatStatRange(double? min, double? max, string format, IReadOnlyList<string> handlerNames)
+    {
+        var formattedMin = min.HasValue ? FormatStatValue(ApplyHandlers(min.Value, handlerNames), format) : null;
+        var formattedMax = max.HasValue ? FormatStatValue(ApplyHandlers(max.Value, handlerNames), format) : null;
+
+        if (formattedMin == null) return formattedMax ?? string.Empty;
+        if (formattedMax == null || formattedMin == formattedMax) return formattedMin;
+        return $"{formattedMin} to {formattedMax}";
+    }
+
+    private double ApplyHandlers(double value, IReadOnlyList<string> handlerNames)
+    {
+        foreach (var handlerName in handlerNames)
+        {
+            if (!StatValueHandlers.TryGetValue(handlerName, out var handler))
+                continue;
+
+            var type = ReadString(handler, "type");
+            if (type is "noop" or "string" or "relational")
+                continue;
+
+            var addend = ReadNumber(handler["addend"]);
+            var multiplier = ReadNumber(handler["multiplier"]);
+            var divisor = ReadNumber(handler["divisor"]);
+
+            if (addend.HasValue) value += addend.Value;
+            if (multiplier.HasValue) value *= multiplier.Value;
+            if (divisor.HasValue && divisor.Value != 0) value /= divisor.Value;
+
+            var precision = ReadNumber(handler["precision"]);
+            if (precision.HasValue)
+                value = Math.Round(value, Math.Clamp((int)precision.Value, 0, 8), MidpointRounding.AwayFromZero);
+        }
+
+        return value;
+    }
+
+    private static string FormatStatValue(double value, string format)
+    {
+        if (string.Equals(format, "ignore", StringComparison.OrdinalIgnoreCase))
+            return string.Empty;
+
+        var number = value.ToString("0.########", CultureInfo.InvariantCulture);
+        if (format.Contains("+#", StringComparison.Ordinal) && value > 0)
+            return "+" + number;
+        if (format.Contains("+#", StringComparison.Ordinal) && value == 0)
+            return "+" + number;
+        return number;
+    }
+
+    private static string FormatRawRange(double? min, double? max)
+    {
+        if (min.HasValue && max.HasValue)
+            return min.Value == max.Value
+                ? $" ({min.Value.ToString(CultureInfo.InvariantCulture)})"
+                : $" ({min.Value.ToString(CultureInfo.InvariantCulture)} to {max.Value.ToString(CultureInfo.InvariantCulture)})";
+        if (min.HasValue) return $" (min {min.Value.ToString(CultureInfo.InvariantCulture)})";
+        if (max.HasValue) return $" (max {max.Value.ToString(CultureInfo.InvariantCulture)})";
+        return string.Empty;
+    }
+
+    private static IReadOnlyList<IReadOnlyList<string>> ReadNestedStringArray(JsonNode? node)
+    {
+        if (node is not JsonArray array)
+            return [];
+
+        var result = new List<IReadOnlyList<string>>();
+        foreach (var item in array)
+        {
+            if (item is JsonArray nested)
+                result.Add(nested.Select(ReadStringValue).Where(value => value != null).Cast<string>().ToArray());
+            else
+            {
+                var value = ReadStringValue(item);
+                result.Add(value == null ? [] : [value]);
+            }
+        }
+
+        return result;
+    }
+
+    private static string? ReadStringValue(JsonNode? node) =>
+        node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+
+    private static double? ReadNumber(JsonNode? node)
+    {
+        if (node is not JsonValue)
+            return null;
+
+        return double.TryParse(node.ToJsonString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var value)
+            ? value
+            : null;
+    }
+
+    private static string ReplaceMarkup(string text) =>
+        Regex.Replace(text, @"\\[([^\\]|]+)\\|([^\\]]+)\\]", "$2");
 
     public IEnumerable<ExileDataModifier> GetExplicitModifiers(string baseId)
     {
