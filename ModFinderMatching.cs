@@ -339,6 +339,7 @@ public sealed class ModFinderObservedItem
 public sealed class ModFinderAreaValues
 {
     public double? ItemRarity { get; init; }
+    public double? MonsterRarity { get; init; }
     public double? PackSize { get; init; }
     public double? MonsterEffectiveness { get; init; }
     public double? WaystoneDropChance { get; init; }
@@ -347,6 +348,7 @@ public sealed class ModFinderAreaValues
 public sealed class ModFinderAreaThresholds
 {
     public double? MinimumItemRarity { get; init; }
+    public double? MinimumMonsterRarity { get; init; }
     public double? MinimumPackSize { get; init; }
     public double? MinimumMonsterEffectiveness { get; init; }
     public double? MinimumWaystoneDropChance { get; init; }
@@ -437,6 +439,7 @@ public static class ModFinderMatcher
         ArgumentNullException.ThrowIfNull(required);
 
         return Meets(actual.ItemRarity, required.MinimumItemRarity) &&
+               Meets(actual.MonsterRarity, required.MinimumMonsterRarity) &&
                Meets(actual.PackSize, required.MinimumPackSize) &&
                Meets(actual.MonsterEffectiveness, required.MinimumMonsterEffectiveness) &&
                Meets(actual.WaystoneDropChance, required.MinimumWaystoneDropChance);
