@@ -48,7 +48,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     {
         status = isGameOpened ? "Enabled; ready to inspect UI nodes." : "Enabled; waiting for game.";
         InitializeReader();
-        StartCachedExileDataLoad();
+        StartLatestOrUpdateDataLoad();
     }
 
     public override void OnDisable()
@@ -354,9 +354,20 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                     continue;
                 }
 
-                ImGui.TextWrapped($"{entry.Modifier.Name} | required level {entry.Pool.RequiredLevel} | {entry.Modifier.GenerationType} | {entry.Pool.GroupPath}");
-                foreach (var line in entry.Modifier.Text)
-                    ImGui.TextWrapped($"  {line}");
+                ImGui.TextWrapped($"{entry.Modifier.Name} | required level {entry.Pool.RequiredLevel} | {entry.Modifier.GenerationType}");
+                if (entry.Modifier.Text.Count > 0)
+                {
+                    foreach (var line in entry.Modifier.Text)
+                        ImGui.TextWrapped($"  {line}");
+                }
+                else if (entry.Modifier.StatSummaries.Count > 0)
+                {
+                    ImGui.TextWrapped($"  Stat data (no rendered text in this record): {string.Join("; ", entry.Modifier.StatSummaries)}");
+                }
+                else
+                {
+                    ImGui.TextWrapped($"  Modifier ID: {entry.Modifier.Id} (no stat text or stat records supplied)");
+                }
             }
         }
         ImGui.EndChild();
@@ -390,8 +401,19 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 }
 
                 ImGui.TextWrapped($"{entry.Modifier.Name} | {entry.Modifier.GenerationType} | {entry.Modifier.Domain}");
-                foreach (var line in entry.Modifier.Text)
-                    ImGui.TextWrapped($"  {line}");
+                if (entry.Modifier.Text.Count > 0)
+                {
+                    foreach (var line in entry.Modifier.Text)
+                        ImGui.TextWrapped($"  {line}");
+                }
+                else if (entry.Modifier.StatSummaries.Count > 0)
+                {
+                    ImGui.TextWrapped($"  Stat data (no rendered text in this record): {string.Join("; ", entry.Modifier.StatSummaries)}");
+                }
+                else
+                {
+                    ImGui.TextWrapped($"  Modifier ID: {entry.Modifier.Id} (no stat text or stat records supplied)");
+                }
             }
         }
         ImGui.EndChild();
@@ -407,10 +429,11 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                modifier.GenerationType.Contains(search, StringComparison.OrdinalIgnoreCase) ||
                modifier.Domain.Contains(search, StringComparison.OrdinalIgnoreCase) ||
                modifier.Text.Any(line => line.Contains(search, StringComparison.OrdinalIgnoreCase)) ||
+               modifier.StatSummaries.Any(line => line.Contains(search, StringComparison.OrdinalIgnoreCase)) ||
                modifier.Tags.Any(tag => tag.Contains(search, StringComparison.OrdinalIgnoreCase));
     }
 
-    private void StartCachedExileDataLoad()
+    private void StartLatestOrUpdateDataLoad()
     {
         if (exileDataImportTask != null)
             return;
@@ -418,17 +441,17 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         while (exileDataProgress.TryDequeue(out _)) { }
         exileDataCancellation?.Dispose();
         exileDataCancellation = new CancellationTokenSource();
-        exileDataStatus = "Checking local ExileData cache…";
+        exileDataStatus = "Checking for ExileData updates…";
 
         try
         {
-            exileDataImportTask = exileDataImporter.LoadCachedLatestAsync(
+            exileDataImportTask = exileDataImporter.LoadLatestOrUpdateAsync(
                 new QueueProgress(exileDataProgress),
-                exileDataCancellation.Token)!;
+                exileDataCancellation.Token);
         }
         catch (Exception ex)
         {
-            exileDataStatus = $"Cached ExileData load could not start: {ex.GetType().Name}: {ex.Message}";
+            exileDataStatus = $"ExileData update check could not start: {ex.GetType().Name}: {ex.Message}";
             exileDataCancellation.Dispose();
             exileDataCancellation = null;
         }
