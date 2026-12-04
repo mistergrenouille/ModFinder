@@ -50,7 +50,7 @@ public sealed class ExileDataImporter
         [
             "base_items", "item_classes", "mods", "mods_by_base",
             "stats", "tags", "tag_details",
-            "stat_value_handlers", "stat_translations/stat_descriptions"
+            "stat_value_handlers", "stat_translations/stat_descriptions", "keywords"
         ];
 
         var candidate = Directory.GetDirectories(cacheRoot)
@@ -140,7 +140,7 @@ public sealed class ExileDataImporter
         [
             "base_items", "item_classes", "mods", "mods_by_base",
             "stats", "tags", "tag_details",
-            "stat_value_handlers", "stat_translations/stat_descriptions"
+            "stat_value_handlers", "stat_translations/stat_descriptions", "keywords"
         ];
 
         return required.All(name => File.Exists(Path.Combine(path, name + ".json")))
@@ -158,7 +158,7 @@ public sealed class ExileDataImporter
         [
             "base_items", "item_classes", "mods", "mods_by_base",
             "stats", "tags", "tag_details",
-            "stat_value_handlers", "stat_translations/stat_descriptions"
+            "stat_value_handlers", "stat_translations/stat_descriptions", "keywords"
         ];
 
         var files = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
@@ -317,7 +317,8 @@ public sealed class ExileDataImporter
             "tags",
             "tag_details",
             "stat_value_handlers",
-            "stat_translations/stat_descriptions"
+            "stat_translations/stat_descriptions",
+            "keywords"
         ];
 
         var result = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
@@ -459,6 +460,7 @@ public sealed class ExileDataImporter
         var statDescriptions = ParseArray(
             files["stat_translations/stat_descriptions"],
             "stat_translations/stat_descriptions.json");
+        var keywordsJson = ParseObject(files["keywords"], "keywords.json");
 
         var modifiers = modsJson.ToDictionary(
             pair => pair.Key,
@@ -478,6 +480,7 @@ public sealed class ExileDataImporter
             CloneObjectMap(statsJson),
             CloneObjectMap(tagsJson),
             CloneObjectMap(tagDetailsJson),
+            CloneObjectMap(keywordsJson),
             BuildStatTranslationIndex(statDescriptions),
             CloneObjectMap(statValueHandlersJson));
     }
@@ -844,6 +847,7 @@ public sealed class ExileDataSnapshot
     public IReadOnlyDictionary<string, JsonObject> Stats { get; }
     public IReadOnlyDictionary<string, JsonObject> Tags { get; }
     public IReadOnlyDictionary<string, JsonObject> TagDetails { get; }
+    public IReadOnlyDictionary<string, JsonObject> Keywords { get; }
     public IReadOnlyDictionary<string, JsonObject> StatTranslations { get; }
     public IReadOnlyDictionary<string, JsonObject> StatValueHandlers { get; }
 
@@ -865,6 +869,7 @@ public sealed class ExileDataSnapshot
         IReadOnlyDictionary<string, JsonObject> stats,
         IReadOnlyDictionary<string, JsonObject> tags,
         IReadOnlyDictionary<string, JsonObject> tagDetails,
+        IReadOnlyDictionary<string, JsonObject> keywords,
         IReadOnlyDictionary<string, JsonObject> statTranslations,
         IReadOnlyDictionary<string, JsonObject> statValueHandlers)
     {
@@ -877,6 +882,7 @@ public sealed class ExileDataSnapshot
         Stats = stats;
         Tags = tags;
         TagDetails = tagDetails;
+        Keywords = keywords;
         StatTranslations = statTranslations;
         StatValueHandlers = statValueHandlers;
     }
@@ -1144,8 +1150,29 @@ public sealed class ExileDataSnapshot
         return array.Select(ReadStringValue).Where(value => value != null).Cast<string>().ToArray();
     }
 
-    private static string ReplaceMarkup(string text) =>
-        Regex.Replace(text, @"\[([^|]+)\|(.+?)\]", "$2");
+    private string ReplaceMarkup(string text) =>
+        Regex.Replace(text, @"\[(?<key>[^\[\]|]+)(?:\|(?<display>[^\[\]]+))?\]", match =>
+        {
+            var explicitDisplay = match.Groups["display"];
+            if (explicitDisplay.Success)
+                return explicitDisplay.Value;
+
+            var key = match.Groups["key"].Value.Trim();
+            if (Keywords.TryGetValue(key, out var keyword))
+            {
+                var term = ReadString(keyword, "term");
+                if (!string.IsNullOrWhiteSpace(term))
+                    return term;
+            }
+
+            // Keep unknown keyword IDs visible but readable; do not invent a
+            // translation or use the keyword definition as modifier text.
+            var readable = Regex.Replace(key, @"(?<=[a-z0-9])(?=[A-Z])", " ");
+            return readable.Replace('_', ' ').Replace('-', ' ');
+        });
+
+    public IReadOnlyList<string> FormatModifierText(ExileDataModifier modifier) =>
+        modifier.Text.Select(ReplaceMarkup).ToArray();
 
     public IEnumerable<ExileDataModifier> GetExplicitModifiers(string baseId)
     {
