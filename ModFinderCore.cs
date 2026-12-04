@@ -1753,8 +1753,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             DrawRawModifierValueGroup("Implicit", data.Details0.Mods.ImplicitMods, modsComponent.ImplicitMods);
             DrawRawModifierValueGroup("Explicit", data.Details0.Mods.ExplicitMods, modsComponent.ExplicitMods);
             DrawRawModifierValueGroup("Enchant", data.Details0.Mods.EnchantMods, modsComponent.EnchantMods);
-            DrawRawModifierValueGroup("Hellscape", data.Details0.Mods.HellscapeMods, modsComponent.HellscapeMods);
-            DrawRawModifierValueGroup("Crucible", data.Details0.Mods.CrucibleMods, new List<(string name, (float value0, float value1) values)>());
+            DrawRawModifierValueGroup("Hellscape / Crucible", data.Details0.Mods.HellscapeMods, modsComponent.HellscapeMods, data.Details0.Mods.CrucibleMods);
             ImGui.TreePop();
         }
         catch (Exception ex)
@@ -1766,11 +1765,13 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     private void DrawRawModifierValueGroup(
         string label,
         StdVector vector,
-        List<(string name, (float value0, float value1) values)> displayedMods)
+        List<(string name, (float value0, float value1) values)> displayedMods,
+        StdVector additionalVector = default)
     {
         const int maxMods = 128;
         const int maxValuesPerMod = 16;
-        var count = vector.TotalElements(System.Runtime.InteropServices.Marshal.SizeOf<ModArrayStruct>());
+        var elementSize = System.Runtime.InteropServices.Marshal.SizeOf<ModArrayStruct>();
+        var count = vector.TotalElements(elementSize) + additionalVector.TotalElements(elementSize);
         if (count < 0 || count > maxMods)
         {
             ImGui.Text($"{label}: rejected unexpected modifier count ({count}).");
@@ -1783,7 +1784,11 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             return;
         }
 
-        var rawMods = ReadVector<ModArrayStruct>(vector);
+        var rawMods = ReadVector<ModArrayStruct>(vector)
+            .Concat(additionalVector.TotalElements(elementSize) > 0
+                ? ReadVector<ModArrayStruct>(additionalVector)
+                : Array.Empty<ModArrayStruct>())
+            .ToArray();
         if (rawMods.Length != count)
         {
             ImGui.Text($"{label}: raw read incomplete ({rawMods.Length}/{count}).");
