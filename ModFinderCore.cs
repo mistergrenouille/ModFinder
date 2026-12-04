@@ -1458,7 +1458,14 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             ImGui.TextWrapped("Compares each complete runtime Values vector with the matching ExileData stat definitions. The counts and ordering are diagnostic only; no value-to-stat mapping is assumed.");
 
             DrawRawModifierValueGroup("Implicit", data.Details0.Mods.ImplicitMods, modsComponent.ImplicitMods);
-            DrawRawModifierValueGroup("Explicit", data.Details0.Mods.ExplicitMods, modsComponent.ExplicitMods);
+
+            // The four Waystone area bonuses are aggregate totals contributed
+            // by multiple explicit modifiers. Keep this experimental summary
+            // separate from the individual modifier descriptions.
+            var aggregateWaystoneBonuses = new Dictionary<string, long>(StringComparer.Ordinal);
+            DrawRawModifierValueGroup("Explicit", data.Details0.Mods.ExplicitMods, modsComponent.ExplicitMods, aggregateTotals: aggregateWaystoneBonuses);
+            DrawAggregateWaystoneBonuses(aggregateWaystoneBonuses);
+
             DrawRawModifierValueGroup("Enchant", data.Details0.Mods.EnchantMods, modsComponent.EnchantMods);
             DrawRawModifierValueGroup("Hellscape / Crucible", data.Details0.Mods.HellscapeMods, modsComponent.HellscapeMods, data.Details0.Mods.CrucibleMods);
             ImGui.TreePop();
@@ -1473,7 +1480,8 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         string label,
         StdVector vector,
         List<(string name, (float value0, float value1) values)> displayedMods,
-        StdVector additionalVector = default)
+        StdVector additionalVector = default,
+        Dictionary<string, long>? aggregateTotals = null)
     {
         const int maxMods = 128;
         const int maxValuesPerMod = 16;
@@ -1530,6 +1538,13 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             }
 
             var modName = displayedMods[i].name;
+            if (aggregateTotals != null &&
+                exileDataSnapshot != null &&
+                exileDataSnapshot.Modifiers.TryGetValue(modName, out var aggregateModifier))
+            {
+                AccumulateWaystoneAreaBonuses(aggregateModifier, values, aggregateTotals);
+            }
+
             var fullValues = values.Length == 0
                 ? $"Value0={raw.Value0}; Values=[]"
                 : $"Value0={raw.Value0}; Values=[{string.Join(", ", values)}]";
@@ -1568,6 +1583,61 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 ImGui.TextUnformatted("No exact ExileData stat-definition match for this runtime modifier ID.");
                 ImGui.Unindent();
             }
+        }
+
+        ImGui.TreePop();
+    }
+
+    private static readonly IReadOnlyDictionary<string, string> WaystoneAreaBonusLabels =
+        new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["map_map_item_drop_chance_+%_final_from_map"] = "Waystone Drop Chance",
+            ["map_pack_size_+%_final_from_map"] = "Pack Size",
+            ["map_monster_potency_+%_final_from_map"] = "Monster Effectiveness",
+            ["map_item_drop_rarity_+%_final_from_map"] = "Item Rarity"
+        };
+
+    private static void AccumulateWaystoneAreaBonuses(
+        ExileDataModifier modifier,
+        IReadOnlyList<int> runtimeValues,
+        Dictionary<string, long> totals)
+    {
+        if (modifier.Raw["stats"] is not JsonArray stats ||
+            stats.Count != runtimeValues.Count)
+            return;
+
+        for (var index = 0; index < stats.Count; index++)
+        {
+            if (stats[index] is not JsonObject stat ||
+                stat["id"] is not JsonValue idNode ||
+                !idNode.TryGetValue<string>(out var statId))
+                continue;
+
+            var canonicalId = statId
+                .Replace("_+_", "_+%_", StringComparison.Ordinal)
+                .Replace("_-_", "_-%_", StringComparison.Ordinal);
+
+            if (!WaystoneAreaBonusLabels.ContainsKey(canonicalId))
+                continue;
+
+            totals.TryGetValue(canonicalId, out var current);
+            totals[canonicalId] = current + runtimeValues[index];
+        }
+    }
+
+    private static void DrawAggregateWaystoneBonuses(IReadOnlyDictionary<string, long> totals)
+    {
+        if (totals.Count == 0)
+            return;
+
+        if (!ImGui.TreeNode("Aggregate Waystone area bonuses (experimental)"))
+            return;
+
+        ImGui.TextWrapped("Totals are summed from matching stat IDs across explicit modifiers. Only modifiers with an exact ExileData stat-count/runtime-value-count match are included.");
+        foreach (var entry in WaystoneAreaBonusLabels)
+        {
+            if (totals.TryGetValue(entry.Key, out var value))
+                ImGui.BulletText($"{entry.Value}: {value}%");
         }
 
         ImGui.TreePop();
