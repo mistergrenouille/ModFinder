@@ -308,6 +308,78 @@ internal sealed class StashScanDiagnostic
         readStdWStringMethod = method ?? throw new MissingMethodException("GameHelper memory reader has no ReadStdWString method.");
     }
 
+    /// <summary>
+    /// Captures the actual UI tree around the stash panel, including both the
+    /// internal StringId and the rendered text string at +0x390. This is a
+    /// diagnostic capture only; it does not guess tab names or mutate memory.
+    /// </summary>
+    public List<string> RunTabMetadataDiagnostic(IntPtr leftPanel)
+    {
+        var output = new List<string>
+        {
+            "ModFinder — Stash Tab Metadata UI Diagnostic",
+            $"Captured: {DateTime.Now:yyyy-MM-dd HH:mm:ss}",
+            $"LeftPanel: 0x{leftPanel.ToInt64():X}",
+            "Each row includes UI path, visibility, child count, StringId and rendered text (+0x390).",
+            "The rendered text field is only considered evidence when it appears on the actual tab-header subtree.",
+            ""
+        };
+
+        if (leftPanel == IntPtr.Zero)
+        {
+            output.Add("ERROR: LeftPanel pointer is null.");
+            return output;
+        }
+
+        var queue = new Queue<(IntPtr Address, string Path, int Depth)>();
+        var visited = new HashSet<long>();
+        queue.Enqueue((leftPanel, "LeftPanel", 0));
+        var scanned = 0;
+        const int maxNodes = 12000;
+        const int maxDepth = 20;
+
+        while (queue.Count > 0 && scanned < maxNodes)
+        {
+            var (address, path, depth) = queue.Dequeue();
+            if (address == IntPtr.Zero || !visited.Add(address.ToInt64()))
+                continue;
+
+            try
+            {
+                var data = ReadMemory<UiElementBaseOffset>(address);
+                var children = ReadVector<IntPtr>(data.ChildrensPtr);
+                var stringId = ReadStdWString(data.StringIdPtr).Trim();
+                var renderedText = string.Empty;
+                if (TryReadMemory(address + UiElementNameWStringOffset, out StdWString nativeName))
+                    renderedText = ReadStdWString(nativeName).Trim();
+
+                var visible = UiElementBaseFuncs.IsVisibleChecker(data.Flags);
+                if (!string.IsNullOrWhiteSpace(stringId) || !string.IsNullOrWhiteSpace(renderedText))
+                {
+                    output.Add($"{path} | addr=0x{address.ToInt64():X} | visible={visible} | flags=0x{data.Flags:X8} | size=({data.UnscaledSize.X:0.##},{data.UnscaledSize.Y:0.##}) | children={children.Length} | StringId=[{stringId}] | Text390=[{renderedText}]");
+                }
+
+                scanned++;
+                if (depth >= maxDepth)
+                    continue;
+
+                for (var i = 0; i < children.Length; i++)
+                    if (children[i] != IntPtr.Zero)
+                        queue.Enqueue((children[i], $"{path}/{i}", depth + 1));
+            }
+            catch (Exception ex)
+            {
+                output.Add($"{path} | addr=0x{address.ToInt64():X} | READ ERROR: {ex.GetType().Name}: {ex.Message}");
+                scanned++;
+            }
+        }
+
+        output.Insert(4, $"Nodes scanned: {scanned}; unique addresses: {visited.Count}; queue remaining: {queue.Count}.");
+        output.Add("");
+        output.Add("END OF CAPTURE");
+        return output;
+    }
+
     public List<string> Run(IntPtr leftPanel)
     {
         lines.Clear();
