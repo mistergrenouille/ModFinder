@@ -418,7 +418,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         List<string> selectedIds)
     {
         ImGui.TextUnformatted($"{label} selector ({options.Count:N0} translated options)");
-        var current = options.FirstOrDefault(option => option.ModifierId == selectedId);
+        var current = options.FirstOrDefault(option => option.ModifierId == selectedIdForAdd);
         ImGui.SetNextItemWidth(520);
         if (ImGui.BeginCombo($"{label}##builder-affix", current?.DisplayText ?? "Select a modifier"))
         {
@@ -426,7 +426,6 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             ImGui.InputTextWithHint($"##builder-{label.ToLowerInvariant()}-filter",
                 "Type to filter modifiers...", ref search, 160);
             var searchTerm = search;
-            var selectedIdForFilter = selectedId;
             var filtered = options.Where(option =>
                 string.IsNullOrWhiteSpace(searchTerm) ||
                 option.DisplayText.Contains(searchTerm, StringComparison.OrdinalIgnoreCase))
@@ -446,6 +445,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             ImGui.EndCombo();
         }
         ImGui.SameLine();
+        var selectedIdForAdd = selectedId;
         if (ImGui.Button($"Add {label.ToLowerInvariant()}##builder-affix") &&
             !string.IsNullOrWhiteSpace(selectedId) &&
             !selectedIds.Contains(selectedId, StringComparer.Ordinal))
