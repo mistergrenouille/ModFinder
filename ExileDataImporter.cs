@@ -1238,7 +1238,23 @@ public sealed record ExileDataModifier(
     public int RequiredLevel => ReadInt(Raw, "required_level");
     public IReadOnlyList<string> Text => ReadArray(Raw["text"]);
     public IReadOnlyList<string> Tags => ReadArray(Raw["tags"]);
+    public IReadOnlyList<string> Groups => ReadArray(Raw["groups"]);
+    public IReadOnlyList<string> StatIds => ReadStatIds(Raw["stats"]);
     public IReadOnlyList<string> StatSummaries => ReadStatSummaries(Raw["stats"]);
+
+    private static IReadOnlyList<string> ReadStatIds(JsonNode? node)
+    {
+        if (node is not JsonArray array)
+            return [];
+
+        return array
+            .OfType<JsonObject>()
+            .Select(stat => ReadString(stat, "id"))
+            .Where(id => !string.IsNullOrWhiteSpace(id))
+            .Cast<string>()
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+    }
 
     private static IReadOnlyList<string> ReadStatSummaries(JsonNode? node)
     {
