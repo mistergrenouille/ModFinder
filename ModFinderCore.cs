@@ -491,7 +491,10 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         ImplicitGroups = implicitGroupSearchText,
         ImplicitMatchAllStatIds = implicitRequireAllStatIds,
         ImplicitGeneration = implicitGenerationFilter,
-        ImplicitDomain = implicitDomainFilter
+        ImplicitDomain = implicitDomainFilter,
+        CombinationCriteria = combinationCriteriaText,
+        CombinationIncludeExplicit = combinationIncludeExplicit,
+        CombinationIncludeImplicit = combinationIncludeImplicit
     };
 
     private void ApplySearchProfile(ModFinderSearchProfile profile)
@@ -512,6 +515,11 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         implicitRequireAllStatIds = profile.ImplicitMatchAllStatIds;
         implicitGenerationFilter = profile.ImplicitGeneration ?? "All";
         implicitDomainFilter = profile.ImplicitDomain ?? "All";
+        combinationCriteriaText = profile.CombinationCriteria ?? string.Empty;
+        combinationIncludeExplicit = profile.CombinationIncludeExplicit;
+        combinationIncludeImplicit = profile.CombinationIncludeImplicit;
+        combinationSearchHasRun = false;
+        combinationSearchResults.Clear();
         explicitModifierPage = 0;
         implicitModifierPage = 0;
     }
