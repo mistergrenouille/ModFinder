@@ -1050,14 +1050,18 @@ public sealed class ExileDataSnapshot
 
             if (!TryGetStatTranslation(statId, out var translation))
             {
-                if (runtimeValues != null &&
+                if (TryFormatKnownTabletStat(statId, statMin, statMax, out var knownTabletLine))
+                {
+                    lines.Add(knownTabletLine);
+                }
+                else if (runtimeValues != null &&
                     TryFormatKnownMapStat(statId, runtimeValues[statIndex], out var knownMapLine))
                 {
                     lines.Add(knownMapLine);
                 }
                 else
                 {
-                    lines.Add($"Untranslated stat: {statId}{FormatRawRange(SafeReadNumber(stat["min"]), SafeReadNumber(stat["max"]))}");
+                    lines.Add($"Untranslated stat: {statId}{FormatRawRange(statMin, statMax)}");
                 }
                 continue;
             }
@@ -1093,6 +1097,31 @@ public sealed class ExileDataSnapshot
         }
 
         return lines;
+    }
+
+    private static bool TryFormatKnownTabletStat(string statId, double? min, double? max, out string line)
+    {
+        var roll = FormatKnownRollRange(min, max);
+        line = statId switch
+        {
+            "map_number_of_additional_mods" when roll.Length > 0 =>
+                $"Map has {roll} additional random Modifiers",
+            "map_ritual_additional_reward_rerolls" when roll.Length > 0 =>
+                $"Ritual Altars in Area allow {roll} additional Favour rerolls",
+            _ => string.Empty
+        };
+        return line.Length > 0;
+    }
+
+    private static string FormatKnownRollRange(double? min, double? max)
+    {
+        if (min.HasValue && max.HasValue)
+            return min.Value == max.Value
+                ? min.Value.ToString("0.##", CultureInfo.InvariantCulture)
+                : $"{min.Value.ToString("0.##", CultureInfo.InvariantCulture)}-{max.Value.ToString("0.##", CultureInfo.InvariantCulture)}";
+        if (min.HasValue) return min.Value.ToString("0.##", CultureInfo.InvariantCulture);
+        if (max.HasValue) return max.Value.ToString("0.##", CultureInfo.InvariantCulture);
+        return string.Empty;
     }
 
     // ExileData 0.5.5.10 does not provide English stat-description entries
