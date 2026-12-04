@@ -413,12 +413,25 @@ internal sealed class StashScanDiagnostic
                     if (followed > 4096)
                         break;
 
-                    if (!TryReadMemory(record + recordNameOffset, out StdWString nameHeader))
-                        continue;
-                    var name = ReadStdWString(nameHeader).Trim();
-                    if (name.Length == 0 || name.Length > 80 || name.Any(char.IsControl))
-                        continue;
-                    found.Add((offset, record, name));
+                    // The +0x08 string is only one field in the record and may be
+                    // an internal numeric identifier. Keep records that expose any
+                    // plausible string field so we can compare their layouts.
+                    var primaryName = TryReadRecordString(record, recordNameOffset, out _);
+                    var hasAnyString = primaryName.Length > 0;
+                    if (!hasAnyString)
+                    {
+                        for (var fieldOffset = 0; fieldOffset <= 0x180; fieldOffset += 8)
+                        {
+                            if (fieldOffset == recordNameOffset) continue;
+                            if (TryReadRecordString(record, fieldOffset, out _).Length > 0)
+                            {
+                                hasAnyString = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (hasAnyString)
+                        found.Add((offset, record, primaryName.Length > 0 ? primaryName : "<no +0x08 string>"));
                 }
 
                 output.Add($"0x18-stride entries inspected: {maxTabRecordCandidates}");
@@ -439,18 +452,11 @@ internal sealed class StashScanDiagnostic
                     // Probe aligned fields for additional plausible std::wstring members.
                     // This is structural evidence only; it does not assign semantic meaning.
                     output.Add("  Other plausible std::wstring fields:");
-                    for (var fieldOffset = 0; fieldOffset <= 0x80; fieldOffset += 8)
+                    for (var fieldOffset = 0; fieldOffset <= 0x180; fieldOffset += 8)
                     {
-                        if (fieldOffset == recordNameOffset ||
-                            !TryReadMemory(entry.Record + fieldOffset, out StdWString candidateName))
-                            continue;
-                        if (candidateName.Length <= 0 || candidateName.Length > 80 ||
-                            candidateName.Capacity < candidateName.Length || candidateName.Capacity > 256)
-                            continue;
-                        var candidateText = ReadStdWString(candidateName).Trim();
-                        if (candidateText.Length == 0 || candidateText.Length > 80 ||
-                            candidateText.Any(char.IsControl))
-                            continue;
+                        if (fieldOffset == recordNameOffset) continue;
+                        var candidateText = TryReadRecordString(entry.Record, fieldOffset, out var candidateName);
+                        if (candidateText.Length == 0) continue;
                         output.Add($"    +0x{fieldOffset:X2}: {candidateName} -> \"{candidateText}\"");
                     }
 
@@ -826,6 +832,27 @@ internal sealed class StashScanDiagnostic
             readVectorMethods[typeof(T)] = method;
         }
         return (T[])method.Invoke(handle, new object[] { vector })!;
+    }
+
+    private string TryReadRecordString(IntPtr record, int fieldOffset, out StdWString header)
+    {
+        header = default;
+        if (!TryReadMemory(record + fieldOffset, out header))
+            return string.Empty;
+
+        // MSVC std::wstring: inline storage for capacity <= 7; otherwise Buffer
+        // must be a plausible user pointer. Reject malformed headers before asking
+        // GameHelper to decode them, since these probes intentionally overlap fields.
+        if (header.Length <= 0 || header.Length > 80 ||
+            header.Capacity < header.Length || header.Capacity > 256)
+            return string.Empty;
+        if (header.Capacity > 7 && !IsUserPointer(header.Buffer))
+            return string.Empty;
+
+        var value = ReadStdWString(header).Trim();
+        if (value.Length == 0 || value.Length > 80 || value.Any(char.IsControl))
+            return string.Empty;
+        return value;
     }
 
     private string ReadStdWString(StdWString value)
