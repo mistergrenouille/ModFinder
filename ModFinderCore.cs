@@ -941,13 +941,14 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             return "Unable to evaluate: GameHelper did not expose modifier data for the captured item.";
 
         var runtime = TryReadCompactRuntimeValues(mods);
+        var modifierStatValues = BuildModifierStatValues(runtime, mods);
         var observed = new ModFinderObservedItem
         {
             BaseId = baseComponent.InternalName ?? string.Empty,
             ExplicitModifierIds = mods.ExplicitMods.Select(entry => entry.name).ToHashSet(StringComparer.Ordinal),
             ImplicitModifierIds = mods.ImplicitMods.Select(entry => entry.name).ToHashSet(StringComparer.Ordinal),
-            ModifierStatValues = BuildModifierStatValues(runtime, mods),
-            AreaValues = BuildWaystoneAreaValues(BuildModifierStatValues(runtime, mods))
+            ModifierStatValues = modifierStatValues,
+            AreaValues = BuildWaystoneAreaValues(modifierStatValues)
         };
 
         var selectedIds = builderSelectedPrefixIds.Concat(builderSelectedSuffixIds).Distinct(StringComparer.Ordinal).ToArray();
@@ -2968,7 +2969,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             ["map_map_item_drop_chance_+%_final_from_map"] = "Waystone Drop Chance",
             ["map_pack_size_+%_final_from_map"] = "Pack Size",
             ["map_monster_potency_+%_final_from_map"] = "Monster Effectiveness",
-            ["map_item_drop_rarity_+%_final_from_map"] = "Item Rarity"
+            ["map_item_drop_rarity_+%_final_from_map"] = "Monster Rarity"
         };
 
     private static bool IsWaystoneAggregateBonusLine(string line) =>
