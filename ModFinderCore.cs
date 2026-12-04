@@ -541,13 +541,43 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         ImGui.SetNextItemWidth(420);
         ImGui.InputText("Modifier group", ref explicitGroupSearchText, 160);
 
-        ImGui.SetNextItemWidth(150);
+        var availableGenerationTypes = selectedBase.ModifierPools
+            .Select(pool => exileDataSnapshot.Modifiers.TryGetValue(pool.ModifierId, out var modifier) ? modifier.GenerationType : null)
+            .Where(type => !string.IsNullOrWhiteSpace(type))
+            .Cast<string>()
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(type => type, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var generationOptions = new[] { "All", "Prefix", "Suffix", "Corrupted", "Other" }
+            .Concat(availableGenerationTypes.Where(type =>
+                !new[] { "prefix", "suffix", "corrupted" }.Contains(type, StringComparer.OrdinalIgnoreCase)))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (explicitGenerationFilter != "All" &&
+            explicitGenerationFilter != "Other" &&
+            !generationOptions.Contains(explicitGenerationFilter, StringComparer.OrdinalIgnoreCase))
+        {
+            explicitGenerationFilter = "All";
+            explicitModifierPage = 0;
+        }
+
+        ImGui.SetNextItemWidth(180);
         if (ImGui.BeginCombo("Generation type", explicitGenerationFilter))
         {
-            foreach (var option in new[] { "All", "Prefix", "Suffix", "Corrupted", "Other" })
+            foreach (var option in generationOptions)
             {
-                var selected = string.Equals(option, explicitGenerationFilter, StringComparison.Ordinal);
-                if (ImGui.Selectable(option, selected))
+                var selected = string.Equals(option, explicitGenerationFilter, StringComparison.OrdinalIgnoreCase);
+                var count = option switch
+                {
+                    "All" => selectedBase.ModifierPools.Count,
+                    "Other" => selectedBase.ModifierPools.Count(pool =>
+                        exileDataSnapshot.Modifiers.TryGetValue(pool.ModifierId, out var modifier) &&
+                        !new[] { "prefix", "suffix", "corrupted" }.Contains(modifier.GenerationType, StringComparer.OrdinalIgnoreCase)),
+                    _ => selectedBase.ModifierPools.Count(pool =>
+                        exileDataSnapshot.Modifiers.TryGetValue(pool.ModifierId, out var modifier) &&
+                        string.Equals(modifier.GenerationType, option, StringComparison.OrdinalIgnoreCase))
+                };
+                if (ImGui.Selectable($"{option} ({count:N0})", selected))
                 {
                     explicitGenerationFilter = option;
                     explicitModifierPage = 0;
