@@ -1503,16 +1503,21 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         }
     }
 
+    private const int UiElementItemAddressOffset = 0x4E0; // GameHelper2 v1.5.11 / PoE 0.5.5 slot layout.
+    private DateTime nextHoveredItemScanUtc = DateTime.MinValue;
+    private Entity? cachedHoveredItem;
+    private MethodInfo? tryReadPointerMethod;
+
     private void DrawHoveredItemInspector()
     {
         ImGui.Separator();
         ImGui.TextUnformatted("Live item inspection");
-        ImGui.TextWrapped("Hover an item in the game to inspect the modifier names and rolled values read by GameHelper2. ExileData matches are shown only when an exact identifier/name match exists.");
+        ImGui.TextWrapped("Hover an item in your inventory or stash to inspect its actual modifier names and rolled values read by GameHelper2. Exact ExileData matches are shown when available.");
 
-        var hovered = Core.States.InGameStateObject?.MouseOverEntity;
-        if (hovered == null || !hovered.IsValid || hovered.EntityType != EntityTypes.Item)
+        var hovered = GetHoveredItem();
+        if (hovered == null)
         {
-            ImGui.TextUnformatted("No item currently hovered.");
+            ImGui.TextUnformatted("No inventory, stash, or ground item currently hovered.");
             return;
         }
 
@@ -1542,6 +1547,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         var displayedGroups = 0;
         if (hovered.TryGetComponent<Mods>(out var modsComponent))
         {
+            ImGui.Text($"Rarity: {modsComponent.Rarity}");
             displayedGroups += DrawLiveModGroup("Implicit mods", modsComponent.ImplicitMods);
             displayedGroups += DrawLiveModGroup("Explicit mods", modsComponent.ExplicitMods);
             displayedGroups += DrawLiveModGroup("Enchant mods", modsComponent.EnchantMods);
@@ -1549,12 +1555,135 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         }
 
         if (hovered.TryGetComponent<ObjectMagicProperties>(out var magicProperties))
-        {
             displayedGroups += DrawLiveModGroup("Object magic properties", magicProperties.Mods);
-        }
 
         if (displayedGroups == 0)
-            ImGui.TextUnformatted("GameHelper2 did not expose any modifier groups for this hovered item.");
+            ImGui.TextUnformatted("GameHelper2 did not expose any modifier groups for this item.");
+    }
+
+    private Entity? GetHoveredItem()
+    {
+        if (DateTime.UtcNow < nextHoveredItemScanUtc)
+            return cachedHoveredItem;
+
+        nextHoveredItemScanUtc = DateTime.UtcNow.AddMilliseconds(100);
+        cachedHoveredItem = FindHoveredUiItem();
+
+        // MouseOverEntity covers ground-world entities; inventory and stash slots
+        // are separate UI item entities and are found by the UI-slot scan above.
+        if (cachedHoveredItem == null)
+        {
+            var mouseOverEntity = Core.States.InGameStateObject?.MouseOverEntity;
+            if (mouseOverEntity != null &&
+                mouseOverEntity.IsValid &&
+                mouseOverEntity.EntityType == EntityTypes.Item)
+                cachedHoveredItem = mouseOverEntity;
+        }
+
+        return cachedHoveredItem;
+    }
+
+    private Item? FindHoveredUiItem()
+    {
+        var gameUi = Core.States.InGameStateObject?.GameUi;
+        if (gameUi == null)
+            return null;
+
+        var mouse = ImGui.GetMousePos();
+        var visited = new HashSet<long>();
+        return FindHoveredUiItem(gameUi.LeftPanel, mouse, 0, visited)
+            ?? FindHoveredUiItem(gameUi.RightPanel, mouse, 0, visited);
+    }
+
+    private Item? FindHoveredUiItem(
+        UiElementBase? node,
+        Vector2 mouse,
+        int depth,
+        HashSet<long> visited)
+    {
+        if (node == null || node.Address == IntPtr.Zero || depth > 14 || visited.Count >= 1800)
+            return null;
+        if (!visited.Add(node.Address.ToInt64()))
+            return null;
+
+        try
+        {
+            if (!node.IsVisible)
+                return null;
+
+            var position = node.Position;
+            var size = node.Size;
+            var containsMouse =
+                size.X > 0 && size.Y > 0 &&
+                mouse.X >= position.X && mouse.X <= position.X + size.X &&
+                mouse.Y >= position.Y && mouse.Y <= position.Y + size.Y;
+
+            // Prefer the deepest matching UI node: its item pointer is less likely
+            // to be confused with a parent container's unrelated data.
+            for (var i = node.TotalChildrens - 1; i >= 0; i--)
+            {
+                var found = FindHoveredUiItem(node[i], mouse, depth + 1, visited);
+                if (found != null)
+                    return found;
+            }
+
+            if (!containsMouse || !TryReadUiItemPointer(node.Address, out var itemAddress))
+                return null;
+
+            var item = Activator.CreateInstance(
+                typeof(Item),
+                BindingFlags.Instance | BindingFlags.NonPublic,
+                null,
+                new object[] { itemAddress },
+                null) as Item;
+
+            if (item == null || !item.IsValid ||
+                !item.Path.StartsWith("Metadata/Items", StringComparison.Ordinal))
+                return null;
+
+            return item;
+        }
+        catch
+        {
+            // UI trees can be rebuilt while panels open/close; skip stale nodes.
+            return null;
+        }
+    }
+
+    private bool TryReadUiItemPointer(IntPtr uiElementAddress, out IntPtr itemAddress)
+    {
+        itemAddress = IntPtr.Zero;
+        if (handle == null)
+            InitializeReader();
+        if (handle == null)
+            return false;
+
+        try
+        {
+            tryReadPointerMethod ??= handle.GetType()
+                .GetMethods(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)
+                .First(method => method.Name == "TryReadMemory" &&
+                                 method.IsGenericMethod &&
+                                 method.GetParameters().Length == 2)
+                .MakeGenericMethod(typeof(IntPtr));
+
+            object?[] arguments = { uiElementAddress + UiElementItemAddressOffset, IntPtr.Zero };
+            var success = tryReadPointerMethod.Invoke(handle, arguments) is true;
+            if (success && arguments[1] is IntPtr candidate &&
+                candidate != IntPtr.Zero &&
+                (ulong)candidate.ToInt64() >= 0x10000 &&
+                (ulong)candidate.ToInt64() <= 0x7FFFFFFFFFFF)
+            {
+                itemAddress = candidate;
+                return true;
+            }
+        }
+        catch
+        {
+            // The slot may not contain an item pointer; this is normal for empty slots.
+        }
+
+        return false;
     }
 
     private int DrawLiveModGroup(
