@@ -605,7 +605,10 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         {
             selectedIds.Add(selectedId);
             var selectedOption = options.FirstOrDefault(option => option.ModifierId == selectedIdForAdd);
-            var firstRange = selectedOption?.StatRanges.FirstOrDefault(range => range.MinimumRoll.HasValue && range.MaximumRoll.HasValue);
+            var firstRange = selectedOption != null && ModFinderModifierCatalog.HasVariableNumericRoll(selectedOption)
+                ? selectedOption.StatRanges.FirstOrDefault(range => range.MinimumRoll.HasValue && range.MaximumRoll.HasValue &&
+                                                                    range.MinimumRoll.Value != range.MaximumRoll.Value)
+                : null;
             if (firstRange?.MinimumRoll is double min && firstRange.MaximumRoll is double max)
                 builderModifierTargetValues.TryAdd(selectedId, (min + max) / 2d);
         }
@@ -658,10 +661,10 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             ImGui.TableSetColumnIndex(0);
             ImGui.TextUnformatted(FormatBuilderModifierLabel(option));
 
-            var rangedStats = option.StatRanges
-                .Where(range => range.MinimumRoll.HasValue && range.MaximumRoll.HasValue &&
-                                range.MinimumRoll.Value != range.MaximumRoll.Value)
-                .ToArray();
+            var rangedStats = ModFinderModifierCatalog.HasVariableNumericRoll(option)
+                ? option.StatRanges.Where(range => range.MinimumRoll.HasValue && range.MaximumRoll.HasValue &&
+                                                    range.MinimumRoll.Value != range.MaximumRoll.Value).ToArray()
+                : Array.Empty<ModFinderStatRange>();
 
             ImGui.TableSetColumnIndex(1);
             if (rangedStats.Length > 0)
