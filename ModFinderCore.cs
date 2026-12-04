@@ -146,10 +146,6 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     private string builderSelectedImplicitId = string.Empty;
     private string builderMatchMode = "AND";
     private int builderMinimumMatches = 1;
-    private int builderItemRarity = 100;
-    private int builderMonsterEffectiveness = 100;
-    private int builderWaystoneDropChance = 100;
-    private int builderPackSize = 100;
     private string? uiRenderError;
 
     public override string GetDescription() =>
@@ -393,28 +389,30 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         else
             builderSelectedBaseIds.Add(selectedBase.Id);
 
+        if (builderCategory == "Waystones")
+        {
+            ImGui.Separator();
+            ImGui.TextUnformatted("3. Waystone implicits");
+            DrawBuilderWaystoneImplicits(selectedBase);
+        }
+
         var options = ModFinderModifierCatalog.BuildOptions(exileDataSnapshot, selectedBase);
         var prefixes = options.Where(option => option.AffixType == "Prefix").ToArray();
         var suffixes = options.Where(option => option.AffixType == "Suffix").ToArray();
 
         ImGui.Separator();
-        ImGui.TextUnformatted("3. Choose modifiers");
+        ImGui.TextUnformatted("4. Choose modifiers");
         DrawBuilderAffixSelector("Prefix", prefixes, ref builderPrefixSearch, ref builderSelectedPrefixId, builderSelectedPrefixIds);
         DrawBuilderAffixSelector("Suffix", suffixes, ref builderSuffixSearch, ref builderSelectedSuffixId, builderSelectedSuffixIds);
 
         ImGui.Separator();
-        ImGui.TextUnformatted("4. Selected modifiers and target rolls");
+        ImGui.TextUnformatted("5. Selected modifiers and target rolls");
         DrawBuilderSelectedAffixes(
             builderSelectedPrefixIds.Concat(builderSelectedSuffixIds).Distinct(StringComparer.Ordinal).ToList(),
             options);
-        if (builderCategory == "Waystones")
-        {
-            DrawBuilderWaystoneTargets();
-            DrawBuilderWaystoneImplicits(selectedBase);
-        }
 
         ImGui.Separator();
-        ImGui.TextUnformatted("5. Matching rules");
+        ImGui.TextUnformatted("6. Matching rules");
         ImGui.SetNextItemWidth(220);
         if (ImGui.BeginCombo("Modifier matching##builder", builderMatchMode))
         {
@@ -464,6 +462,9 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
 
     private string builderLastEvaluation = string.Empty;
 
+    private static string FormatBuilderModifierLabel(ModFinderModifierOption option) =>
+        option.Tier > 0 ? $"{option.DisplayText} T{option.Tier}" : option.DisplayText;
+
     private void DrawBuilderAffixSelector(
         string label,
         IReadOnlyList<ModFinderModifierOption> options,
@@ -476,7 +477,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         ImGui.TextUnformatted($"{label} selector ({options.Count:N0} translated options)");
         var current = options.FirstOrDefault(option => option.ModifierId == selectedIdForAdd);
         ImGui.SetNextItemWidth(520);
-        if (ImGui.BeginCombo($"{label}##builder-affix", current?.DisplayText ?? "Select a modifier"))
+        if (ImGui.BeginCombo($"{label}##builder-affix", current == null ? "Select a modifier" : FormatBuilderModifierLabel(current)))
         {
             ImGui.SetNextItemWidth(-1);
             if (ImGui.IsWindowAppearing())
@@ -493,7 +494,18 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             {
                 var selected = option.ModifierId == selectedId;
                 var safeLabel = option.DisplayText.Replace("%", "%%", StringComparison.Ordinal);
-                if (ImGui.Selectable($"{safeLabel}##{label}-{option.ModifierId}", selected))
+                ImGui.Selectable($"{safeLabel}##{label}-{option.ModifierId}", selected,
+                    ImGuiSelectableFlags.SpanAvailWidth);
+                if (option.Tier > 0)
+                {
+                    var tierLabel = $"T{option.Tier}";
+                    ImGui.SameLine();
+                    ImGui.SetCursorPosX(Math.Max(
+                        ImGui.GetCursorPosX(),
+                        ImGui.GetWindowContentRegionMax().X - ImGui.CalcTextSize(tierLabel).X));
+                    ImGui.TextDisabled(tierLabel);
+                }
+                if (ImGui.IsItemClicked())
                 {
                     selectedId = option.ModifierId;
                     search = string.Empty;
@@ -543,7 +555,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             ImGui.PushID(id);
             ImGui.TableNextRow();
             ImGui.TableSetColumnIndex(0);
-            ImGui.TextUnformatted(option.DisplayText);
+            ImGui.TextUnformatted(FormatBuilderModifierLabel(option));
 
             var rangedStats = option.StatRanges
                 .Where(range => range.MinimumRoll.HasValue && range.MaximumRoll.HasValue &&
@@ -591,20 +603,6 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             ImGui.PopID();
         }
 
-        ImGui.EndTable();
-    }
-
-    private void DrawBuilderWaystoneTargets()
-    {
-        ImGui.Spacing();
-        ImGui.TextUnformatted("Waystone targets");
-        if (!ImGui.BeginTable("builder-waystone-targets", 4, ImGuiTableFlags.SizingStretchSame))
-            return;
-
-        DrawWaystoneTarget("Item rarity", ref builderItemRarity);
-        DrawWaystoneTarget("Pack size", ref builderPackSize);
-        DrawWaystoneTarget("Monster effectiveness", ref builderMonsterEffectiveness);
-        DrawWaystoneTarget("Waystone drop chance", ref builderWaystoneDropChance);
         ImGui.EndTable();
     }
 

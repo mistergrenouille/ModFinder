@@ -48,7 +48,7 @@ public static class ModFinderModifierCatalog
             if (displayEffects.Length == 0)
             {
                 displayEffects = modifier.StatSummaries
-                    .Select(summary => $"Untranslated: {summary}")
+                    .Select(FormatFallbackStatSummary)
                     .ToArray();
             }
             if (displayEffects.Length == 0)
@@ -65,10 +65,70 @@ public static class ModFinderModifierCatalog
                 pool.GroupPath));
         }
 
+        // Relic tier labels are derived from the game's modifier ladder:
+        // modifiers in the same mod-type group are ranked by required item level,
+        // with the highest requirement as T1. Equal-level entries share a tier.
+        // ExileData does not publish an explicit tier field.
+        var isRelic = itemBase.ItemClassName.Equals("Relic", StringComparison.OrdinalIgnoreCase) ||
+                      itemBase.ItemClassId.Equals("Relic", StringComparison.OrdinalIgnoreCase);
+        if (isRelic)
+        {
+            var levelsByGroup = options
+                .Select(option => (Option: option, Group: GetTierGroup(option.PoolPath)))
+                .Where(entry => !string.IsNullOrWhiteSpace(entry.Group))
+                .GroupBy(entry => entry.Group, StringComparer.Ordinal)
+                .ToDictionary(
+                    group => group.Key,
+                    group => group.Select(entry => entry.Option.RequiredItemLevel)
+                        .Distinct()
+                        .OrderByDescending(level => level)
+                        .ToArray(),
+                    StringComparer.Ordinal);
+
+            options = options.Select(option =>
+            {
+                var group = GetTierGroup(option.PoolPath);
+                if (string.IsNullOrWhiteSpace(group) ||
+                    !levelsByGroup.TryGetValue(group, out var levels) ||
+                    levels.Length < 2)
+                    return option;
+
+                var tier = Array.IndexOf(levels, option.RequiredItemLevel) + 1;
+                return option with { Tier = tier > 0 ? tier : 0 };
+            }).ToList();
+        }
+
         return options
             .OrderBy(option => option.DisplayText, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(option => option.Tier)
             .ThenBy(option => option.ModifierId, StringComparer.Ordinal)
             .ToArray();
+    }
+
+    private static string GetTierGroup(string poolPath)
+    {
+        var segments = poolPath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        return segments.Length >= 2 ? segments[1] : string.Empty;
+    }
+
+    private static string FormatFallbackStatSummary(string summary)
+    {
+        const string relicDefenceStat = "map_player_armour_evasion_energy_shield_+%";
+        const string relicDefenceStatWithoutPercent = "map_player_armour_evasion_energy_shield_+";
+        var separator = summary.IndexOf(" (", StringComparison.Ordinal);
+        var statId = separator >= 0 ? summary[..separator] : summary;
+        var range = separator >= 0 && summary.EndsWith(')')
+            ? summary[(separator + 2)..^1]
+            : string.Empty;
+
+        if (statId.Equals(relicDefenceStat, StringComparison.Ordinal) ||
+            statId.Equals(relicDefenceStatWithoutPercent, StringComparison.Ordinal))
+        {
+            var value = string.IsNullOrWhiteSpace(range) ? "#%" : $"{range}%";
+            return $"Players have {value} increased Armour, Evasion and Energy Shield";
+        }
+
+        return $"Untranslated: {summary}";
     }
 
     public static string NormalizeAffix(string? generationType)
@@ -138,7 +198,8 @@ public sealed record ModFinderModifierOption(
     int RequiredItemLevel,
     IReadOnlyList<string> StatIds,
     IReadOnlyList<ModFinderStatRange> StatRanges,
-    string PoolPath);
+    string PoolPath,
+    int Tier = 0);
 
 public enum ModFinderMatchMode
 {
