@@ -174,7 +174,12 @@ public sealed class ExileDataImporter
         [
             "base_items", "item_classes", "mods", "mods_by_base",
             "stats", "tags", "tag_details",
-            "stat_value_handlers", "stat_translations/stat_descriptions", "keywords"
+            "stat_value_handlers",
+            "stat_translations/stat_descriptions",
+            "stat_translations/map_stat_descriptions",
+            "stat_translations/tablet_stat_descriptions",
+            "stat_translations/monster_stat_descriptions",
+            "keywords"
         ];
 
         var files = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
