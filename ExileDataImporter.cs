@@ -1145,7 +1145,7 @@ public sealed class ExileDataSnapshot
     }
 
     private static string ReplaceMarkup(string text) =>
-        Regex.Replace(text, @"\\[([^|\\]]+)\\|([^\\]]+)\\]", "$2");
+        Regex.Replace(text, @"\\[([^|]+)\\|(.+?)\\]", "$2");
 
     public IEnumerable<ExileDataModifier> GetExplicitModifiers(string baseId)
     {
