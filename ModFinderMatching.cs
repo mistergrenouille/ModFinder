@@ -1,6 +1,5 @@
 namespace ModFinder;
 
-using System.Globalization;
 using System.Text.Json.Nodes;
 
 /// <summary>
@@ -193,7 +192,7 @@ public static class ModFinderMatcher
         if (criteria.Count == 0)
             return true;
 
-        var matches = criteria.Count(criterion =>
+        bool IsSatisfied(ModFinderModifierCriterion criterion)
         {
             var present = item.ExplicitModifierIds.Contains(criterion.ModifierId) ||
                 (includeImplicit && item.ImplicitModifierIds.Contains(criterion.ModifierId));
@@ -205,15 +204,32 @@ public static class ModFinderMatcher
 
             return item.StatValues.TryGetValue(criterion.StatId, out var actual) &&
                 actual >= criterion.MinimumValue.Value;
-        });
+        }
 
-        return mode switch
-        {
-            ModFinderMatchMode.All => matches == criteria.Count,
-            ModFinderMatchMode.Any => matches > 0,
-            ModFinderMatchMode.AtLeast => matches >= Math.Clamp(minimumMatches, 1, criteria.Count),
-            _ => false
-        };
+        if (mode == ModFinderMatchMode.Any)
+            return criteria.Any(IsSatisfied);
+
+        var required = mode == ModFinderMatchMode.All
+            ? criteria.Count
+            : Math.Clamp(minimumMatches, 1, criteria.Count);
+        if (required == 0)
+            return true;
+
+        // A physical affix may satisfy only one selected criterion. Use a
+        // distinct assignment rather than counting repeated matches to the same ID.
+        var candidates = criteria
+            .Select((criterion, index) => (criterion, index))
+            .Where(entry => IsSatisfied(entry.criterion))
+            .GroupBy(entry => entry.criterion.ModifierId, StringComparer.Ordinal)
+            .Select(group => group.First())
+            .ToArray();
+
+        // For All, every criterion must be satisfied and duplicate IDs cannot
+        // masquerade as multiple independent affixes.
+        if (mode == ModFinderMatchMode.All)
+            return candidates.Length == criteria.Count;
+
+        return candidates.Length >= required;
     }
 
     public static bool MatchesAreaThresholds(
