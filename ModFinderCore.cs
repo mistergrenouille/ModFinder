@@ -586,7 +586,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                     }
 
                     foreach (var candidateBase in exileDataSnapshot.Bases.Values
-                                 .OrderBy(itemBase => itemBase.ItemClassName, StringComparer.OrdinalIgnoreCase)
+                                 .OrderBy(itemBase => itemBase.ItemClassName, NaturalStringComparer.OrdinalIgnoreCase)
                                  .ThenBy(itemBase => itemBase.Name, NaturalStringComparer.OrdinalIgnoreCase))
                     {
                         var explicitIds = combinationIncludeExplicit
@@ -692,7 +692,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 }
 
                 crossBaseResults = crossBaseResults
-                    .OrderBy(result => result.Base.ItemClassName, StringComparer.OrdinalIgnoreCase)
+                    .OrderBy(result => result.Base.ItemClassName, NaturalStringComparer.OrdinalIgnoreCase)
                     .ThenBy(result => result.Base.Name, NaturalStringComparer.OrdinalIgnoreCase)
                     .ThenBy(result => result.Modifier?.Name ?? result.Id, StringComparer.OrdinalIgnoreCase)
                     .ToList();
