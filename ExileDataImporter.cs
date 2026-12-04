@@ -1105,7 +1105,18 @@ public sealed class ExileDataSnapshot
                     }
                 }
 
-                lines.Add($"Grouped stat translation unavailable: {string.Join(", ", translationIds)}");
+                if (TryFormatKnownTabletStat(statId, statMin, statMax, out var groupedFallbackLine))
+                {
+                    // Some description entries group multiple stat IDs, but a
+                    // modifier can contain only one member of that group. When
+                    // the companion stats are absent, render the known
+                    // single-stat Tablet fallback instead of dropping the line.
+                    lines.Add(groupedFallbackLine);
+                }
+                else
+                {
+                    lines.Add($"Grouped stat translation unavailable: {string.Join(", ", translationIds)}");
+                }
                 continue;
             }
 
