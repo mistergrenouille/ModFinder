@@ -1027,12 +1027,39 @@ public sealed class ExileDataSnapshot
 
     private string FormatStatRange(double? min, double? max, string format, IReadOnlyList<string> handlerNames)
     {
-        var formattedMin = min.HasValue ? FormatStatValue(ApplyHandlers(min.Value, handlerNames), format) : null;
-        var formattedMax = max.HasValue ? FormatStatValue(ApplyHandlers(max.Value, handlerNames), format) : null;
+        var (precision, fixedPrecision) = GetHandlerPrecision(handlerNames);
+        var formattedMin = min.HasValue
+            ? FormatStatValue(ApplyHandlers(min.Value, handlerNames), format, precision, fixedPrecision)
+            : null;
+        var formattedMax = max.HasValue
+            ? FormatStatValue(ApplyHandlers(max.Value, handlerNames), format, precision, fixedPrecision)
+            : null;
 
         if (formattedMin == null) return formattedMax ?? string.Empty;
         if (formattedMax == null || formattedMin == formattedMax) return formattedMin;
         return $"{formattedMin} to {formattedMax}";
+    }
+
+    private (int? Precision, bool Fixed) GetHandlerPrecision(IReadOnlyList<string> handlerNames)
+    {
+        int? precision = null;
+        var fixedPrecision = false;
+
+        foreach (var handlerName in handlerNames)
+        {
+            if (!StatValueHandlers.TryGetValue(handlerName, out var handler))
+                continue;
+
+            var handlerPrecision = ReadNumber(handler["precision"]);
+            if (handlerPrecision.HasValue)
+                precision = Math.Clamp((int)handlerPrecision.Value, 0, 8);
+
+            if (handler["fixed"] is JsonValue fixedNode &&
+                fixedNode.TryGetValue<bool>(out var fixedValue))
+                fixedPrecision = fixedValue;
+        }
+
+        return (precision, fixedPrecision);
     }
 
     private double ApplyHandlers(double value, IReadOnlyList<string> handlerNames)
@@ -1062,15 +1089,21 @@ public sealed class ExileDataSnapshot
         return value;
     }
 
-    private static string FormatStatValue(double value, string format)
+    private static string FormatStatValue(double value, string format, int? precision, bool fixedPrecision)
     {
         if (string.Equals(format, "ignore", StringComparison.OrdinalIgnoreCase))
             return string.Empty;
 
-        var number = value.ToString("0.########", CultureInfo.InvariantCulture);
-        if (format.Contains("+#", StringComparison.Ordinal) && value > 0)
-            return "+" + number;
-        if (format.Contains("+#", StringComparison.Ordinal) && value == 0)
+        var numberFormat = precision.HasValue
+            ? fixedPrecision
+                ? "F" + precision.Value.ToString(CultureInfo.InvariantCulture)
+                : precision.Value == 0
+                    ? "0"
+                    : "0." + new string('#', precision.Value)
+            : "0.########";
+
+        var number = value.ToString(numberFormat, CultureInfo.InvariantCulture);
+        if (format.Contains("+#", StringComparison.Ordinal) && value >= 0)
             return "+" + number;
         return number;
     }
