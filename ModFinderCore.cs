@@ -453,11 +453,20 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             {
                 var matchingProfiles = enabledProfiles
                     .Where(profile => MatchesSearchProfile(capturedItem, profile))
-                    .Select(profile => profile.Name)
                     .ToArray();
-                ImGui.TextWrapped(matchingProfiles.Length > 0
-                    ? $"PROFILE MATCH: {string.Join(", ", matchingProfiles)}"
-                    : $"No enabled search matched this captured item ({enabledProfiles.Length} enabled).");
+                if (matchingProfiles.Length > 0)
+                {
+                    ImGui.TextUnformatted("FILTER MATCH:");
+                    foreach (var filter in matchingProfiles)
+                    {
+                        ImGui.SameLine();
+                        ImGui.TextColored(UnpackFilterColor(filter.ColorRgba), filter.Name);
+                    }
+                }
+                else
+                {
+                    ImGui.TextWrapped($"No enabled filter matched this captured item ({enabledProfiles.Length} enabled).");
+                }
             }
         }
 
@@ -1258,10 +1267,10 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             var name = searchProfileName.Trim();
             if (name.Length > 0)
             {
-                var duplicate = Settings.SearchProfiles.FindIndex((filter, index) =>
-                    index != selectedSearchProfileIndex &&
-                    string.Equals(filter.BuilderCategory, category, StringComparison.Ordinal) &&
-                    string.Equals(filter.Name, name, StringComparison.OrdinalIgnoreCase));
+                var duplicate = Enumerable.Range(0, Settings.SearchProfiles.Count)
+                    .FirstOrDefault(index => index != selectedSearchProfileIndex &&
+                        string.Equals(Settings.SearchProfiles[index].BuilderCategory, category, StringComparison.Ordinal) &&
+                        string.Equals(Settings.SearchProfiles[index].Name, name, StringComparison.OrdinalIgnoreCase), -1);
                 if (duplicate < 0)
                 {
                     var updated = CaptureSearchProfile(name);
