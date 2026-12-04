@@ -583,37 +583,52 @@ public sealed class ExileDataImporter
                 .Distinct(StringComparer.Ordinal)
                 .ToArray();
 
-            // ExileData's mods_by_base tag keys are comma-joined, but their
-            // ordering is not guaranteed to match base_items.tags. Prefer an
-            // exact key, then a set-equivalent key, before declaring the base
-            // to have no modifier pool.
-            static string NormalizeTagKey(string value) =>
-                string.Join(",", value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                    .Distinct(StringComparer.Ordinal)
-                    .OrderBy(tag => tag, StringComparer.Ordinal));
+            // Pool tag keys can represent a subset of a base's tags (for
+            // example, a generic map pool plus a more specific waystone pool).
+            // Treat tag keys as sets, then merge every applicable pool instead
+            // of requiring one brittle, order-sensitive exact string match.
+            static HashSet<string> ParseTagSet(string value) =>
+                value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                    .ToHashSet(StringComparer.Ordinal);
 
-            var normalizedBaseTagKey = NormalizeTagKey(tagKey);
-            var matchingClassCandidate = classCandidates.FirstOrDefault(candidate =>
-                poolsJson[candidate] is JsonObject candidatePools &&
-                (candidatePools.ContainsKey(tagKey) ||
-                 candidatePools.Any(entry => NormalizeTagKey(entry.Key) == normalizedBaseTagKey)));
+            var baseTagSet = ParseTagSet(tagKey);
+            var classPoolCandidates = classCandidates
+                .Select(candidate => (Class: candidate, Pools: poolsJson[candidate] as JsonObject))
+                .Where(candidate => candidate.Pools != null)
+                .Select(candidate =>
+                {
+                    var applicableEntries = candidate.Pools!
+                        .Where(entry =>
+                        {
+                            var poolTags = ParseTagSet(entry.Key);
+                            return poolTags.Count > 0 && poolTags.IsSubsetOf(baseTagSet);
+                        })
+                        .ToArray();
+                    var specificity = applicableEntries
+                        .Select(entry => ParseTagSet(entry.Key).Count)
+                        .DefaultIfEmpty(-1)
+                        .Max();
+                    return (candidate.Class, candidate.Pools, Entries: applicableEntries, Specificity: specificity);
+                })
+                .Where(candidate => candidate.Entries.Length > 0)
+                .OrderByDescending(candidate => candidate.Specificity)
+                .ToArray();
 
-            var poolClassKey = matchingClassCandidate ??
-                classCandidates.FirstOrDefault(candidate => poolsJson[candidate] is JsonObject) ??
-                className;
+            var poolClassKey = classPoolCandidates.FirstOrDefault().Class ?? className;
             var classPoolNode = poolsJson[poolClassKey] as JsonObject;
             var classKeyFound = classPoolNode != null;
-            var matchedTagEntry = classPoolNode?.FirstOrDefault(entry =>
-                string.Equals(entry.Key, tagKey, StringComparison.Ordinal) ||
-                string.Equals(NormalizeTagKey(entry.Key), normalizedBaseTagKey, StringComparison.Ordinal));
-            var tagKeyFound = matchedTagEntry?.Value is JsonObject;
-            ExileDataModifierPool[] matchingPools = [];
-            if (tagKeyFound)
-            {
-                poolsByClassAndTags.TryGetValue((poolClassKey, matchedTagEntry!.Value is JsonObject ? matchedTagEntry.Key : tagKey), out matchingPools);
-                matchingPools ??= [];
-            }
+            var applicableTagKeys = classPoolCandidates.FirstOrDefault().Entries?
+                .Select(entry => entry.Key)
+                .ToHashSet(StringComparer.Ordinal) ?? new HashSet<string>(StringComparer.Ordinal);
+            var tagKeyFound = applicableTagKeys.Count > 0;
 
+            var matchingPools = classPoolCandidates.FirstOrDefault().Entries?
+                .SelectMany(entry =>
+                {
+                    poolsByClassAndTags.TryGetValue((poolClassKey, entry.Key), out var entries);
+                    return entries ?? [];
+                })
+                .ToArray() ?? [];
             var implicitIds = ReadImplicitModifierIds(raw["implicits"]);
 
             result[pair.Key] = new ExileDataBase(
