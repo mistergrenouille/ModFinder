@@ -55,6 +55,7 @@ public sealed class ModFinderSearchProfile
     public string BuilderMatchMode { get; set; } = "AND";
     public int BuilderMinimumMatches { get; set; } = 1;
     public int BuilderItemRarity { get; set; }
+    public int BuilderMonsterRarity { get; set; }
     public int BuilderMonsterEffectiveness { get; set; }
     public int BuilderWaystoneDropChance { get; set; }
     public int BuilderPackSize { get; set; }
