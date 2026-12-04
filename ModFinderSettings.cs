@@ -15,6 +15,13 @@ public sealed class ModFinderSettings : IPSettings
     /// </summary>
     public Dictionary<string, List<int>> CategoryStashTabIndices { get; set; } =
         new(StringComparer.Ordinal);
+
+    /// <summary>Last discovered stash-tab catalogue, retained while the stash UI is closed.</summary>
+    public List<ModFinderStashTab> CachedStashTabs { get; set; } = [];
+
+    /// <summary>Stable tab keys selected for each Search Builder category.</summary>
+    public Dictionary<string, List<string>> CategoryStashTabKeys { get; set; } =
+        new(StringComparer.Ordinal);
 }
 
 /// <summary>
@@ -66,4 +73,14 @@ public sealed class ModFinderSearchProfile
     public int BuilderMonsterEffectiveness { get; set; }
     public int BuilderWaystoneDropChance { get; set; }
     public int BuilderPackSize { get; set; }
+}
+
+
+/// <summary>Persisted stash-tab identity and display metadata.</summary>
+public sealed class ModFinderStashTab
+{
+    public string Key { get; set; } = string.Empty;
+    public int Index { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public string Type { get; set; } = "Unknown";
 }
