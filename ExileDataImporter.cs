@@ -47,7 +47,8 @@ public sealed class ExileDataImporter
         string[] required =
         [
             "base_items", "item_classes", "mods", "mods_by_base",
-            "stats", "tags", "tag_details"
+            "stats", "tags", "tag_details",
+            "stat_value_handlers", "stat_translations/stat_descriptions"
         ];
 
         var candidate = Directory.GetDirectories(cacheRoot)
@@ -136,7 +137,8 @@ public sealed class ExileDataImporter
         string[] required =
         [
             "base_items", "item_classes", "mods", "mods_by_base",
-            "stats", "tags", "tag_details"
+            "stats", "tags", "tag_details",
+            "stat_value_handlers", "stat_translations/stat_descriptions"
         ];
 
         return required.All(name => File.Exists(Path.Combine(path, name + ".json")))
@@ -153,7 +155,8 @@ public sealed class ExileDataImporter
         string[] required =
         [
             "base_items", "item_classes", "mods", "mods_by_base",
-            "stats", "tags", "tag_details"
+            "stats", "tags", "tag_details",
+            "stat_value_handlers", "stat_translations/stat_descriptions"
         ];
 
         var files = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
@@ -310,7 +313,9 @@ public sealed class ExileDataImporter
             "mods_by_base",
             "stats",
             "tags",
-            "tag_details"
+            "tag_details",
+            "stat_value_handlers",
+            "stat_translations/stat_descriptions"
         ];
 
         var result = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
@@ -448,6 +453,10 @@ public sealed class ExileDataImporter
         var statsJson = ParseObject(files["stats"], "stats.json");
         var tagsJson = ParseObject(files["tags"], "tags.json");
         var tagDetailsJson = ParseObject(files["tag_details"], "tag_details.json");
+        var statValueHandlersJson = ParseObject(files["stat_value_handlers"], "stat_value_handlers.json");
+        var statDescriptions = ParseArray(
+            files["stat_translations/stat_descriptions"],
+            "stat_translations/stat_descriptions.json");
 
         var modifiers = modsJson.ToDictionary(
             pair => pair.Key,
@@ -466,7 +475,9 @@ public sealed class ExileDataImporter
             CloneObjectMap(classesJson),
             CloneObjectMap(statsJson),
             CloneObjectMap(tagsJson),
-            CloneObjectMap(tagDetailsJson));
+            CloneObjectMap(tagDetailsJson),
+            BuildStatTranslationIndex(statDescriptions),
+            CloneObjectMap(statValueHandlersJson));
     }
 
     private static Dictionary<string, ExileDataBase> BuildBaseIndex(
@@ -628,6 +639,42 @@ public sealed class ExileDataImporter
         }
     }
 
+    private static JsonArray ParseArray(byte[] bytes, string label)
+    {
+        try
+        {
+            return JsonNode.Parse(bytes) as JsonArray
+                ?? throw new InvalidDataException($"{label} is not a JSON array.");
+        }
+        catch (JsonException ex)
+        {
+            throw new InvalidDataException($"Could not parse {label}.", ex);
+        }
+    }
+
+    private static Dictionary<string, JsonObject> BuildStatTranslationIndex(JsonArray descriptions)
+    {
+        var result = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
+        foreach (var node in descriptions)
+        {
+            if (node is not JsonObject entry || entry["ids"] is not JsonArray ids)
+                continue;
+
+            foreach (var idNode in ids)
+            {
+                if (idNode is JsonValue value &&
+                    value.TryGetValue<string>(out var id) &&
+                    !string.IsNullOrWhiteSpace(id) &&
+                    !result.ContainsKey(id))
+                {
+                    result[id] = (JsonObject)entry.DeepClone();
+                }
+            }
+        }
+
+        return result;
+    }
+
     private static JsonObject ParseObject(byte[] bytes, string label)
     {
         try
@@ -762,6 +809,10 @@ public sealed class ExileDataImporter
         byte[] bytes,
         CancellationToken cancellationToken)
     {
+        var directory = Path.GetDirectoryName(path);
+        if (!string.IsNullOrEmpty(directory))
+            Directory.CreateDirectory(directory);
+
         var temporaryPath = path + ".tmp";
         await File.WriteAllBytesAsync(temporaryPath, bytes, cancellationToken).ConfigureAwait(false);
         File.Move(temporaryPath, path, overwrite: true);
@@ -783,6 +834,8 @@ public sealed class ExileDataSnapshot
     public IReadOnlyDictionary<string, JsonObject> Stats { get; }
     public IReadOnlyDictionary<string, JsonObject> Tags { get; }
     public IReadOnlyDictionary<string, JsonObject> TagDetails { get; }
+    public IReadOnlyDictionary<string, JsonObject> StatTranslations { get; }
+    public IReadOnlyDictionary<string, JsonObject> StatValueHandlers { get; }
 
     public int BasesWithModifierPools => Bases.Values.Count(itemBase => itemBase.ModifierPools.Count > 0);
     public int BasesWithoutModifierPools => Bases.Count - BasesWithModifierPools;
@@ -801,7 +854,9 @@ public sealed class ExileDataSnapshot
         IReadOnlyDictionary<string, JsonObject> itemClasses,
         IReadOnlyDictionary<string, JsonObject> stats,
         IReadOnlyDictionary<string, JsonObject> tags,
-        IReadOnlyDictionary<string, JsonObject> tagDetails)
+        IReadOnlyDictionary<string, JsonObject> tagDetails,
+        IReadOnlyDictionary<string, JsonObject> statTranslations,
+        IReadOnlyDictionary<string, JsonObject> statValueHandlers)
     {
         GameVersion = gameVersion;
         ImportedAt = importedAt;
@@ -812,6 +867,8 @@ public sealed class ExileDataSnapshot
         Stats = stats;
         Tags = tags;
         TagDetails = tagDetails;
+        StatTranslations = statTranslations;
+        StatValueHandlers = statValueHandlers;
     }
 
     public IEnumerable<ExileDataModifier> GetExplicitModifiers(string baseId)
