@@ -417,6 +417,8 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         ref string selectedId,
         List<string> selectedIds)
     {
+        // Snapshot the ref parameter before using it in LINQ lambdas.
+        var selectedIdForAdd = selectedId;
         ImGui.TextUnformatted($"{label} selector ({options.Count:N0} translated options)");
         var current = options.FirstOrDefault(option => option.ModifierId == selectedIdForAdd);
         ImGui.SetNextItemWidth(520);
@@ -445,13 +447,12 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             ImGui.EndCombo();
         }
         ImGui.SameLine();
-        var selectedIdForAdd = selectedId;
         if (ImGui.Button($"Add {label.ToLowerInvariant()}##builder-affix") &&
             !string.IsNullOrWhiteSpace(selectedId) &&
             !selectedIds.Contains(selectedId, StringComparer.Ordinal))
         {
             selectedIds.Add(selectedId);
-            var selectedOption = options.FirstOrDefault(option => option.ModifierId == selectedId);
+            var selectedOption = options.FirstOrDefault(option => option.ModifierId == selectedIdForAdd);
             var firstRange = selectedOption?.StatRanges.FirstOrDefault(range => range.MinimumRoll.HasValue && range.MaximumRoll.HasValue);
             if (firstRange?.MinimumRoll is double min && firstRange.MaximumRoll is double max)
                 builderModifierTargetValues.TryAdd(selectedId, (min + max) / 2d);
