@@ -905,7 +905,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 (explicitMinimumRequiredLevel == 0 || entry.Pool.RequiredLevel >= explicitMinimumRequiredLevel) &&
                 (explicitMaximumRequiredLevel == 0 || entry.Pool.RequiredLevel <= explicitMaximumRequiredLevel))
             .OrderBy(entry => entry.Pool.RequiredLevel)
-            .ThenBy(entry => entry.Modifier?.Name ?? entry.Pool.ModifierId, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(entry => entry.Modifier?.Name ?? entry.Pool.ModifierId, NaturalStringComparer.OrdinalIgnoreCase)
             .ToList();
 
         var explicitPageCount = Math.Max(1, (int)Math.Ceiling(explicitEntries.Count / (double)ModifierEntriesPerPage));
@@ -1051,6 +1051,8 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                     (entry.Modifier != null && string.Equals(entry.Modifier.GenerationType, implicitGenerationFilter, StringComparison.OrdinalIgnoreCase))) &&
                 (implicitDomainFilter == "All" ||
                     (entry.Modifier != null && string.Equals(entry.Modifier.Domain, implicitDomainFilter, StringComparison.OrdinalIgnoreCase))))
+            .OrderBy(entry => entry.Modifier?.Name ?? entry.Id, NaturalStringComparer.OrdinalIgnoreCase)
+            .ThenBy(entry => entry.Id, StringComparer.Ordinal)
             .ToList();
 
         var implicitPageCount = Math.Max(1, (int)Math.Ceiling(implicitEntries.Count / (double)ModifierEntriesPerPage));
