@@ -1036,6 +1036,13 @@ public sealed class ExileDataSnapshot
                 (excludedStatIds.Contains(statId) || excludedStatIds.Contains(canonicalStatId)))
                 continue;
 
+            // These fixed zero-value companion stats add noise to compound
+            // Tablet descriptions (for example, "0% increased Waystones found").
+            var statMin = SafeReadNumber(stat["min"]);
+            var statMax = SafeReadNumber(stat["max"]);
+            if (statMin == 0d && statMax == 0d)
+                continue;
+
             // This is an intentional placeholder stat used by the game to
             // suppress a normal display line; it is not a player-facing effect.
             if (string.Equals(statId, "dummy_stat_display_nothing", StringComparison.Ordinal))
