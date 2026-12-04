@@ -892,7 +892,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             ExplicitModifierIds = mods.ExplicitMods.Select(entry => entry.name).ToHashSet(StringComparer.Ordinal),
             ImplicitModifierIds = mods.ImplicitMods.Select(entry => entry.name).ToHashSet(StringComparer.Ordinal),
             ModifierStatValues = modifierStatValues,
-            AreaValues = BuildWaystoneAreaValues(modifierStatValues)
+            AreaValues = BuildWaystoneAreaValues(mods)
         };
 
         var profileOptions = ModFinderModifierCatalog.BuildOptions(exileDataSnapshot, profileBase, "All")
@@ -1010,7 +1010,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             ExplicitModifierIds = mods.ExplicitMods.Select(entry => entry.name).ToHashSet(StringComparer.Ordinal),
             ImplicitModifierIds = mods.ImplicitMods.Select(entry => entry.name).ToHashSet(StringComparer.Ordinal),
             ModifierStatValues = modifierStatValues,
-            AreaValues = BuildWaystoneAreaValues(modifierStatValues)
+            AreaValues = BuildWaystoneAreaValues(mods)
         };
 
         var selectedIds = builderSelectedPrefixIds.Concat(builderSelectedSuffixIds).Distinct(StringComparer.Ordinal).ToArray();
@@ -1126,21 +1126,25 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         };
     }
 
-    private static ModFinderAreaValues BuildWaystoneAreaValues(
-        IReadOnlyDictionary<string, IReadOnlyDictionary<string, double>> modifierValues)
+    private ModFinderAreaValues BuildWaystoneAreaValues(Mods modsComponent)
     {
-        var totals = new Dictionary<string, double>(StringComparer.Ordinal);
-        foreach (var values in modifierValues.Values)
-        foreach (var pair in values)
+        var totals = new Dictionary<string, long>(StringComparer.Ordinal);
+        try
         {
-            var canonicalId = pair.Key
-                .Replace("_+_", "_+%_", StringComparison.Ordinal)
-                .Replace("_-_", "_-%_", StringComparison.Ordinal);
-            if (WaystoneAreaBonusLabels.ContainsKey(canonicalId))
-            {
-                totals.TryGetValue(canonicalId, out var current);
-                totals[canonicalId] = current + pair.Value;
-            }
+            if (handle == null)
+                InitializeReader();
+            if (handle == null)
+                return new ModFinderAreaValues();
+
+            var data = ReadMemory<ModsOffsets>(modsComponent.Address);
+            AccumulateGroup(data.Details0.Mods.ExplicitMods, modsComponent.ExplicitMods);
+            AccumulateGroup(data.Details0.Mods.ImplicitMods, modsComponent.ImplicitMods);
+        }
+        catch
+        {
+            // Do not fall back to a modifier-ID dictionary: duplicate instances
+            // would be collapsed and recreate the original false-negative bug.
+            return new ModFinderAreaValues();
         }
 
         return new ModFinderAreaValues
@@ -1151,6 +1155,46 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             MonsterEffectiveness = totals.GetValueOrDefault("map_monster_potency_+%_final_from_map"),
             WaystoneDropChance = totals.GetValueOrDefault("map_map_item_drop_chance_+%_final_from_map")
         };
+
+        void AccumulateGroup(
+            StdVector vector,
+            List<(string name, (float value0, float value1) values)> displayedMods)
+        {
+            const int maxMods = 128;
+            const int maxValuesPerMod = 16;
+            var elementSize = System.Runtime.InteropServices.Marshal.SizeOf<ModArrayStruct>();
+            var count = vector.TotalElements(elementSize);
+            if (count <= 0 || count > maxMods)
+                return;
+
+            var rawMods = ReadVector<ModArrayStruct>(vector)
+                .Where(mod => mod.ModsPtr != IntPtr.Zero)
+                .ToArray();
+            if (rawMods.Length != displayedMods.Count || rawMods.Length != count)
+                return;
+
+            for (var index = 0; index < rawMods.Length; index++)
+            {
+                var modName = displayedMods[index].name;
+                if (exileDataSnapshot == null ||
+                    !exileDataSnapshot.Modifiers.TryGetValue(modName, out var modifier) ||
+                    modifier.Raw["stats"] is not JsonArray stats)
+                    continue;
+
+                var valueCount = rawMods[index].Values.TotalElements(sizeof(int));
+                if (valueCount < 0 || valueCount > maxValuesPerMod ||
+                    valueCount != stats.Count)
+                    continue;
+
+                var values = valueCount == 0 ? Array.Empty<int>() : ReadVector<int>(rawMods[index].Values);
+                if (values.Length != stats.Count)
+                    continue;
+
+                // Pair by list position, not modifier ID: repeated instances of
+                // the same modifier each contribute their own runtime values.
+                AccumulateWaystoneAreaBonuses(modifier, values, totals);
+            }
+        }
     }
 
     private IReadOnlyDictionary<string, IReadOnlyDictionary<string, double>> BuildModifierStatValues(
