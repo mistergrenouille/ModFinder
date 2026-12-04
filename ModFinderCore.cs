@@ -338,7 +338,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             .Where(entry => string.IsNullOrWhiteSpace(explicitModifierSearchText) ||
                 entry.Pool.ModifierId.Contains(explicitModifierSearchText, StringComparison.OrdinalIgnoreCase) ||
                 entry.Pool.GroupPath.Contains(explicitModifierSearchText, StringComparison.OrdinalIgnoreCase) ||
-                (entry.Modifier != null && ModifierMatches(entry.Modifier, explicitModifierSearchText)))
+                (entry.Modifier != null && ModifierMatches(exileDataSnapshot, entry.Modifier, explicitModifierSearchText)))
             .OrderBy(entry => entry.Pool.RequiredLevel)
             .ThenBy(entry => entry.Modifier?.Name ?? entry.Pool.ModifierId, StringComparer.OrdinalIgnoreCase)
             .ToList();
@@ -355,18 +355,20 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 }
 
                 ImGui.TextWrapped($"{entry.Modifier.Name} | required level {entry.Pool.RequiredLevel} | {entry.Modifier.GenerationType}");
-                if (entry.Modifier.Text.Count > 0)
+                var renderedLines = exileDataSnapshot.FormatModifierStats(entry.Modifier);
+                if (renderedLines.Count > 0)
+                {
+                    foreach (var line in renderedLines)
+                        ImGui.TextWrapped($"  {line}");
+                }
+                else if (entry.Modifier.Text.Count > 0)
                 {
                     foreach (var line in entry.Modifier.Text)
                         ImGui.TextWrapped($"  {line}");
                 }
-                else if (entry.Modifier.StatSummaries.Count > 0)
-                {
-                    ImGui.TextWrapped($"  Stat data (no rendered text in this record): {string.Join("; ", entry.Modifier.StatSummaries)}");
-                }
                 else
                 {
-                    ImGui.TextWrapped($"  Modifier ID: {entry.Modifier.Id} (no stat text or stat records supplied)");
+                    ImGui.TextWrapped($"  Modifier ID: {entry.Modifier.Id} (no renderable stat data)");
                 }
             }
         }
@@ -386,7 +388,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             })
             .Where(entry => string.IsNullOrWhiteSpace(implicitModifierSearchText) ||
                 entry.Id.Contains(implicitModifierSearchText, StringComparison.OrdinalIgnoreCase) ||
-                (entry.Modifier != null && ModifierMatches(entry.Modifier, implicitModifierSearchText)))
+                (entry.Modifier != null && ModifierMatches(exileDataSnapshot, entry.Modifier, implicitModifierSearchText)))
             .ToList();
 
         ImGui.Text($"Showing {implicitEntries.Count:N0} of {selectedBase.ImplicitModifierIds.Count:N0} references.");
@@ -401,25 +403,27 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 }
 
                 ImGui.TextWrapped($"{entry.Modifier.Name} | {entry.Modifier.GenerationType} | {entry.Modifier.Domain}");
-                if (entry.Modifier.Text.Count > 0)
+                var renderedLines = exileDataSnapshot.FormatModifierStats(entry.Modifier);
+                if (renderedLines.Count > 0)
+                {
+                    foreach (var line in renderedLines)
+                        ImGui.TextWrapped($"  {line}");
+                }
+                else if (entry.Modifier.Text.Count > 0)
                 {
                     foreach (var line in entry.Modifier.Text)
                         ImGui.TextWrapped($"  {line}");
                 }
-                else if (entry.Modifier.StatSummaries.Count > 0)
-                {
-                    ImGui.TextWrapped($"  Stat data (no rendered text in this record): {string.Join("; ", entry.Modifier.StatSummaries)}");
-                }
                 else
                 {
-                    ImGui.TextWrapped($"  Modifier ID: {entry.Modifier.Id} (no stat text or stat records supplied)");
+                    ImGui.TextWrapped($"  Modifier ID: {entry.Modifier.Id} (no renderable stat data)");
                 }
             }
         }
         ImGui.EndChild();
     }
 
-    private static bool ModifierMatches(ExileDataModifier modifier, string search)
+    private static bool ModifierMatches(ExileDataSnapshot snapshot, ExileDataModifier modifier, string search)
     {
         if (string.IsNullOrWhiteSpace(search))
             return true;
@@ -430,6 +434,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                modifier.Domain.Contains(search, StringComparison.OrdinalIgnoreCase) ||
                modifier.Text.Any(line => line.Contains(search, StringComparison.OrdinalIgnoreCase)) ||
                modifier.StatSummaries.Any(line => line.Contains(search, StringComparison.OrdinalIgnoreCase)) ||
+               snapshot.FormatModifierStats(modifier).Any(line => line.Contains(search, StringComparison.OrdinalIgnoreCase)) ||
                modifier.Tags.Any(tag => tag.Contains(search, StringComparison.OrdinalIgnoreCase));
     }
 
