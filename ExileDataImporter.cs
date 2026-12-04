@@ -915,7 +915,10 @@ public sealed class ExileDataSnapshot
 
     /// <summary>
     /// Renders stat ids with ExileData English descriptions. Unknown translations
-    /// remain visible as raw stat ids and ranges.
+    /// remain visible as raw stat ids and ranges. Some extracted modifier records
+    /// omit the percent marker from stat ids even though the corresponding
+    /// stat-description key includes it; in that case, try the exact equivalent
+    /// percent-marked key, but only when that key exists in the translation index.
     /// </summary>
     public IReadOnlyList<string> FormatModifierStats(ExileDataModifier modifier)
     {
@@ -941,7 +944,12 @@ public sealed class ExileDataSnapshot
             if (string.IsNullOrWhiteSpace(statId) || !renderedIds.Add(statId))
                 continue;
 
-            if (!StatTranslations.TryGetValue(statId, out var translation))
+            // This is an intentional placeholder stat used by the game to
+            // suppress a normal display line; it is not a player-facing effect.
+            if (string.Equals(statId, "dummy_stat_display_nothing", StringComparison.Ordinal))
+                continue;
+
+            if (!TryGetStatTranslation(statId, out var translation))
             {
                 lines.Add($"Untranslated stat: {statId}{FormatRawRange(SafeReadNumber(stat["min"]), SafeReadNumber(stat["max"]))}");
                 continue;
@@ -972,6 +980,27 @@ public sealed class ExileDataSnapshot
         }
 
         return lines;
+    }
+
+    private bool TryGetStatTranslation(string statId, out JsonObject translation)
+    {
+        if (StatTranslations.TryGetValue(statId, out translation!))
+            return true;
+
+        // Some ExileData modifier stat IDs omit '%' after a '+' or '-'
+        // marker while stat_descriptions uses the canonical percent form.
+        // This is a conservative alias: it is accepted only if the exact
+        // candidate exists in the loaded translation index.
+        var percentMarked = statId
+            .Replace("_+_", "_+%_", StringComparison.Ordinal)
+            .Replace("_-_", "_-%_", StringComparison.Ordinal);
+
+        if (!string.Equals(percentMarked, statId, StringComparison.Ordinal) &&
+            StatTranslations.TryGetValue(percentMarked, out translation!))
+            return true;
+
+        translation = null!;
+        return false;
     }
 
     private string? RenderTranslation(JsonObject translation, IReadOnlyList<JsonObject> statValues)
