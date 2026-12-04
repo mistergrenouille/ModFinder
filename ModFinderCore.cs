@@ -273,6 +273,16 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                     .ToList();
                 var translatedStatCount = allStatIds.Count(id => exileDataSnapshot.StatTranslations.ContainsKey(id));
                 ImGui.Text($"Distinct modifier stat IDs: {allStatIds.Count:N0} | translated: {translatedStatCount:N0} | untranslated: {allStatIds.Count - translatedStatCount:N0}");
+                var untranslatedStatIds = allStatIds
+                    .Where(id => !exileDataSnapshot.StatTranslations.ContainsKey(id))
+                    .OrderBy(id => id, StringComparer.Ordinal)
+                    .ToList();
+                if (ImGui.TreeNode($"Untranslated stat IDs ({untranslatedStatIds.Count:N0})"))
+                {
+                    foreach (var id in untranslatedStatIds)
+                        ImGui.TextUnformatted(id);
+                    ImGui.TreePop();
+                }
                 ImGui.Text($"Modifiers with no stat IDs: {exileDataSnapshot.Modifiers.Values.Count(modifier => modifier.StatIds.Count == 0):N0}");
                 ImGui.Text($"Modifiers with no text: {exileDataSnapshot.Modifiers.Values.Count(modifier => modifier.Text.Count == 0):N0}");
                 ImGui.Text($"Explicit pool references: {exileDataSnapshot.ModifierPools.Count:N0} | unresolved: {exileDataSnapshot.UnresolvedExplicitModifierReferences:N0}");
