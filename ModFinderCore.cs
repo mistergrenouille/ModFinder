@@ -296,7 +296,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
 
         var basePreview = selectedBase?.Name ?? (matchingBases.Count == 0 ? "No matching bases" : "Select a base");
         ImGui.SetNextItemWidth(520);
-        if (ImGui.BeginCombo("Base item", basePreview, matchingBases.Count == 0 ? ImGuiComboFlags.Disabled : ImGuiComboFlags.None))
+        if (matchingBases.Count > 0 && ImGui.BeginCombo("Base item", basePreview))
         {
             foreach (var itemBase in matchingBases)
             {
