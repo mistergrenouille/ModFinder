@@ -114,6 +114,10 @@ public static class ModFinderModifierCatalog
         }
 
         return options
+            .OrderBy(option => isRelic ? GetRelicStatGroup(option) : option.DisplayText,
+                StringComparer.OrdinalIgnoreCase)
+            .ThenByDescending(option => isRelic ? option.Tier : 0)
+            .ThenBy(option => option.DisplayText, StringComparer.OrdinalIgnoreCase)
             .ThenBy(option => option.ModifierId, StringComparer.Ordinal)
             .ToArray();
     }
