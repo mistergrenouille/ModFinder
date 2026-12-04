@@ -1,3 +1,37 @@
 namespace ModFinder;
+
 using GameHelper.Plugin;
-public sealed class ModFinderSettings : IPSettings { }
+
+/// <summary>
+/// Persistent settings and reusable modifier-search presets.
+/// </summary>
+public sealed class ModFinderSettings : IPSettings
+{
+    public List<ModFinderSearchProfile> SearchProfiles { get; set; } = [];
+}
+
+/// <summary>
+/// A named snapshot of the browser's current category, base, and search criteria.
+/// </summary>
+public sealed class ModFinderSearchProfile
+{
+    public string Name { get; set; } = string.Empty;
+    public string ItemClassName { get; set; } = string.Empty;
+    public string BaseId { get; set; } = string.Empty;
+
+    public string ExplicitText { get; set; } = string.Empty;
+    public string ExplicitStatIds { get; set; } = string.Empty;
+    public string ExplicitGroups { get; set; } = string.Empty;
+    public bool ExplicitMatchAllStatIds { get; set; } = true;
+    public string ExplicitGeneration { get; set; } = "All";
+    public string ExplicitDomain { get; set; } = "All";
+    public int ExplicitMinimumLevel { get; set; }
+    public int ExplicitMaximumLevel { get; set; }
+
+    public string ImplicitText { get; set; } = string.Empty;
+    public string ImplicitStatIds { get; set; } = string.Empty;
+    public string ImplicitGroups { get; set; } = string.Empty;
+    public bool ImplicitMatchAllStatIds { get; set; } = true;
+    public string ImplicitGeneration { get; set; } = "All";
+    public string ImplicitDomain { get; set; } = "All";
+}
