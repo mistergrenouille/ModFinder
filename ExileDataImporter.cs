@@ -22,10 +22,13 @@ public sealed class ExileDataImporter
 
     public ExileDataImporter(string? cacheDirectory = null)
     {
+        // Store the dataset alongside the running GameHelper2 installation,
+        // not in the user's Windows AppData profile. AppContext.BaseDirectory
+        // resolves to the GameHelper2 application folder at runtime.
         cacheRoot = cacheDirectory ??
             Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "ModFinder",
+                AppContext.BaseDirectory,
+                "ModFinderData",
                 "ExileData",
                 GameId);
     }
