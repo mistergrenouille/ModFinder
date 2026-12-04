@@ -322,8 +322,7 @@ internal sealed class StashScanDiagnostic
         const int tabRecordsOffset = 0x38;
         const int recordNameOffset = 0x08;
         const int blockWindow = 0x8000;
-        const int tabRecordStride = 0x18;
-        const int maxTabRecordCandidates = blockWindow / IntPtr.Size;
+        var maxTabRecordCandidates = blockWindow / IntPtr.Size;
         var output = new List<string>
         {
             "ModFinder — Server-side Stash Tab Name Diagnostic",
