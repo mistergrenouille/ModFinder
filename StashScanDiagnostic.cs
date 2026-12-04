@@ -886,13 +886,26 @@ internal sealed class StashScanDiagnostic
         if (words.Length == 0 || !words.Any(word => word.Any(char.IsLetter)))
             return false;
 
-        // Prefer title-like words; reject camelCase/PascalCase resource identifiers.
-        return words.All(word =>
+        // Accept both title-case labels ("Forbidden Rites") and sentence-case
+        // labels ("Map roll"). The first word must be capitalized; later words
+        // may be lowercase or title-case. Still reject camelCase/PascalCase
+        // identifiers such as "WorldScreen" and "EshopMainPage".
+        for (var i = 0; i < words.Length; i++)
         {
-            var letters = word.Where(char.IsLetter).ToArray();
-            return letters.Length > 0 && char.IsUpper(letters[0]) &&
+            var letters = words[i].Where(char.IsLetter).ToArray();
+            if (letters.Length == 0)
+                return false;
+
+            var titleCase = char.IsUpper(letters[0]) &&
                 letters.Skip(1).All(char.IsLower);
-        });
+            var sentenceCaseContinuation = i > 0 &&
+                letters.All(char.IsLower);
+
+            if (!titleCase && !sentenceCaseContinuation)
+                return false;
+        }
+
+        return true;
     }
 
     private string ReadStdWString(StdWString value)
