@@ -89,6 +89,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     private bool showBaseComparison;
     private string implicitModifierSearchText = string.Empty;
     private string explicitGenerationFilter = "All";
+    private string explicitDomainFilter = "All";
     private int explicitMinimumRequiredLevel;
     private int explicitMaximumRequiredLevel;
     private int explicitModifierPage;
@@ -272,6 +273,13 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 ImGui.Text($"Distinct modifier stat IDs: {allStatIds.Count:N0} | translated: {translatedStatCount:N0} | untranslated: {allStatIds.Count - translatedStatCount:N0}");
                 ImGui.Text($"Modifiers with no stat IDs: {exileDataSnapshot.Modifiers.Values.Count(modifier => modifier.StatIds.Count == 0):N0}");
                 ImGui.Text($"Modifiers with no text: {exileDataSnapshot.Modifiers.Values.Count(modifier => modifier.Text.Count == 0):N0}");
+                ImGui.Text($"Explicit pool references: {exileDataSnapshot.ModifierPools.Count:N0} | unresolved: {exileDataSnapshot.UnresolvedExplicitModifierReferences:N0}");
+                ImGui.Text($"Implicit references: {exileDataSnapshot.ImplicitReferenceCount:N0} | unresolved: {exileDataSnapshot.UnresolvedImplicitModifierReferences:N0}");
+                var duplicatePoolReferences = exileDataSnapshot.ModifierPools
+                    .GroupBy(pool => (pool.ItemClass, pool.BaseTagsKey, pool.ModifierId, pool.RequiredLevel))
+                    .Where(group => group.Count() > 1)
+                    .ToList();
+                ImGui.Text($"Duplicate identical pool references: {duplicatePoolReferences.Sum(group => group.Count() - 1):N0} across {duplicatePoolReferences.Count:N0} keys");
                 ImGui.Text($"Keyword definitions loaded: {exileDataSnapshot.Keywords.Count:N0}");
 
                 var tabletBases = exileDataSnapshot.Bases.Values
@@ -540,6 +548,29 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             ImGui.EndCombo();
         }
         ImGui.SameLine();
+        var availableDomains = selectedBase.ModifierPools
+            .Select(pool => exileDataSnapshot.Modifiers.TryGetValue(pool.ModifierId, out var modifier) ? modifier.Domain : null)
+            .Where(domain => !string.IsNullOrWhiteSpace(domain))
+            .Cast<string>()
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(domain => domain, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        ImGui.SetNextItemWidth(130);
+        if (ImGui.BeginCombo("Domain", explicitDomainFilter))
+        {
+            foreach (var option in new[] { "All" }.Concat(availableDomains))
+            {
+                var selected = string.Equals(option, explicitDomainFilter, StringComparison.OrdinalIgnoreCase);
+                if (ImGui.Selectable(option, selected))
+                {
+                    explicitDomainFilter = option;
+                    explicitModifierPage = 0;
+                }
+                if (selected) ImGui.SetItemDefaultFocus();
+            }
+            ImGui.EndCombo();
+        }
+        ImGui.SameLine();
         DrawRequiredLevelFilter("Min required level", "##MinRequiredLevelSlider", "##MinRequiredLevelInput",
             ref explicitMinimumRequiredLevel);
         ImGui.SameLine();
@@ -568,6 +599,8 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                           !string.Equals(entry.Modifier.GenerationType, "suffix", StringComparison.OrdinalIgnoreCase) &&
                           !string.Equals(entry.Modifier.GenerationType, "corrupted", StringComparison.OrdinalIgnoreCase)
                         : string.Equals(entry.Modifier.GenerationType, explicitGenerationFilter, StringComparison.OrdinalIgnoreCase)))) &&
+                (explicitDomainFilter == "All" ||
+                    (entry.Modifier != null && string.Equals(entry.Modifier.Domain, explicitDomainFilter, StringComparison.OrdinalIgnoreCase))) &&
                 (explicitMinimumRequiredLevel == 0 || entry.Pool.RequiredLevel >= explicitMinimumRequiredLevel) &&
                 (explicitMaximumRequiredLevel == 0 || entry.Pool.RequiredLevel <= explicitMaximumRequiredLevel))
             .OrderBy(entry => entry.Pool.RequiredLevel)
