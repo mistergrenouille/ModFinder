@@ -106,102 +106,178 @@ internal sealed class StashScanDiagnostic
         return result;
     }
 
-    // The rendered UI element's text/name string is stored separately from
-    // UiElementBaseOffset.StringIdPtr. Hiveblood's UI scanner uses this same
-    // field offset (0x390) to read actual on-screen labels.
+    // GameHelper's UI text nodes store their displayed std::wstring at +0x390.
+    // Read text from the tab node and its descendants because the custom label is
+    // commonly owned by a nested header/text element rather than the content root.
     private const int UiElementNameWStringOffset = 0x390;
+    private const int MaxTabLabelDepth = 5;
+    private const int MaxTabLabelNodes = 180;
 
     private string ReadTabName(IntPtr tab)
     {
         if (tab == IntPtr.Zero)
             return string.Empty;
 
-        // A stash-tab entry may own the label directly, or expose it on one of
-        // its immediate children. Prefer a readable, human-facing string and
-        // ignore internal StringIds such as "Root" and "Tab".
-        var candidates = new List<IntPtr> { tab };
-        try
-        {
-            var data = ReadMemory<UiElementBaseOffset>(tab);
-            candidates.AddRange(ReadVector<IntPtr>(data.ChildrensPtr).Where(child => child != IntPtr.Zero));
-        }
-        catch { }
+        var queue = new Queue<(IntPtr Address, int Depth)>();
+        var visited = new HashSet<long>();
+        queue.Enqueue((tab, 0));
+        var candidates = new List<string>();
 
-        foreach (var address in candidates)
+        while (queue.Count > 0 && visited.Count < MaxTabLabelNodes)
         {
+            var (address, depth) = queue.Dequeue();
+            if (address == IntPtr.Zero || !visited.Add(address.ToInt64()))
+                continue;
+
             try
             {
-                if (!TryReadMemory(address + UiElementNameWStringOffset, out StdWString nativeName))
+                if (TryReadMemory(address + UiElementNameWStringOffset, out StdWString nativeName))
+                {
+                    var value = ReadStdWString(nativeName).Trim();
+                    if (IsUsefulTabName(value))
+                        candidates.Add(value);
+                }
+
+                // StringId is an internal UI identifier, but can reveal the
+                // specialized stash family when no structural signature exists.
+                var data = ReadMemory<UiElementBaseOffset>(address);
+                var stringId = ReadStdWString(data.StringIdPtr).Trim();
+                if (IsUsefulTabName(stringId))
+                    candidates.Add(stringId);
+
+                if (depth >= MaxTabLabelDepth)
                     continue;
 
-                var name = ReadStdWString(nativeName).Trim();
-                if (IsUsefulTabName(name))
-                    return name;
+                foreach (var child in ReadVector<IntPtr>(data.ChildrensPtr))
+                    if (child != IntPtr.Zero)
+                        queue.Enqueue((child, depth + 1));
             }
             catch { }
         }
 
-        return string.Empty;
+        // Prefer short, human-facing labels over long internal identifiers.
+        return candidates
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(value => value.StartsWith("Metadata/", StringComparison.OrdinalIgnoreCase) ? 1 : 0)
+            .ThenBy(value => value.Length)
+            .FirstOrDefault() ?? string.Empty;
     }
 
     private static bool IsUsefulTabName(string value)
     {
         if (string.IsNullOrWhiteSpace(value) || value.Length > 80)
             return false;
-
         if (value.Equals("Root", StringComparison.OrdinalIgnoreCase) ||
             value.Equals("Tab", StringComparison.OrdinalIgnoreCase))
             return false;
+        return !value.Any(char.IsControl);
+    }
 
-        return !value.Any(char.IsControl) &&
-               !value.StartsWith("Metadata/", StringComparison.OrdinalIgnoreCase);
+    private string ReadTabTypeHint(IntPtr tab)
+    {
+        if (tab == IntPtr.Zero)
+            return string.Empty;
+
+        var queue = new Queue<(IntPtr Address, int Depth)>();
+        var visited = new HashSet<long>();
+        queue.Enqueue((tab, 0));
+        while (queue.Count > 0 && visited.Count < MaxTabLabelNodes)
+        {
+            var (address, depth) = queue.Dequeue();
+            if (address == IntPtr.Zero || !visited.Add(address.ToInt64()))
+                continue;
+            try
+            {
+                var data = ReadMemory<UiElementBaseOffset>(address);
+                var id = ReadStdWString(data.StringIdPtr);
+                var label = TryReadMemory(address + UiElementNameWStringOffset, out StdWString text)
+                    ? ReadStdWString(text) : string.Empty;
+                var combined = $"{id} {label}";
+                var type = TypeFromText(combined);
+                if (!string.IsNullOrEmpty(type))
+                    return type;
+                if (depth >= MaxTabLabelDepth)
+                    continue;
+                foreach (var child in ReadVector<IntPtr>(data.ChildrensPtr))
+                    if (child != IntPtr.Zero)
+                        queue.Enqueue((child, depth + 1));
+            }
+            catch { }
+        }
+        return string.Empty;
+    }
+
+    private static string TypeFromText(string value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return string.Empty;
+        var normalized = value.Replace("_", " ").Replace("-", " ");
+        string[] types =
+        [
+            "Essence", "Currency", "Fragment", "Waystone", "Delirium", "Gem",
+            "Flask", "Rune", "Charm", "Unique", "Map", "Quad", "Premium",
+            "Divination", "Expedition", "Breach", "Ritual", "Abyss", "Ultimatum"
+        ];
+        return types.FirstOrDefault(type =>
+            normalized.Contains(type, StringComparison.OrdinalIgnoreCase)) ?? string.Empty;
     }
 
     private string DetectTabType(IntPtr tab)
     {
-        if (tab == IntPtr.Zero || !IsElementVisible(tab))
+        if (tab == IntPtr.Zero)
             return "Unknown";
 
-        bool HasVisibleSize(IntPtr address)
+        // First use explicit tab-family identifiers/text if the UI exposes them.
+        var hintedType = ReadTabTypeHint(tab);
+        if (!string.IsNullOrEmpty(hintedType))
+            return hintedType;
+
+        // Inactive tab contents are hidden, but their UI tree and child vectors
+        // remain allocated. Do not require visibility when classifying them.
+        bool HasSize(IntPtr address)
         {
             if (address == IntPtr.Zero) return false;
             var data = ReadMemory<UiElementBaseOffset>(address);
-            return UiElementBaseFuncs.IsVisibleChecker(data.Flags) && data.UnscaledSize.X > 0f;
+            return data.UnscaledSize.X > 0f;
         }
 
         var waystoneRoot = ResolvePath(tab, new[] { 0, 1 });
-        if (waystoneRoot != IntPtr.Zero && HasVisibleSize(waystoneRoot) &&
+        if (waystoneRoot != IntPtr.Zero && HasSize(waystoneRoot) &&
             ReadVector<IntPtr>(ReadMemory<UiElementBaseOffset>(waystoneRoot).ChildrensPtr).Length == 16)
             return "Waystone";
 
         var fragmentRoot = ResolvePath(tab, new[] { 0, 0, 0, 1 });
-        if (fragmentRoot != IntPtr.Zero && HasVisibleSize(fragmentRoot) &&
+        if (fragmentRoot != IntPtr.Zero && HasSize(fragmentRoot) &&
             ReadVector<IntPtr>(ReadMemory<UiElementBaseOffset>(fragmentRoot).ChildrensPtr).Length == 6)
             return "Fragment";
 
         var normalRoot = ResolvePath(tab, new[] { 0, 0 });
-        if (normalRoot != IntPtr.Zero && HasVisibleSize(normalRoot))
+        if (normalRoot != IntPtr.Zero && HasSize(normalRoot))
         {
             var slots = ReadVector<IntPtr>(ReadMemory<UiElementBaseOffset>(normalRoot).ChildrensPtr);
-            if (slots.Length > 0 && slots.Any(slot => slot != IntPtr.Zero && FindItemAddress(slot) != IntPtr.Zero))
+            if (slots.Length > 0 && slots.Length <= 500 &&
+                (slots.Any(slot => slot != IntPtr.Zero && FindItemAddress(slot) != IntPtr.Zero) ||
+                 slots.Length >= 60))
                 return "Normal/Quad";
         }
 
         var flatRoot = ResolvePath(tab, new[] { 0 });
-        if (flatRoot != IntPtr.Zero && HasVisibleSize(flatRoot))
+        if (flatRoot != IntPtr.Zero && HasSize(flatRoot))
         {
             var slots = ReadVector<IntPtr>(ReadMemory<UiElementBaseOffset>(flatRoot).ChildrensPtr);
-            if (slots.Length > 0 && slots.Any(slot => slot != IntPtr.Zero && FindItemAddress(slot) != IntPtr.Zero))
+            if (slots.Length > 0 && slots.Length <= 500 &&
+                (slots.Any(slot => slot != IntPtr.Zero && FindItemAddress(slot) != IntPtr.Zero) ||
+                 slots.Length >= 60))
                 return "Normal/Quad";
         }
 
         var selfSlots = ReadVector<IntPtr>(ReadMemory<UiElementBaseOffset>(tab).ChildrensPtr);
-        if (selfSlots.Length > 0 && selfSlots.Any(slot => slot != IntPtr.Zero && FindItemAddress(slot) != IntPtr.Zero))
+        if (selfSlots.Length > 0 && selfSlots.Length <= 500 &&
+            selfSlots.Any(slot => slot != IntPtr.Zero && FindItemAddress(slot) != IntPtr.Zero))
             return "Normal/Quad";
 
         return "Unknown";
     }
-
 
     public StashScanDiagnostic(object handle)
     {
