@@ -1113,7 +1113,28 @@ public sealed class ExileDataSnapshot
                 translation,
                 [stat],
                 runtimeValues == null ? null : [runtimeValues[statIndex]]);
-            lines.Add(line ?? $"Untranslated stat: {statId}{FormatRawRange(SafeReadNumber(stat["min"]), SafeReadNumber(stat["max"]))}");
+            if (!string.IsNullOrWhiteSpace(line))
+            {
+                lines.Add(line);
+            }
+            else if (TryFormatKnownTabletStat(statId, statMin, statMax, out var knownTabletLine))
+            {
+                // A translation entry can exist but still be unusable: its
+                // conditions may not match this stat's range, or its template
+                // may not be renderable by our supported formatter. In that
+                // case, try the stable stat-ID fallback before labelling the
+                // modifier untranslated.
+                lines.Add(knownTabletLine);
+            }
+            else if (runtimeValues != null &&
+                     TryFormatKnownMapStat(statId, runtimeValues[statIndex], out var knownMapLine))
+            {
+                lines.Add(knownMapLine);
+            }
+            else
+            {
+                lines.Add($"Untranslated stat: {statId}{FormatRawRange(statMin, statMax)}");
+            }
         }
 
         return lines;
