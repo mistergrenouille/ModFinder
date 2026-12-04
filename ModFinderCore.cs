@@ -15,6 +15,7 @@ using System.Text;
 using System.Numerics;
 using System.Collections;
 using System.Text.RegularExpressions;
+using System.Text.Json.Nodes;
 using System.Collections.Concurrent;
 
 internal sealed class NaturalStringComparer : IComparer<string>
@@ -1454,7 +1455,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             if (!ImGui.TreeNode("Advanced diagnostics — complete raw modifier values"))
                 return;
 
-            ImGui.TextWrapped("Reads each modifier's complete underlying integer Values vector from the Mods component. These are raw runtime values; their relationship to individual ExileData stats is not inferred here.");
+            ImGui.TextWrapped("Compares each complete runtime Values vector with the matching ExileData stat definitions. The counts and ordering are diagnostic only; no value-to-stat mapping is assumed.");
 
             DrawRawModifierValueGroup("Implicit", data.Details0.Mods.ImplicitMods, modsComponent.ImplicitMods);
             DrawRawModifierValueGroup("Explicit", data.Details0.Mods.ExplicitMods, modsComponent.ExplicitMods);
@@ -1528,10 +1529,36 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 continue;
             }
 
+            var modName = displayedMods[i].name;
             var fullValues = values.Length == 0
                 ? $"Value0={raw.Value0}; Values=[]"
                 : $"Value0={raw.Value0}; Values=[{string.Join(", ", values)}]";
-            ImGui.BulletText($"{displayedMods[i].name}: {fullValues}");
+            ImGui.BulletText($"{modName}: {fullValues}");
+
+            if (exileDataSnapshot != null &&
+                exileDataSnapshot.Modifiers.TryGetValue(modName, out var exileModifier) &&
+                exileModifier.Raw["stats"] is JsonArray statArray)
+            {
+                ImGui.Indent();
+                ImGui.Text($"ExileData stat definitions: {statArray.Count} | runtime Values: {values.Length}");
+                for (var statIndex = 0; statIndex < statArray.Count; statIndex++)
+                {
+                    if (statArray[statIndex] is not JsonObject stat)
+                        continue;
+
+                    var statId = stat["id"]?.ToString() ?? "(missing stat ID)";
+                    var min = stat["min"]?.ToString() ?? "?";
+                    var max = stat["max"]?.ToString() ?? "?";
+                    ImGui.BulletText($"Stat {statIndex + 1}: {statId} [{min}–{max}]");
+                }
+                ImGui.Unindent();
+            }
+            else
+            {
+                ImGui.Indent();
+                ImGui.TextUnformatted("No exact ExileData stat-definition match for this runtime modifier ID.");
+                ImGui.Unindent();
+            }
         }
 
         ImGui.TreePop();
