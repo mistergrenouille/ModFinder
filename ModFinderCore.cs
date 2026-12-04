@@ -621,7 +621,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                     .Where(line => !string.IsNullOrWhiteSpace(line))
                     .ToArray()
             })
-            .Select(entry => (entry.Id, Display = entry.Text.Length > 0
+            .Select(entry => (Id: entry.Id, Display: entry.Text.Length > 0
                 ? string.Join(" / ", entry.Text)
                 : $"Untranslated implicit ({entry.Id})"))
             .OrderBy(entry => entry.Display, StringComparer.OrdinalIgnoreCase)
