@@ -20,15 +20,16 @@ PoE2 item bases, explicit modifier pools, and base implicit modifiers.
 ## Browser
 
 - Browse bases by item class, then select an individual base.
+- Inspect the item currently hovered in the inventory or stash, including its base ID, rarity, actual implicit/explicit/enchant modifier names, and rolled values. Ground items are also supported through GameHelper2's mouse-over entity.
+- Compare live modifier names with ExileData IDs/names when an exact match exists; ambiguous or unmatched names remain visible as raw GameHelper2 data rather than being guessed.
 - Search explicit and implicit modifiers independently by text/ID, stat IDs, and groups.
 - Filter explicit and implicit pools independently by generation type and domain.
 - Filter explicit pool entries by required level.
 - Compare explicit and implicit modifier availability between two bases.
 - Search modifier availability across every imported base and item class, including
   whether each match is an explicit pool entry, a base implicit, or both.
-- Search all imported bases for combinations of modifier requirements. Each line is a
-  separate requirement; semicolon-separated stat IDs must occur together on one modifier,
-  and the matcher assigns distinct modifier definitions to each requirement.
+- Experimental: search imported bases for combinations of modifier requirements. This is
+  theoretical availability search, not actual-item inspection or crafting prediction.
 - Save, update, load, and delete named search profiles. Profiles preserve the selected
   item class/base, explicit and implicit filters, and multi-modifier combination criteria
   including whether explicit pools and/or base implicits are searched.
