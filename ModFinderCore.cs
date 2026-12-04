@@ -139,6 +139,11 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     private readonly List<string> builderSelectedPrefixIds = [];
     private readonly List<string> builderSelectedSuffixIds = [];
     private readonly Dictionary<string, double> builderModifierTargetValues = new(StringComparer.Ordinal);
+    private readonly List<string> builderSelectedImplicitIds = [];
+    private readonly Dictionary<string, double> builderImplicitTargetValues = new(StringComparer.Ordinal);
+    private readonly HashSet<string> builderSelectedBaseIds = new(StringComparer.Ordinal);
+    private string builderImplicitSearch = string.Empty;
+    private string builderSelectedImplicitId = string.Empty;
     private string builderMatchMode = "AND";
     private int builderMinimumMatches = 1;
     private int builderItemRarity = 100;
@@ -289,16 +294,46 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                     builderSelectedSuffixIds.Clear();
                     builderSelectedPrefixId = string.Empty;
                     builderSelectedSuffixId = string.Empty;
+                    builderSelectedImplicitIds.Clear();
+                    builderSelectedImplicitId = string.Empty;
+                    builderSelectedBaseIds.Clear();
                 }
                 if (selected) ImGui.SetItemDefaultFocus();
             }
             ImGui.EndCombo();
         }
 
-        var bases = exileDataSnapshot.Bases.Values
+        // Several internal relic base records share one player-facing name.
+        // Present one entry per name and merge their pools so none of the
+        // available modifiers disappear behind an arbitrary duplicate record.
+        var baseGroups = exileDataSnapshot.Bases.Values
             .Where(itemBase => GetBuilderCategory(itemBase) == builderCategory)
-            .OrderBy(itemBase => itemBase.Name, NaturalStringComparer.OrdinalIgnoreCase)
+            .GroupBy(itemBase => (itemBase.Name, itemBase.ItemClassId))
+            .Select(group =>
+            {
+                var variants = group.ToArray();
+                var representative = variants[0];
+                var mergedPools = variants.SelectMany(itemBase => itemBase.ModifierPools)
+                    .Distinct()
+                    .ToArray();
+                var mergedImplicits = variants.SelectMany(itemBase => itemBase.ImplicitModifierIds)
+                    .Distinct(StringComparer.Ordinal)
+                    .ToArray();
+                return new
+                {
+                    Base = representative with
+                    {
+                        ModifierPools = mergedPools,
+                        ImplicitModifierIds = mergedImplicits
+                    },
+                    VariantIds = variants.Select(itemBase => itemBase.Id)
+                        .ToHashSet(StringComparer.Ordinal)
+                };
+            })
+            .OrderBy(group => group.Base.Name, NaturalStringComparer.OrdinalIgnoreCase)
             .ToArray();
+        var bases = baseGroups.Select(group => group.Base).ToArray();
+        var baseVariantsById = baseGroups.ToDictionary(group => group.Base.Id, group => group.VariantIds, StringComparer.Ordinal);
         if (bases.Length == 0)
         {
             ImGui.TextWrapped($"No {builderCategory} bases were identified in the current ExileData dataset.");
@@ -312,7 +347,13 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             builderBaseId = selectedBase.Id;
             builderSelectedPrefixIds.Clear();
             builderSelectedSuffixIds.Clear();
+            builderSelectedImplicitIds.Clear();
         }
+        builderSelectedBaseIds.Clear();
+        if (baseVariantsById.TryGetValue(selectedBase.Id, out var selectedVariants))
+            builderSelectedBaseIds.UnionWith(selectedVariants);
+        else
+            builderSelectedBaseIds.Add(selectedBase.Id);
 
         ImGui.Separator();
         ImGui.TextUnformatted("2. Item base");
@@ -338,11 +379,19 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                     builderSelectedSuffixIds.Clear();
                     builderSelectedPrefixId = string.Empty;
                     builderSelectedSuffixId = string.Empty;
+                    builderSelectedImplicitIds.Clear();
+                    builderSelectedImplicitId = string.Empty;
                 }
                 if (selected) ImGui.SetItemDefaultFocus();
             }
             ImGui.EndCombo();
         }
+
+        builderSelectedBaseIds.Clear();
+        if (baseVariantsById.TryGetValue(selectedBase.Id, out var activeVariants))
+            builderSelectedBaseIds.UnionWith(activeVariants);
+        else
+            builderSelectedBaseIds.Add(selectedBase.Id);
 
         var options = ModFinderModifierCatalog.BuildOptions(exileDataSnapshot, selectedBase);
         var prefixes = options.Where(option => option.AffixType == "Prefix").ToArray();
@@ -358,7 +407,11 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         DrawBuilderSelectedAffixes(
             builderSelectedPrefixIds.Concat(builderSelectedSuffixIds).Distinct(StringComparer.Ordinal).ToList(),
             options);
-        DrawBuilderWaystoneTargets();
+        if (builderCategory == "Waystones")
+        {
+            DrawBuilderWaystoneTargets();
+            DrawBuilderWaystoneImplicits(selectedBase);
+        }
 
         ImGui.Separator();
         ImGui.TextUnformatted("5. Matching rules");
@@ -555,6 +608,85 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         ImGui.EndTable();
     }
 
+    private void DrawBuilderWaystoneImplicits(ExileDataBase selectedBase)
+    {
+        ImGui.Spacing();
+        ImGui.TextUnformatted($"Waystone implicits ({selectedBase.ImplicitModifierIds.Count:N0} available)");
+        var available = selectedBase.ImplicitModifierIds
+            .Where(id => exileDataSnapshot != null && exileDataSnapshot.Modifiers.ContainsKey(id))
+            .Select(id => new
+            {
+                Id = id,
+                Text = exileDataSnapshot!.FormatModifierStats(exileDataSnapshot.Modifiers[id])
+                    .Where(line => !string.IsNullOrWhiteSpace(line))
+                    .ToArray()
+            })
+            .Select(entry => (entry.Id, Display = entry.Text.Length > 0
+                ? string.Join(" / ", entry.Text)
+                : $"Untranslated implicit ({entry.Id})"))
+            .OrderBy(entry => entry.Display, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        var current = available.FirstOrDefault(entry => entry.Id == builderSelectedImplicitId);
+        ImGui.SetNextItemWidth(520);
+        if (ImGui.BeginCombo("Implicit##builder-waystone", current.Display ?? "Select a Waystone implicit"))
+        {
+            ImGui.SetNextItemWidth(-1);
+            if (ImGui.IsWindowAppearing())
+                ImGui.SetKeyboardFocusHere();
+            ImGui.InputTextWithHint("##builder-waystone-implicit-filter",
+                "Type to filter implicits...", ref builderImplicitSearch, 160);
+            foreach (var entry in available.Where(entry =>
+                         string.IsNullOrWhiteSpace(builderImplicitSearch) ||
+                         entry.Display.Contains(builderImplicitSearch, StringComparison.OrdinalIgnoreCase)))
+            {
+                var selected = entry.Id == builderSelectedImplicitId;
+                if (ImGui.Selectable($"{entry.Display}##waystone-implicit-{entry.Id}", selected))
+                {
+                    builderSelectedImplicitId = entry.Id;
+                    builderImplicitSearch = string.Empty;
+                }
+                if (selected) ImGui.SetItemDefaultFocus();
+            }
+            ImGui.EndCombo();
+        }
+        ImGui.SameLine();
+        if (ImGui.Button("Add implicit##builder-waystone") &&
+            !string.IsNullOrWhiteSpace(builderSelectedImplicitId) &&
+            !builderSelectedImplicitIds.Contains(builderSelectedImplicitId, StringComparer.Ordinal))
+        {
+            builderSelectedImplicitIds.Add(builderSelectedImplicitId);
+            // Waystone implicit target values start at zero by design.
+            builderImplicitTargetValues.TryAdd(builderSelectedImplicitId, 0d);
+        }
+
+        if (builderSelectedImplicitIds.Count == 0)
+        {
+            ImGui.TextUnformatted("No Waystone implicits selected.");
+            return;
+        }
+
+        foreach (var id in builderSelectedImplicitIds.ToArray())
+        {
+            var option = available.FirstOrDefault(entry => entry.Id == id);
+            ImGui.PushID(id);
+            ImGui.TextUnformatted(option.Display ?? id);
+            ImGui.SameLine();
+            var target = builderImplicitTargetValues.TryGetValue(id, out var value)
+                ? (int)Math.Round(value) : 0;
+            ImGui.SetNextItemWidth(100);
+            if (ImGui.InputInt("Target##waystone-implicit", ref target, 0, 0))
+                builderImplicitTargetValues[id] = target;
+            ImGui.SameLine();
+            if (ImGui.SmallButton("Remove##waystone-implicit"))
+            {
+                builderSelectedImplicitIds.Remove(id);
+                builderImplicitTargetValues.Remove(id);
+            }
+            ImGui.PopID();
+        }
+    }
+
     private static void DrawWaystoneTarget(string label, ref int value)
     {
         ImGui.TableNextColumn();
@@ -570,7 +702,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     {
         if (exileDataSnapshot == null ||
             !itemEntity.TryGetComponent<Base>(out var baseComponent) ||
-            !string.Equals(baseComponent.InternalName, selectedBase.Id, StringComparison.Ordinal))
+            !builderSelectedBaseIds.Contains(baseComponent.InternalName ?? string.Empty))
             return "No match: captured item is not the selected base.";
 
         if (!itemEntity.TryGetComponent<Mods>(out var mods))

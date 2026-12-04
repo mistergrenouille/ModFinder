@@ -36,15 +36,28 @@ public static class ModFinderModifierCatalog
                 .Distinct(StringComparer.Ordinal)
                 .ToArray();
 
-            // Do not substitute "Destructive", "of Buffering", or an internal ID
-            // when the data has no translated player-facing effect.
-            if (effects.Length == 0)
+            // Some item classes (notably relics) have valid pool entries whose
+            // stat IDs are absent from the translation files bundled by ExileData.
+            // Keep those choices available instead of silently dropping most of
+            // the class. Prefer the exported mod text; use stat IDs only as a
+            // clearly labelled last-resort diagnostic.
+            var displayEffects = effects.Length > 0
+                ? effects
+                : modifier.Text.Where(text => !string.IsNullOrWhiteSpace(text))
+                    .Distinct(StringComparer.Ordinal).ToArray();
+            if (displayEffects.Length == 0)
+            {
+                displayEffects = modifier.StatSummaries
+                    .Select(summary => $"Untranslated: {summary}")
+                    .ToArray();
+            }
+            if (displayEffects.Length == 0)
                 continue;
 
             var stats = ReadStatRanges(modifier);
             options.Add(new ModFinderModifierOption(
                 modifier.Id,
-                string.Join(" / ", effects),
+                string.Join(" / ", displayEffects),
                 generation,
                 pool.RequiredLevel,
                 modifier.StatIds,

@@ -553,6 +553,7 @@ public sealed class ExileDataImporter
 
             var classId = GetString(raw, "item_class") ?? string.Empty;
             var className = classId;
+            var classPluralName = classId;
             var classDisplayName = classId;
 
             if (classesJson[classId] is JsonObject classInfo)
@@ -560,6 +561,7 @@ public sealed class ExileDataImporter
                 className = GetString(classInfo, "name") ??
                             GetString(classInfo, "plural_name") ??
                             classId;
+                classPluralName = GetString(classInfo, "plural_name") ?? className;
                 classDisplayName = GetString(classInfo, "category") ??
                                    GetString(classInfo, "display_name") ??
                                    classId;
@@ -568,14 +570,19 @@ public sealed class ExileDataImporter
             var tags = ReadStringArray(raw["tags"]);
             var tagKey = string.Join(",", tags);
 
-            var poolClassKey = className;
+            // ExileData's join is class.name + base.tags.join(","). Some
+            // classes expose a plural pool key instead, so test all known
+            // class identifiers and prefer the key containing this exact tag set.
+            var classCandidates = new[] { className, classPluralName, classId }
+                .Where(candidate => !string.IsNullOrWhiteSpace(candidate))
+                .Distinct(StringComparer.Ordinal)
+                .ToArray();
+            var poolClassKey = classCandidates.FirstOrDefault(candidate =>
+                poolsJson[candidate] is JsonObject candidatePools &&
+                candidatePools[tagKey] is JsonObject)
+                ?? classCandidates.FirstOrDefault(candidate => poolsJson[candidate] is JsonObject)
+                ?? className;
             var classPoolNode = poolsJson[poolClassKey] as JsonObject;
-            if (classPoolNode == null && !string.Equals(className, classId, StringComparison.Ordinal))
-            {
-                poolClassKey = classId;
-                classPoolNode = poolsJson[poolClassKey] as JsonObject;
-            }
-
             var classKeyFound = classPoolNode != null;
             var tagKeyFound = classPoolNode?[tagKey] is JsonObject;
             poolsByClassAndTags.TryGetValue((poolClassKey, tagKey), out var matchingPools);
