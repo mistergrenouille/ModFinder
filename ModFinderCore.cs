@@ -735,13 +735,17 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             var lines = scanner.RunTabMetadataDiagnostic(root);
             var tabs = scanner.DiscoverTabs(root);
             var activeTab = tabs.FirstOrDefault(tab => tab.IsActive);
+            var activeUiItemEntities = scanner.DiscoverActiveTabItemEntities(root, out var activeEntityTabIndex);
             var captureTime = DateTime.Now;
             var serverDiagnostic = scanner.RunServerTabNameDiagnostic(
-                Core.States.InGameStateObject.CurrentAreaInstance.Address);
+                Core.States.InGameStateObject.CurrentAreaInstance.Address,
+                activeUiItemEntities);
 
             lines.Add("");
             lines.Add("=== UI TAB CATALOGUE / ACTIVE SELECTION ===");
             lines.Add($"Active UI tab index: {(activeTab == null ? -1 : activeTab.Index)}");
+            lines.Add($"Active UI item-scan tab index: {activeEntityTabIndex}");
+            lines.Add($"Active UI item entities found: {activeUiItemEntities.Count}");
             lines.Add($"Active UI tab type: {activeTab?.Type ?? "Unknown"}");
             lines.Add($"UI tab children discovered: {tabs.Count}");
             foreach (var tab in tabs.OrderBy(tab => tab.Index))
@@ -764,6 +768,8 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 "",
                 $"========== CAPTURE {captureTime:yyyy-MM-dd HH:mm:ss.fff} ==========",
                 $"Active UI tab index: {(activeTab == null ? -1 : activeTab.Index)}",
+                $"Active UI item-scan tab index: {activeEntityTabIndex}",
+                $"Active UI item entities found: {activeUiItemEntities.Count}",
                 $"Active UI tab type: {activeTab?.Type ?? "Unknown"}",
                 $"UI tab children discovered: {tabs.Count}"
             };
