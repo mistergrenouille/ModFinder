@@ -305,6 +305,9 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     }
 
 
+    private static void TextWrappedLiteral(string text) =>
+        ImGui.TextWrapped(text.Replace("%", "%%", StringComparison.Ordinal));
+
     private void DrawModBrowser()
     {
         if (exileDataSnapshot == null)
@@ -455,12 +458,12 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 if (renderedLines.Count > 0)
                 {
                     foreach (var line in renderedLines)
-                        ImGui.TextWrapped($"  {line}");
+                        TextWrappedLiteral($"  {line}");
                 }
                 else if (entry.Modifier.Text.Count > 0)
                 {
                     foreach (var line in exileDataSnapshot.FormatModifierText(entry.Modifier))
-                        ImGui.TextWrapped($"  {line}");
+                        TextWrappedLiteral($"  {line}");
                 }
                 else
                 {
@@ -520,12 +523,12 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 if (renderedLines.Count > 0)
                 {
                     foreach (var line in renderedLines)
-                        ImGui.TextWrapped($"  {line}");
+                        TextWrappedLiteral($"  {line}");
                 }
                 else if (entry.Modifier.Text.Count > 0)
                 {
                     foreach (var line in exileDataSnapshot.FormatModifierText(entry.Modifier))
-                        ImGui.TextWrapped($"  {line}");
+                        TextWrappedLiteral($"  {line}");
                 }
                 else
                 {
