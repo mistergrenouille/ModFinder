@@ -309,6 +309,94 @@ internal sealed class StashScanDiagnostic
     }
 
     /// <summary>
+    /// Reads the server-side stash-tab name records independently of the UI tree.
+    /// The 0.5.5 chain is AreaInstance+0x5B0 (inline LocalPlayerStruct/ServerDataPtr),
+    /// then outer ServerData+0x38 (TabRecords block). The block's array base and
+    /// inventory-index mapping are not established, so this reports names and
+    /// observed block offsets without assigning them to selector indices.
+    /// </summary>
+    public List<string> RunServerTabNameDiagnostic(IntPtr areaInstance)
+    {
+        const int playerInfoOffset = 0x5B0;
+        const int tabRecordsOffset = 0x38;
+        const int recordNameOffset = 0x08;
+        const int blockWindow = 0x8000;
+        var output = new List<string>
+        {
+            "ModFinder — Server-side Stash Tab Name Diagnostic",
+            $"Captured: {DateTime.Now:yyyy-MM-dd HH:mm:ss}",
+            $"AreaInstance: 0x{areaInstance.ToInt64():X}",
+            "Reference layout: 0.5.5; offsets must be revalidated after game layout changes.",
+            "Names are reported with their offsets in the TabRecords block. These offsets are NOT inventory tab indices.",
+            ""
+        };
+
+        if (!IsUserPointer(areaInstance))
+        {
+            output.Add("ERROR: AreaInstance pointer is invalid.");
+            return output;
+        }
+
+        try
+        {
+            if (!TryReadMemory(areaInstance + playerInfoOffset, out IntPtr serverData) ||
+                !IsUserPointer(serverData))
+            {
+                output.Add("ERROR: AreaInstance+0x5B0 did not resolve to a valid ServerData pointer.");
+                return output;
+            }
+
+            if (!TryReadMemory(serverData + tabRecordsOffset, out IntPtr block) ||
+                !IsUserPointer(block))
+            {
+                output.Add($"ERROR: ServerData+0x{tabRecordsOffset:X} did not resolve to a valid TabRecords block.");
+                return output;
+            }
+
+            output.Add($"ServerData: 0x{serverData.ToInt64():X}");
+            output.Add($"TabRecords block: 0x{block.ToInt64():X}");
+            var found = new List<(int Offset, IntPtr Record, string Name)>();
+            var seenRecords = new HashSet<long>();
+            var scanned = 0;
+            for (var offset = 0; offset + IntPtr.Size <= blockWindow; offset += IntPtr.Size)
+            {
+                if (!TryReadMemory(block + offset, out IntPtr record) || !IsUserPointer(record))
+                    continue;
+                if (!seenRecords.Add(record.ToInt64()))
+                    continue;
+
+                scanned++;
+                if (scanned > 4096)
+                    break;
+
+                if (!TryReadMemory(record + recordNameOffset, out StdWString nameHeader))
+                    continue;
+                var name = ReadStdWString(nameHeader).Trim();
+                if (name.Length == 0 || name.Length > 80 || !TextProbe.LooksLikeText(name + "  "))
+                    continue;
+                found.Add((offset, record, name));
+            }
+
+            output.Add($"Pointer candidates followed: {scanned}");
+            output.Add($"Distinct readable names: {found.Count}");
+            output.Add("");
+            foreach (var entry in found.OrderBy(x => x.Offset))
+                output.Add($"Block+0x{entry.Offset:X4} -> record 0x{entry.Record.ToInt64():X} -> \"{entry.Name}\"");
+
+            if (found.Count == 0)
+                output.Add("No names recognised. This is not proof the list is absent: the pointer block may be unreadable or the layout may have drifted.");
+            else
+                output.Add("IMPORTANT: Do not map these rows to inventory tab indices by order. The source research confirms the list can include guild tabs and its base/index mapping remains unresolved.");
+        }
+        catch (Exception ex)
+        {
+            output.Add($"ERROR: {ex.GetType().Name}: {ex.Message}");
+        }
+
+        return output;
+    }
+
+    /// <summary>
     /// Captures the actual UI tree around the stash panel, including both the
     /// internal StringId and the rendered text string at +0x390. This is a
     /// diagnostic capture only; it does not guess tab names or mutate memory.
