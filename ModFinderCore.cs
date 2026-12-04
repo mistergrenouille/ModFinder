@@ -1318,7 +1318,6 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     }
 
     public override void DrawUI() { }
-    public override void SaveSettings() { }
 
     private void ExportReport()
     {
