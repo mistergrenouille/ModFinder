@@ -43,6 +43,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     private int explicitModifierPage;
     private int implicitModifierPage;
     private const int ModifierEntriesPerPage = 30;
+    private string? uiRenderError;
 
     public override string GetDescription() =>
         "Mod Finder diagnostic: inspect UI nodes and GameHelper runtime object wrappers.";
@@ -60,6 +61,33 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     }
 
     public override void DrawSettings()
+    {
+        // Prevent a plugin rendering exception from escaping into GH2's settings
+        // host. The host owns an ImGui child scope; an uncaught exception can
+        // skip its EndChild() and trigger the native "Missing EndChild()" assert.
+        if (!string.IsNullOrEmpty(uiRenderError))
+        {
+            ImGui.TextWrapped("ModFinder caught a UI exception:");
+            ImGui.TextWrapped(uiRenderError);
+            if (ImGui.Button("Retry ModFinder UI"))
+                uiRenderError = null;
+            return;
+        }
+
+        try
+        {
+            DrawSettingsContent();
+        }
+        catch (Exception ex)
+        {
+            uiRenderError = ex.ToString();
+            ImGui.TextWrapped("ModFinder caught a UI exception:");
+            ImGui.TextWrapped(uiRenderError);
+            ImGui.TextUnformatted("The exception was contained to protect GameHelper2's ImGui state.");
+        }
+    }
+
+    private void DrawSettingsContent()
     {
         UpdateExileDataImportState();
         ImGui.TextUnformatted("Mod Finder — Runtime & UI Inspector");
