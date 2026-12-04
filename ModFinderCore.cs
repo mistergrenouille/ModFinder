@@ -226,7 +226,53 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             ImGui.Text($"Modifiers: {exileDataSnapshot.Modifiers.Count:N0}");
             ImGui.Text($"Modifier pools: {exileDataSnapshot.ModifierPools.Count:N0}");
             ImGui.Text($"Stat translations: {exileDataSnapshot.StatTranslations.Count:N0}");
+
+            if (ImGui.CollapsingHeader("Tablet coverage diagnostics"))
+            {
+                var tabletBases = exileDataSnapshot.Bases.Values
+                    .Where(IsTabletBase)
+                    .OrderBy(itemBase => itemBase.ItemClassName, NaturalStringComparer.OrdinalIgnoreCase)
+                    .ThenBy(itemBase => itemBase.Name, NaturalStringComparer.OrdinalIgnoreCase)
+                    .ToArray();
+
+                var tabletPoolReferences = tabletBases.Sum(itemBase => itemBase.ModifierPools.Count);
+                var tabletImplicitReferences = tabletBases.Sum(itemBase => itemBase.ImplicitModifierIds.Count);
+                var tabletBasesWithPools = tabletBases.Count(itemBase => itemBase.ModifierPools.Count > 0);
+                var tabletBasesWithImplicits = tabletBases.Count(itemBase => itemBase.ImplicitModifierIds.Count > 0);
+                var unresolvedTabletPools = tabletBases.Sum(itemBase =>
+                    itemBase.ModifierPools.Count(pool => !exileDataSnapshot.Modifiers.ContainsKey(pool.ModifierId)));
+                var unresolvedTabletImplicits = tabletBases.Sum(itemBase =>
+                    itemBase.ImplicitModifierIds.Count(id => !exileDataSnapshot.Modifiers.ContainsKey(id)));
+
+                ImGui.Text($"Tablet bases discovered: {tabletBases.Length:N0}");
+                ImGui.Text($"Bases with explicit pools: {tabletBasesWithPools:N0}");
+                ImGui.Text($"Explicit pool references: {tabletPoolReferences:N0} (unresolved: {unresolvedTabletPools:N0})");
+                ImGui.Text($"Bases with implicits: {tabletBasesWithImplicits:N0}");
+                ImGui.Text($"Implicit references: {tabletImplicitReferences:N0} (unresolved: {unresolvedTabletImplicits:N0})");
+
+                foreach (var group in tabletBases.GroupBy(itemBase => itemBase.ItemClassName)
+                             .OrderBy(group => group.Key, NaturalStringComparer.OrdinalIgnoreCase))
+                {
+                    ImGui.Text($"{group.Key}: {group.Count():N0} bases");
+                    foreach (var itemBase in group)
+                    {
+                        var poolStatus = itemBase.PoolTagKeyFound ? "pool mapped" :
+                            itemBase.PoolClassKeyFound ? "tag pool missing" : "class pool missing";
+                        ImGui.BulletText($"{itemBase.Name} | {poolStatus} | {itemBase.ModifierPools.Count:N0} explicit | {itemBase.ImplicitModifierIds.Count:N0} implicit");
+                    }
+                }
+            }
         }
+    }
+
+    private static bool IsTabletBase(ExileDataBase itemBase)
+    {
+        if (itemBase.ItemClassId.Contains("tablet", StringComparison.OrdinalIgnoreCase) ||
+            itemBase.ItemClassName.Contains("tablet", StringComparison.OrdinalIgnoreCase) ||
+            itemBase.Id.Contains("/Tablets/", StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        return itemBase.Tags.Any(tag => tag.Contains("tablet", StringComparison.OrdinalIgnoreCase));
     }
 
     private static void TextWrappedLiteral(string text) =>
