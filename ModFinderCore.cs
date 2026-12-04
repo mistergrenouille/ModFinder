@@ -477,7 +477,11 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         ImGui.TextUnformatted($"{label} selector ({options.Count:N0} translated options)");
         var current = options.FirstOrDefault(option => option.ModifierId == selectedIdForAdd);
         ImGui.SetNextItemWidth(520);
-        if (ImGui.BeginCombo($"{label}##builder-affix", current == null ? "Select a modifier" : FormatBuilderModifierLabel(current)))
+        // Bound the popup height so large Relic pools remain scrollable
+        // instead of allowing the popup to expand with every option.
+        if (ImGui.BeginCombo($"{label}##builder-affix",
+                current == null ? "Select a modifier" : FormatBuilderModifierLabel(current),
+                ImGuiComboFlags.HeightLarge))
         {
             ImGui.SetNextItemWidth(-1);
             if (ImGui.IsWindowAppearing())
