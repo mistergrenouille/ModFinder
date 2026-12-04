@@ -16,6 +16,7 @@ public sealed class ModFinderSettings : IPSettings
 public sealed class ModFinderSearchProfile
 {
     public string Name { get; set; } = string.Empty;
+    public bool IsEnabled { get; set; }
     public string ItemClassName { get; set; } = string.Empty;
     public string BaseId { get; set; } = string.Empty;
 
