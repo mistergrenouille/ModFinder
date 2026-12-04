@@ -537,7 +537,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     {
         if (string.IsNullOrWhiteSpace(name))
             return $"index:{index}";
-        var normalizedName = Regex.Replace(name.Trim(), @"\\s+", " ").ToUpperInvariant();
+        var normalizedName = Regex.Replace(name.Trim(), @"\s+", " ").ToUpperInvariant();
         var normalizedType = string.IsNullOrWhiteSpace(type) ? "UNKNOWN" : type.Trim().ToUpperInvariant();
         return $"tab:{normalizedType}:{normalizedName}:{duplicateOrdinal}";
     }
