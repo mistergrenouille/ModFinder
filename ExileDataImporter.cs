@@ -1029,7 +1029,11 @@ public sealed class ExileDataSnapshot
             if (string.IsNullOrWhiteSpace(statId) || !renderedIds.Add(statId))
                 continue;
 
-            if (excludedStatIds?.Contains(statId) == true)
+            var canonicalStatId = statId
+                .Replace("_+_", "_+%_", StringComparison.Ordinal)
+                .Replace("_-_", "_-%_", StringComparison.Ordinal);
+            if (excludedStatIds != null &&
+                (excludedStatIds.Contains(statId) || excludedStatIds.Contains(canonicalStatId)))
                 continue;
 
             // This is an intentional placeholder stat used by the game to
