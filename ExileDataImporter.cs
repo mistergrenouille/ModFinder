@@ -53,7 +53,7 @@ public sealed class ExileDataImporter
             "stat_value_handlers", "stat_translations/stat_descriptions", "keywords"
         ];
 
-        var candidate = Directory.GetDirectories(cacheRoot)
+        var candidates = Directory.GetDirectories(cacheRoot)
             .Select(path => new
             {
                 Path = path,
@@ -62,23 +62,37 @@ public sealed class ExileDataImporter
             .Where(item => Version.TryParse(item.Name, out _))
             .Where(item => required.All(name => File.Exists(Path.Combine(item.Path, name + ".json"))))
             .OrderByDescending(item => Version.Parse(item.Name))
-            .FirstOrDefault();
+            .ToList();
 
-        if (candidate == null)
-            return null;
-
-        progress?.Report($"Loading cached ExileData {candidate.Name}…");
-        var files = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
-
-        foreach (var name in required)
+        foreach (var candidate in candidates)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            files[name] = await File.ReadAllBytesAsync(
-                Path.Combine(candidate.Path, name + ".json"),
-                cancellationToken).ConfigureAwait(false);
+            try
+            {
+                progress?.Report($"Loading cached ExileData {candidate.Name}…");
+                var files = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+
+                foreach (var name in required)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    files[name] = await File.ReadAllBytesAsync(
+                        Path.Combine(candidate.Path, name + ".json"),
+                        cancellationToken).ConfigureAwait(false);
+                }
+
+                return BuildSnapshot(candidate.Name, files);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException or FormatException or ArgumentException)
+            {
+                progress?.Report($"Cached ExileData {candidate.Name} could not be loaded ({ex.Message}); trying an older cache…");
+            }
         }
 
-        return BuildSnapshot(candidate.Name, files);
+        return null;
     }
 
     /// <summary>
@@ -262,6 +276,10 @@ public sealed class ExileDataImporter
         var extracted = ReadRequiredFilesFromArchive(archiveBytes);
         VerifyManifestChecksums(extracted);
 
+        // Parse and join the complete dataset before persisting it. A malformed
+        // export must not leave a directory that looks like a complete cache.
+        var snapshot = BuildSnapshot(version, extracted);
+
         foreach (var pair in extracted)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -270,8 +288,6 @@ public sealed class ExileDataImporter
                 pair.Value,
                 cancellationToken).ConfigureAwait(false);
         }
-
-        var snapshot = BuildSnapshot(version, extracted);
 
         progress?.Report(
             $"Imported ExileData {version}: {snapshot.Bases.Count:N0} bases, " +
