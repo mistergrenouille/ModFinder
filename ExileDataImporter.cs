@@ -489,6 +489,14 @@ public sealed class ExileDataImporter
     {
         var result = new Dictionary<string, ExileDataBase>(StringComparer.Ordinal);
 
+        // Index pools once. Filtering all ~86k pools separately for every base
+        // creates hundreds of millions of comparisons and can make GH2 appear frozen.
+        var poolsByClassAndTags = pools
+            .GroupBy(pool => (pool.ItemClass, pool.BaseTagsKey))
+            .ToDictionary(
+                group => group.Key,
+                group => group.ToArray());
+
         foreach (var pair in basesJson)
         {
             if (pair.Value is not JsonObject raw)
@@ -511,12 +519,12 @@ public sealed class ExileDataImporter
             var tags = ReadStringArray(raw["tags"]);
             var tagKey = string.Join(",", tags);
 
-            var matchingPools = pools
-                .Where(pool =>
-                    (string.Equals(pool.ItemClass, className, StringComparison.Ordinal) ||
-                     string.Equals(pool.ItemClass, classId, StringComparison.Ordinal)) &&
-                    string.Equals(pool.BaseTagsKey, tagKey, StringComparison.Ordinal))
-                .ToArray();
+            ExileDataModifierPool[] matchingPools = [];
+            if (!poolsByClassAndTags.TryGetValue((className, tagKey), out matchingPools) &&
+                !string.Equals(className, classId, StringComparison.Ordinal))
+            {
+                poolsByClassAndTags.TryGetValue((classId, tagKey), out matchingPools);
+            }
 
             var implicitIds = ReadImplicitModifierIds(raw["implicits"]);
 
@@ -528,7 +536,7 @@ public sealed class ExileDataImporter
                 classDisplayName,
                 tags,
                 implicitIds,
-                matchingPools,
+                matchingPools ?? [],
                 (JsonObject)raw.DeepClone());
         }
 
