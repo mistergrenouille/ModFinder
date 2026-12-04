@@ -17,12 +17,26 @@ public static class ModFinderModifierCatalog
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(itemBase);
 
-        // The base's implicit modifiers are displayed in their own section.
-        // Never leak them into the explicit Prefix/Suffix selectors.
+        // Waystone map bonuses are represented by map-stat modifiers in ExileData.
+        // They are configured through the four dedicated target boxes, not as
+        // regular explicit affixes. Exclude any pool modifier containing one.
         var implicitIds = itemBase.ImplicitModifierIds.ToHashSet(StringComparer.Ordinal);
+        var isWaystone = itemBase.ItemClassName.Contains("Waystone", StringComparison.OrdinalIgnoreCase) ||
+                         itemBase.ItemClassId.Contains("Waystone", StringComparison.OrdinalIgnoreCase);
+        var waystoneAreaStatIds = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "map_item_drop_rarity_+%_final_from_map",
+            "map_pack_size_+%_final_from_map",
+            "map_monster_potency_+%_final_from_map",
+            "map_map_item_drop_chance_+%_final_from_map"
+        };
         var pools = itemBase.ModifierPools
             .Where(pool => snapshot.Modifiers.ContainsKey(pool.ModifierId) &&
-                           !implicitIds.Contains(pool.ModifierId))
+                           !implicitIds.Contains(pool.ModifierId) &&
+                           (!isWaystone || !snapshot.Modifiers[pool.ModifierId].StatIds
+                               .Any(statId => waystoneAreaStatIds.Contains(statId
+                                   .Replace("_+_", "_+%_", StringComparison.Ordinal)
+                                   .Replace("_-_", "_-%_", StringComparison.Ordinal)))))
             .GroupBy(pool => pool.ModifierId, StringComparer.Ordinal)
             .Select(group => group.OrderBy(pool => pool.RequiredLevel).First());
 
@@ -69,55 +83,62 @@ public static class ModFinderModifierCatalog
                 pool.GroupPath));
         }
 
-        // Relic tier labels are derived from the game's modifier ladder:
-        // modifiers in the same mod-type group are ranked by required item level,
-        // with the highest requirement as T1. Equal-level entries share a tier.
-        // ExileData does not publish an explicit tier field.
+        // Relic tiers are inferred per underlying stat signature. Within each
+        // group, the strongest roll range is T1, then T2, then T3. Grouping by
+        // stat IDs keeps unrelated modifiers (e.g. Life and Movement Speed)
+        // together separately instead of interleaving them by tier.
         var isRelic = itemBase.ItemClassName.Equals("Relic", StringComparison.OrdinalIgnoreCase) ||
                       itemBase.ItemClassId.Equals("Relic", StringComparison.OrdinalIgnoreCase);
         if (isRelic)
         {
-            var levelsByGroup = options
-                .Select(option => (Option: option, Group: GetTierGroup(option.PoolPath)))
-                .Where(entry => !string.IsNullOrWhiteSpace(entry.Group))
+            var grouped = options
+                .Select(option => (Option: option, Group: GetRelicStatGroup(option)))
                 .GroupBy(entry => entry.Group, StringComparer.Ordinal)
-                .ToDictionary(
-                    group => group.Key,
-                    group => group.Select(entry => entry.Option.RequiredItemLevel)
-                        .Distinct()
-                        .OrderByDescending(level => level)
-                        .ToArray(),
-                    StringComparer.Ordinal);
+                .ToArray();
 
-            options = options.Select(option =>
-            {
-                var group = GetTierGroup(option.PoolPath);
-                if (string.IsNullOrWhiteSpace(group) ||
-                    !levelsByGroup.TryGetValue(group, out var levels) ||
-                    levels.Length < 2)
-                    return option;
+            options = grouped
+                .SelectMany(group =>
+                {
+                    var ranked = group
+                        .OrderByDescending(entry => GetRelicRollStrength(entry.Option))
+                        .ThenBy(entry => entry.Option.DisplayText, StringComparer.OrdinalIgnoreCase)
+                        .ToArray();
 
-                var tier = Array.IndexOf(levels, option.RequiredItemLevel) + 1;
-                return option with { Tier = tier > 0 ? tier : 0 };
-            }).ToList();
+                    return ranked.Select((entry, index) =>
+                        entry.Option with { Tier = ranked.Length > 1 ? index + 1 : 0 });
+                })
+                .OrderBy(option => GetRelicStatGroup(option), StringComparer.Ordinal)
+                .ThenByDescending(option => option.Tier)
+                .ThenBy(option => option.DisplayText, StringComparer.OrdinalIgnoreCase)
+                .ToList();
         }
 
-        // Relic options are reviewed by tier: show the highest tier first,
-        // then keep names alphabetically stable within each tier. Other item
-        // classes retain the normal alphabetical ordering.
-        return (isRelic
-                ? options.OrderBy(option => option.Tier == 0 ? int.MaxValue : option.Tier)
-                    .ThenBy(option => option.DisplayText, StringComparer.OrdinalIgnoreCase)
-                : options.OrderBy(option => option.DisplayText, StringComparer.OrdinalIgnoreCase)
-                    .ThenBy(option => option.Tier))
+        return options
             .ThenBy(option => option.ModifierId, StringComparer.Ordinal)
             .ToArray();
     }
 
-    private static string GetTierGroup(string poolPath)
+    private static string GetRelicStatGroup(ModFinderModifierOption option) =>
+        option.StatIds.Count == 0
+            ? option.DisplayText
+            : string.Join("|", option.StatIds.OrderBy(id => id, StringComparer.Ordinal));
+
+    private static double GetRelicRollStrength(ModFinderModifierOption option)
     {
-        var segments = poolPath.Split('/', StringSplitOptions.RemoveEmptyEntries);
-        return segments.Length >= 2 ? segments[1] : string.Empty;
+        if (option.StatRanges.Count == 0)
+            return double.MinValue;
+
+        // Compare the maximum absolute roll for each stat, in stat-ID order.
+        // This is stable for multi-stat modifiers and treats larger roll bands
+        // as stronger tiers without relying on item-level requirements.
+        var values = option.StatRanges
+            .OrderBy(range => range.StatId, StringComparer.Ordinal)
+            .Select(range => Math.Max(
+                Math.Abs(range.MinimumRoll ?? 0),
+                Math.Abs(range.MaximumRoll ?? 0)))
+            .ToArray();
+
+        return values.Length == 0 ? double.MinValue : values.Average();
     }
 
     private static string FormatFallbackStatSummary(string summary)
