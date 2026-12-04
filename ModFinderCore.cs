@@ -253,6 +253,55 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 }
             }
 
+            if (ImGui.CollapsingHeader("Modifier and data integrity audit"))
+            {
+                var generationCounts = exileDataSnapshot.Modifiers.Values
+                    .GroupBy(modifier => string.IsNullOrWhiteSpace(modifier.GenerationType) ? "(none)" : modifier.GenerationType,
+                        StringComparer.OrdinalIgnoreCase)
+                    .OrderByDescending(group => group.Count())
+                    .ToList();
+                ImGui.TextUnformatted("Modifier generation types:");
+                foreach (var group in generationCounts)
+                    ImGui.Text($"  {group.Key}: {group.Count():N0}");
+
+                var allStatIds = exileDataSnapshot.Modifiers.Values
+                    .SelectMany(modifier => modifier.StatIds)
+                    .Distinct(StringComparer.Ordinal)
+                    .ToList();
+                var translatedStatCount = allStatIds.Count(id => exileDataSnapshot.StatTranslations.ContainsKey(id));
+                ImGui.Text($"Distinct modifier stat IDs: {allStatIds.Count:N0} | translated: {translatedStatCount:N0} | untranslated: {allStatIds.Count - translatedStatCount:N0}");
+                ImGui.Text($"Modifiers with no stat IDs: {exileDataSnapshot.Modifiers.Values.Count(modifier => modifier.StatIds.Count == 0):N0}");
+                ImGui.Text($"Modifiers with no text: {exileDataSnapshot.Modifiers.Values.Count(modifier => modifier.Text.Count == 0):N0}");
+                ImGui.Text($"Keyword definitions loaded: {exileDataSnapshot.Keywords.Count:N0}");
+
+                var tabletBases = exileDataSnapshot.Bases.Values
+                    .Where(itemBase => itemBase.ItemClassId.Contains("Tablet", StringComparison.OrdinalIgnoreCase) ||
+                                       itemBase.ItemClassName.Contains("Tablet", StringComparison.OrdinalIgnoreCase) ||
+                                       itemBase.Tags.Any(tag => tag.Contains("tablet", StringComparison.OrdinalIgnoreCase)))
+                    .OrderBy(itemBase => itemBase.Name, NaturalStringComparer.OrdinalIgnoreCase)
+                    .ToList();
+                var waystoneBases = exileDataSnapshot.Bases.Values
+                    .Where(itemBase => itemBase.ItemClassId.Contains("Waystone", StringComparison.OrdinalIgnoreCase) ||
+                                       itemBase.ItemClassName.Contains("Waystone", StringComparison.OrdinalIgnoreCase) ||
+                                       itemBase.Tags.Any(tag => tag.Contains("waystone", StringComparison.OrdinalIgnoreCase)))
+                    .OrderBy(itemBase => itemBase.Name, NaturalStringComparer.OrdinalIgnoreCase)
+                    .ToList();
+
+                ImGui.Text($"Tablet bases: {tabletBases.Count:N0} | with explicit pools: {tabletBases.Count(itemBase => itemBase.ModifierPools.Count > 0):N0} | with implicits: {tabletBases.Count(itemBase => itemBase.ImplicitModifierIds.Count > 0):N0}");
+                ImGui.Text($"Waystone bases: {waystoneBases.Count:N0} | with explicit pools: {waystoneBases.Count(itemBase => itemBase.ModifierPools.Count > 0):N0} | with implicits: {waystoneBases.Count(itemBase => itemBase.ImplicitModifierIds.Count > 0):N0}");
+
+                if (ImGui.TreeNode($"Tablet base coverage ({tabletBases.Count:N0})"))
+                {
+                    DrawBaseCoverageGroup(tabletBases);
+                    ImGui.TreePop();
+                }
+                if (ImGui.TreeNode($"Waystone base coverage ({waystoneBases.Count:N0})"))
+                {
+                    DrawBaseCoverageGroup(waystoneBases);
+                    ImGui.TreePop();
+                }
+            }
+
             DrawModBrowser();
         }
 
@@ -652,6 +701,15 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         return requireAll
             ? requestedIds.All(requested => availableIds.Any(actual => actual.Contains(requested, StringComparison.OrdinalIgnoreCase)))
             : requestedIds.Any(requested => availableIds.Any(actual => actual.Contains(requested, StringComparison.OrdinalIgnoreCase)));
+    }
+
+    private static void DrawBaseCoverageGroup(IReadOnlyList<ExileDataBase> bases)
+    {
+        foreach (var itemBase in bases)
+        {
+            ImGui.TextWrapped(
+                $"{itemBase.Name} | explicit pools: {itemBase.ModifierPools.Count:N0} | implicits: {itemBase.ImplicitModifierIds.Count:N0} | class key: {itemBase.PoolClassKeyFound} | tags key: {itemBase.PoolTagKeyFound}");
+        }
     }
 
     private static void DrawModifierIdGroup(string label, IReadOnlyList<string> ids, ExileDataSnapshot snapshot)
