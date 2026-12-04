@@ -753,8 +753,18 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     {
         if (exileDataSnapshot == null ||
             !itemEntity.TryGetComponent<Base>(out var baseComponent) ||
-            !string.Equals(baseComponent.InternalName, profile.BuilderBaseId, StringComparison.Ordinal) ||
-            !itemEntity.TryGetComponent<Mods>(out var mods))
+            !itemEntity.TryGetComponent<Mods>(out var mods) ||
+            !exileDataSnapshot.Bases.TryGetValue(profile.BuilderBaseId, out var profileBase))
+            return false;
+
+        // Some displayed bases (especially Relics) merge several ExileData
+        // records with the same player-facing base name. Accept any variant.
+        var validBaseIds = exileDataSnapshot.Bases.Values
+            .Where(candidate => candidate.Name == profileBase.Name &&
+                                candidate.ItemClassId == profileBase.ItemClassId)
+            .Select(candidate => candidate.Id)
+            .ToHashSet(StringComparer.Ordinal);
+        if (!validBaseIds.Contains(baseComponent.InternalName ?? string.Empty))
             return false;
 
         var selectedIds = (profile.BuilderPrefixIds ?? [])
@@ -1265,7 +1275,6 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         ImGui.Separator();
         ImGui.TextUnformatted("Mod Finder — Item and modifier browser");
         ImGui.TextWrapped("Choose an item category and base. Explicit modifier pools and base implicits are displayed separately.");
-        DrawSearchProfiles();
 
         var categories = exileDataSnapshot.Bases.Values
             .GroupBy(itemBase => itemBase.ItemClassName)
