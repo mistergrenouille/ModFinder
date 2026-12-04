@@ -475,21 +475,30 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 ImGui.TextDisabled("No saved searches are enabled.");
             else
             {
-                var matchingProfiles = enabledProfiles
-                    .Where(profile => MatchesSearchProfile(capturedItem, profile))
+                var profileResults = enabledProfiles
+                    .Select(profile =>
+                    {
+                        var matched = MatchesSearchProfile(capturedItem, profile, out var reason);
+                        return (Profile: profile, Matched: matched, Reason: reason);
+                    })
                     .ToArray();
+                var matchingProfiles = profileResults.Where(result => result.Matched).ToArray();
                 if (matchingProfiles.Length > 0)
                 {
                     ImGui.TextUnformatted("FILTER MATCH:");
-                    foreach (var filter in matchingProfiles)
+                    foreach (var result in matchingProfiles)
                     {
                         ImGui.SameLine();
-                        ImGui.TextColored(UnpackFilterColor(filter.ColorRgba), filter.Name);
+                        ImGui.TextColored(UnpackFilterColor(result.Profile.ColorRgba), result.Profile.Name);
                     }
                 }
                 else
                 {
                     ImGui.TextWrapped($"No enabled filter matched this captured item ({enabledProfiles.Length} enabled).");
+                    foreach (var result in profileResults)
+                    {
+                        ImGui.BulletText($"{result.Profile.Name}: {result.Reason}");
+                    }
                 }
             }
         }
@@ -826,13 +835,29 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         }
     }
 
-    private bool MatchesSearchProfile(Entity itemEntity, ModFinderSearchProfile profile)
+    private bool MatchesSearchProfile(Entity itemEntity, ModFinderSearchProfile profile, out string rejectionReason)
     {
-        if (exileDataSnapshot == null ||
-            !itemEntity.TryGetComponent<Base>(out var baseComponent) ||
-            !itemEntity.TryGetComponent<Mods>(out var mods) ||
-            !exileDataSnapshot.Bases.TryGetValue(profile.BuilderBaseId, out var profileBase))
+        rejectionReason = "Unknown rejection.";
+        if (exileDataSnapshot == null)
+        {
+            rejectionReason = "ExileData is not loaded.";
             return false;
+        }
+        if (!itemEntity.TryGetComponent<Base>(out var baseComponent))
+        {
+            rejectionReason = "GameHelper did not expose the item's base.";
+            return false;
+        }
+        if (!itemEntity.TryGetComponent<Mods>(out var mods))
+        {
+            rejectionReason = "GameHelper did not expose modifier data.";
+            return false;
+        }
+        if (!exileDataSnapshot.Bases.TryGetValue(profile.BuilderBaseId, out var profileBase))
+        {
+            rejectionReason = $"Saved base ID is missing from ExileData: {profile.BuilderBaseId}";
+            return false;
+        }
 
         // Some displayed bases (especially Relics) merge several ExileData
         // records with the same player-facing base name. Accept any variant.
@@ -841,7 +866,10 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             .Where(candidate => candidate.Name == profileBase.Name &&
                                 candidate.ItemClassId == profileBase.ItemClassId);
         if (!validBases.Any(candidate => IsSameBaseId(candidate, runtimeBaseId)))
+        {
+            rejectionReason = $"Base mismatch (saved: {profileBase.Id}; item: {runtimeBaseId}; displayed base: {baseComponent.BaseItemName}).";
             return false;
+        }
 
         var selectedIds = (profile.BuilderPrefixIds ?? [])
             .Concat(profile.BuilderSuffixIds ?? [])
@@ -851,7 +879,10 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             profile.BuilderCategory, profile.BuilderItemRarity, profile.BuilderMonsterRarity,
             profile.BuilderPackSize, profile.BuilderMonsterEffectiveness, profile.BuilderWaystoneDropChance);
         if (selectedIds.Length == 0 && areaThresholds == null)
+        {
+            rejectionReason = "Saved filter has no modifier or Waystone aggregate targets.";
             return false;
+        }
 
         var runtime = TryReadCompactRuntimeValues(mods);
         var modifierStatValues = BuildModifierStatValues(runtime, mods);
@@ -925,9 +956,37 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         }).ToArray();
 
         var minimum = criteria.Length == 0 ? 1 : Math.Clamp(profile.BuilderMinimumMatches, 1, criteria.Length);
-        return ModFinderMatcher.Matches(
-            observed, criteria, ModFinderMatchMode.AtLeast, minimum,
-            includeImplicit: false, areaThresholds: areaThresholds);
+        var modifiersMatch = ModFinderMatcher.MatchesModifiers(
+            observed, criteria, ModFinderMatchMode.AtLeast, minimum, includeImplicit: false);
+        var areaMatches = areaThresholds == null ||
+            ModFinderMatcher.MatchesAreaThresholds(observed.AreaValues, areaThresholds);
+        if (!modifiersMatch)
+        {
+            rejectionReason = $"Selected modifier criteria failed ({criteria.Length} selected; minimum {minimum}).";
+            return false;
+        }
+        if (!areaMatches)
+        {
+            var actual = observed.AreaValues;
+            var required = areaThresholds!;
+            var failures = new List<string>();
+            AddAreaFailure("Item rarity", actual.ItemRarity, required.MinimumItemRarity);
+            AddAreaFailure("Monster rarity", actual.MonsterRarity, required.MinimumMonsterRarity);
+            AddAreaFailure("Pack size", actual.PackSize, required.MinimumPackSize);
+            AddAreaFailure("Monster effectiveness", actual.MonsterEffectiveness, required.MinimumMonsterEffectiveness);
+            AddAreaFailure("Waystone drop chance", actual.WaystoneDropChance, required.MinimumWaystoneDropChance);
+            rejectionReason = string.Join("; ", failures);
+            return false;
+
+            void AddAreaFailure(string label, double? value, double? threshold)
+            {
+                if (threshold.HasValue && (!value.HasValue || value.Value < threshold.Value))
+                    failures.Add($"{label}: {(value.HasValue ? value.Value.ToString("0.##") : "unavailable")}/{threshold.Value:0.##}");
+            }
+        }
+
+        rejectionReason = $"Passed (item rarity {observed.AreaValues.ItemRarity:0.##}, pack size {observed.AreaValues.PackSize:0.##}; saved minimums {profile.BuilderItemRarity}/{profile.BuilderPackSize}).";
+        return true;
     }
 
     private string EvaluateBuilderItem(Entity itemEntity, ExileDataBase selectedBase)
