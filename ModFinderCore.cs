@@ -1737,8 +1737,14 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                     ImGui.Text($"ExileData: {match.Name} [{match.Id}] | {match.GenerationType} | {match.Domain}");
                     foreach (var line in exileDataSnapshot.FormatModifierText(match))
                         ImGui.BulletText(line);
-                    foreach (var line in exileDataSnapshot.FormatModifierStats(match))
-                        ImGui.BulletText(line);
+
+                    var statLines = exileDataSnapshot.FormatModifierStats(match);
+                    if (statLines.Count > 0)
+                    {
+                        ImGui.TextWrapped("ExileData stat descriptions and database ranges (not confirmed rolled values):");
+                        foreach (var line in statLines)
+                            ImGui.BulletText(line);
+                    }
                     ImGui.Unindent();
                 }
                 else if (matches.Count > 1)
