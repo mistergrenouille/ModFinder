@@ -592,6 +592,23 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         }
     }
 
+    private static int GetRelicTierForRoll(ModFinderModifierOption option, double value)
+    {
+        if (option.TierBands == null || option.TierBands.Count == 0)
+            return 0;
+        foreach (var band in option.TierBands)
+        {
+            var range = band.StatRanges.FirstOrDefault(candidate =>
+                candidate.MinimumRoll.HasValue && candidate.MaximumRoll.HasValue);
+            if (range == null) continue;
+            var min = Math.Min(range.MinimumRoll!.Value, range.MaximumRoll!.Value);
+            var max = Math.Max(range.MinimumRoll.Value, range.MaximumRoll.Value);
+            if (value >= min && value <= max)
+                return band.Tier;
+        }
+        return 0;
+    }
+
     private void DrawBuilderSelectedAffixes(
         List<string> ids,
         IReadOnlyList<ModFinderModifierOption> options)
@@ -652,6 +669,12 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 ImGui.InputInt("##builder-target-value", ref target, 0, 0);
                 target = Math.Clamp(target, min, max);
                 builderModifierTargetValues[id] = target;
+                var tier = GetRelicTierForRoll(option, target);
+                if (tier > 0)
+                {
+                    ImGui.SameLine();
+                    ImGui.TextDisabled($"T{tier}");
+                }
             }
             else
             {
@@ -845,7 +868,11 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 if (values.Count > 0)
                     thresholds = values;
             }
-            return new ModFinderModifierCriterion(id, thresholds);
+            var familyOption = ModFinderModifierCatalog.BuildOptions(exileDataSnapshot,
+                    profileBase, "All")
+                .FirstOrDefault(option => option.ModifierId == id);
+            return new ModFinderModifierCriterion(id, thresholds,
+                familyOption?.VariantModifierIds);
         }).ToArray();
 
         var minimum = Math.Clamp(profile.BuilderMinimumMatches, 1, criteria.Length);
@@ -907,7 +934,11 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 }
                 if (values.Count > 0) thresholds = values;
             }
-            return new ModFinderModifierCriterion(id, thresholds);
+            var familyOption = ModFinderModifierCatalog.BuildOptions(exileDataSnapshot,
+                    selectedBase, "All")
+                .FirstOrDefault(option => option.ModifierId == id);
+            return new ModFinderModifierCriterion(id, thresholds,
+                familyOption?.VariantModifierIds);
         }).ToArray();
 
         var matches = ModFinderMatcher.MatchesModifiers(
