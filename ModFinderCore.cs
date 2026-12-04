@@ -85,12 +85,51 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 b.ItemClassId.Contains("Waystone", StringComparison.OrdinalIgnoreCase) ||
                 b.ItemClassName.Contains("Waystone", StringComparison.OrdinalIgnoreCase) ||
                 b.Tags.Any(tag => tag.Contains("waystone", StringComparison.OrdinalIgnoreCase)));
-            var implicitCount = exileDataSnapshot.Bases.Values.Sum(b => b.ImplicitModifierIds.Count);
+            var implicitCount = exileDataSnapshot.ImplicitReferenceCount;
+            var basesWithPools = exileDataSnapshot.BasesWithModifierPools;
+            var basesWithoutPools = exileDataSnapshot.BasesWithoutModifierPools;
 
             ImGui.Text($"Dataset: PoE2 {exileDataSnapshot.GameVersion} (imported {exileDataSnapshot.ImportedAt.LocalDateTime:g})");
             ImGui.Text($"Bases: {exileDataSnapshot.Bases.Count:N0} | Modifiers: {exileDataSnapshot.Modifiers.Count:N0}");
             ImGui.Text($"Explicit modifier-pool entries: {exileDataSnapshot.ModifierPools.Count:N0} | Implicit references: {implicitCount:N0}");
+            ImGui.Text($"Bases matched to pools: {basesWithPools:N0} | Bases without pools: {basesWithoutPools:N0}");
+            ImGui.Text($"Unresolved explicit modifier IDs: {exileDataSnapshot.UnresolvedExplicitModifierReferences:N0} | Unresolved implicit IDs: {exileDataSnapshot.UnresolvedImplicitModifierReferences:N0}");
             ImGui.Text($"Tablet-like base matches: {tabletMatches:N0} | Waystone-like base matches: {waystoneMatches:N0}");
+
+            if (ImGui.CollapsingHeader("Tablet-like base candidates (heuristic)"))
+            {
+                foreach (var itemBase in exileDataSnapshot.Bases.Values
+                    .Where(b => b.ItemClassId.Contains("Tablet", StringComparison.OrdinalIgnoreCase) ||
+                                b.ItemClassName.Contains("Tablet", StringComparison.OrdinalIgnoreCase) ||
+                                b.Tags.Any(tag => tag.Contains("tablet", StringComparison.OrdinalIgnoreCase)))
+                    .OrderBy(b => b.ItemClassName).ThenBy(b => b.Name))
+                {
+                    ImGui.TextWrapped($"{itemBase.Name} | class={itemBase.ItemClassId} | tags={string.Join(", ", itemBase.Tags)}");
+                }
+            }
+
+            if (ImGui.CollapsingHeader("Waystone-like base candidates (heuristic)"))
+            {
+                foreach (var itemBase in exileDataSnapshot.Bases.Values
+                    .Where(b => b.ItemClassId.Contains("Waystone", StringComparison.OrdinalIgnoreCase) ||
+                                b.ItemClassName.Contains("Waystone", StringComparison.OrdinalIgnoreCase) ||
+                                b.Tags.Any(tag => tag.Contains("waystone", StringComparison.OrdinalIgnoreCase)))
+                    .OrderBy(b => b.Name))
+                {
+                    ImGui.TextWrapped($"{itemBase.Name} | class={itemBase.ItemClassId} | tags={string.Join(", ", itemBase.Tags)}");
+                }
+            }
+
+            if (ImGui.CollapsingHeader("Base counts by item class"))
+            {
+                foreach (var group in exileDataSnapshot.Bases.Values
+                    .GroupBy(b => b.ItemClassName)
+                    .OrderByDescending(g => g.Count())
+                    .ThenBy(g => g.Key))
+                {
+                    ImGui.Text($"{group.Key}: {group.Count():N0}");
+                }
+            }
         }
 
         ImGui.SetNextItemWidth(360);
