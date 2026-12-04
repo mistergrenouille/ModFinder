@@ -130,6 +130,42 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                     ImGui.Text($"{group.Key}: {group.Count():N0}");
                 }
             }
+
+            if (ImGui.CollapsingHeader("Unmatched base diagnostics"))
+            {
+                var poolClassKeys = exileDataSnapshot.ModifierPools
+                    .Select(pool => pool.ItemClass)
+                    .Distinct(StringComparer.Ordinal)
+                    .ToHashSet(StringComparer.Ordinal);
+
+                foreach (var group in exileDataSnapshot.Bases.Values
+                    .Where(itemBase => itemBase.ModifierPools.Count == 0)
+                    .GroupBy(itemBase => new { itemBase.ItemClassId, itemBase.ItemClassName })
+                    .OrderByDescending(group => group.Count())
+                    .ThenBy(group => group.Key.ItemClassId)
+                    .Take(30))
+                {
+                    var classKeyFound = poolClassKeys.Contains(group.Key.ItemClassName);
+                    ImGui.TextWrapped(
+                        $"{group.Key.ItemClassId} -> '{group.Key.ItemClassName}': {group.Count():N0} unmatched | mods_by_base class key found: {classKeyFound}");
+
+                    foreach (var itemBase in group.Take(3))
+                    {
+                        var tagKey = string.Join(",", itemBase.Tags);
+                        ImGui.TextWrapped($"  {itemBase.Name} | tags key: '{tagKey}'");
+                    }
+
+                    if (classKeyFound)
+                    {
+                        var examples = exileDataSnapshot.ModifierPools
+                            .Where(pool => string.Equals(pool.ItemClass, group.Key.ItemClassName, StringComparison.Ordinal))
+                            .Select(pool => pool.BaseTagsKey)
+                            .Distinct(StringComparer.Ordinal)
+                            .Take(5);
+                        ImGui.TextWrapped($"  Example pool tag keys: {string.Join(" || ", examples)}");
+                    }
+                }
+            }
         }
 
         ImGui.SetNextItemWidth(360);
