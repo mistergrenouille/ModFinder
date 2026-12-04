@@ -75,9 +75,10 @@ public static class ModFinderModifierCatalog
             var exportedText = snapshot.FormatModifierText(modifier)
                 .Where(text => !string.IsNullOrWhiteSpace(text))
                 .Distinct(StringComparer.Ordinal).ToArray();
-            var displayEffects = isTablet && untranslatedEffects && exportedText.Length > 0
-                ? exportedText
-                : effects.Length > 0 ? effects : exportedText;
+            // Prefer rendered stat descriptions, including our stat-ID keyed
+            // fallback translations. ExileData's modifier.Text can be empty or
+            // incomplete for Tablet records, so it must not override those lines.
+            var displayEffects = effects.Length > 0 ? effects : exportedText;
             if (displayEffects.Length == 0)
             {
                 displayEffects = modifier.StatSummaries
