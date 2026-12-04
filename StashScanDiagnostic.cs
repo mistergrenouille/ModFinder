@@ -138,10 +138,7 @@ internal sealed class StashScanDiagnostic
                 // StringId is an internal UI identifier, but can reveal the
                 // specialized stash family when no structural signature exists.
                 var data = ReadMemory<UiElementBaseOffset>(address);
-                var stringId = ReadStdWString(data.StringIdPtr).Trim();
-                if (IsUsefulTabName(stringId))
-                    candidates.Add(stringId);
-
+                var data = ReadMemory<UiElementBaseOffset>(address);
                 if (depth >= MaxTabLabelDepth)
                     continue;
 
