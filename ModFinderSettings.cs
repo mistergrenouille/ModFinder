@@ -34,4 +34,8 @@ public sealed class ModFinderSearchProfile
     public bool ImplicitMatchAllStatIds { get; set; } = true;
     public string ImplicitGeneration { get; set; } = "All";
     public string ImplicitDomain { get; set; } = "All";
+
+    public string CombinationCriteria { get; set; } = string.Empty;
+    public bool CombinationIncludeExplicit { get; set; } = true;
+    public bool CombinationIncludeImplicit { get; set; }
 }
