@@ -526,8 +526,10 @@ internal sealed class StashScanDiagnostic
                 continue;
             }
 
-            if (!TryReadMemory(inventory + columnsOffset, out int columns) ||
-                !TryReadMemory(inventory + rowsOffset, out int rows) ||
+            var columns = 0;
+            var rows = 0;
+            if (!TryReadMemory(inventory + columnsOffset, out columns) ||
+                !TryReadMemory(inventory + rowsOffset, out rows) ||
                 columns is < 1 or > 64 || rows is < 1 or > 64)
             {
                 output.Add($"    [{i}] id={id} inventory=0x{inventory.ToInt64():X} invalid grid ({columns}x{rows}).");
