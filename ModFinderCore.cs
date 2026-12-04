@@ -721,7 +721,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             if (ImGui.Button("Evaluate all bases##combination"))
             {
                 var allCriteria = combinationCriteriaText
-                    .Split(new[] { '\\r', '\\n' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                    .Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                     .Where(line => !string.IsNullOrWhiteSpace(line))
                     .ToArray();
                 var criteria = allCriteria.Take(12).ToArray();
