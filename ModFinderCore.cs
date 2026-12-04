@@ -207,7 +207,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         }
         else if (ImGui.Button("Import / update ExileData"))
         {
-            StartLatestOrUpdateDataLoad(forceUpdate: true);
+            StartLatestOrUpdateDataLoad();
         }
 
         if (exileDataSnapshot != null)
