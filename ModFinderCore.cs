@@ -83,6 +83,9 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     private string baseSearchText = string.Empty;
     private string explicitModifierSearchText = string.Empty;
     private string implicitModifierSearchText = string.Empty;
+    private string explicitGenerationFilter = "All";
+    private int explicitMinimumRequiredLevel;
+    private int explicitMaximumRequiredLevel;
     private int explicitModifierPage;
     private int implicitModifierPage;
     private const int ModifierEntriesPerPage = 30;
@@ -214,39 +217,34 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 }
             }
 
+            var basesWithPoolKeys = exileDataSnapshot.Bases.Values.Count(itemBase => itemBase.PoolTagKeyFound);
+            var basesMissingClassKeys = exileDataSnapshot.Bases.Values.Count(itemBase => !itemBase.PoolClassKeyFound);
+            var basesMissingTagKeys = exileDataSnapshot.Bases.Values.Count(itemBase => itemBase.PoolClassKeyFound && !itemBase.PoolTagKeyFound);
+            var basesWithEmptyPools = exileDataSnapshot.Bases.Values.Count(itemBase => itemBase.PoolTagKeyFound && itemBase.ModifierPools.Count == 0);
+            ImGui.Text($"Exact mods_by_base joins: {basesWithPoolKeys:N0}/{exileDataSnapshot.Bases.Count:N0} | missing class keys: {basesMissingClassKeys:N0} | missing tag keys: {basesMissingTagKeys:N0} | matched empty pools: {basesWithEmptyPools:N0}");
+
             if (ImGui.CollapsingHeader("Unmatched base diagnostics"))
             {
-                var poolClassKeys = exileDataSnapshot.ModifierPools
-                    .Select(pool => pool.ItemClass)
-                    .Distinct(StringComparer.Ordinal)
-                    .ToHashSet(StringComparer.Ordinal);
+                var unmatchedBases = exileDataSnapshot.Bases.Values
+                    .Where(itemBase => !itemBase.PoolTagKeyFound)
+                    .OrderBy(itemBase => itemBase.ItemClassName, StringComparer.OrdinalIgnoreCase)
+                    .ThenBy(itemBase => itemBase.Name, NaturalStringComparer.OrdinalIgnoreCase)
+                    .ToList();
 
-                foreach (var group in exileDataSnapshot.Bases.Values
-                    .Where(itemBase => itemBase.ModifierPools.Count == 0)
-                    .GroupBy(itemBase => new { itemBase.ItemClassId, itemBase.ItemClassName })
+                ImGui.Text($"Bases without an exact class + tags pool key: {unmatchedBases.Count:N0}");
+                foreach (var group in unmatchedBases
+                    .GroupBy(itemBase => new { itemBase.ItemClassId, itemBase.ItemClassName, itemBase.PoolClassKeyFound, itemBase.PoolClassKey })
                     .OrderByDescending(group => group.Count())
                     .ThenBy(group => group.Key.ItemClassId)
                     .Take(30))
                 {
-                    var classKeyFound = poolClassKeys.Contains(group.Key.ItemClassName);
-                    ImGui.TextWrapped(
-                        $"{group.Key.ItemClassId} -> '{group.Key.ItemClassName}': {group.Count():N0} unmatched | mods_by_base class key found: {classKeyFound}");
+                    var reason = group.Key.PoolClassKeyFound
+                        ? $"tag key missing under '{group.Key.PoolClassKey}'"
+                        : $"class key missing (tried '{group.Key.ItemClassName}')";
+                    ImGui.TextWrapped($"{group.Key.ItemClassId} -> '{group.Key.ItemClassName}': {group.Count():N0} | {reason}");
 
                     foreach (var itemBase in group.Take(3))
-                    {
-                        var tagKey = string.Join(",", itemBase.Tags);
-                        ImGui.TextWrapped($"  {itemBase.Name} | tags key: '{tagKey}'");
-                    }
-
-                    if (classKeyFound)
-                    {
-                        var examples = exileDataSnapshot.ModifierPools
-                            .Where(pool => string.Equals(pool.ItemClass, group.Key.ItemClassName, StringComparison.Ordinal))
-                            .Select(pool => pool.BaseTagsKey)
-                            .Distinct(StringComparer.Ordinal)
-                            .Take(5);
-                        ImGui.TextWrapped($"  Example pool tag keys: {string.Join(" || ", examples)}");
-                    }
+                        ImGui.TextWrapped($"  {itemBase.Name} | tags key: '{string.Join(",", itemBase.Tags)}'");
                 }
             }
 
@@ -416,16 +414,45 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         ImGui.SetNextItemWidth(420);
         ImGui.InputText("Search explicit modifiers", ref explicitModifierSearchText, 200);
 
+        ImGui.SetNextItemWidth(150);
+        if (ImGui.BeginCombo("Generation type", explicitGenerationFilter))
+        {
+            foreach (var option in new[] { "All", "Prefix", "Suffix", "Other" })
+            {
+                var selected = string.Equals(option, explicitGenerationFilter, StringComparison.Ordinal);
+                if (ImGui.Selectable(option, selected))
+                    explicitGenerationFilter = option;
+                if (selected)
+                    ImGui.SetItemDefaultFocus();
+            }
+            ImGui.EndCombo();
+        }
+        ImGui.SameLine();
+        ImGui.SetNextItemWidth(130);
+        ImGui.InputInt("Min required level (0 = any)", ref explicitMinimumRequiredLevel);
+        ImGui.SameLine();
+        ImGui.SetNextItemWidth(130);
+        ImGui.InputInt("Max required level (0 = any)", ref explicitMaximumRequiredLevel);
+        explicitMinimumRequiredLevel = Math.Max(0, explicitMinimumRequiredLevel);
+        explicitMaximumRequiredLevel = Math.Max(0, explicitMaximumRequiredLevel);
+
         var explicitEntries = selectedBase.ModifierPools
             .Select(pool =>
             {
                 exileDataSnapshot.Modifiers.TryGetValue(pool.ModifierId, out var modifier);
                 return (Pool: pool, Modifier: modifier);
             })
-            .Where(entry => string.IsNullOrWhiteSpace(explicitModifierSearchText) ||
-                entry.Pool.ModifierId.Contains(explicitModifierSearchText, StringComparison.OrdinalIgnoreCase) ||
-                entry.Pool.GroupPath.Contains(explicitModifierSearchText, StringComparison.OrdinalIgnoreCase) ||
-                (entry.Modifier != null && ModifierMatches(exileDataSnapshot, entry.Modifier, explicitModifierSearchText)))
+            .Where(entry =>
+                (string.IsNullOrWhiteSpace(explicitModifierSearchText) ||
+                    entry.Pool.ModifierId.Contains(explicitModifierSearchText, StringComparison.OrdinalIgnoreCase) ||
+                    entry.Pool.GroupPath.Contains(explicitModifierSearchText, StringComparison.OrdinalIgnoreCase) ||
+                    (entry.Modifier != null && ModifierMatches(exileDataSnapshot, entry.Modifier, explicitModifierSearchText))) &&
+                (explicitGenerationFilter == "All" ||
+                    (entry.Modifier != null && (explicitGenerationFilter == "Other"
+                        ? entry.Modifier.GenerationType != "prefix" && entry.Modifier.GenerationType != "suffix"
+                        : string.Equals(entry.Modifier.GenerationType, explicitGenerationFilter, StringComparison.OrdinalIgnoreCase)))) &&
+                (explicitMinimumRequiredLevel == 0 || entry.Pool.RequiredLevel >= explicitMinimumRequiredLevel) &&
+                (explicitMaximumRequiredLevel == 0 || entry.Pool.RequiredLevel <= explicitMaximumRequiredLevel))
             .OrderBy(entry => entry.Pool.RequiredLevel)
             .ThenBy(entry => entry.Modifier?.Name ?? entry.Pool.ModifierId, StringComparer.OrdinalIgnoreCase)
             .ToList();
