@@ -489,7 +489,8 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             }
         }
 
-        var canEvaluate = capturedItem != null && selectedCount > 0;
+        var hasAreaTargets = builderItemRarity > 0 || builderPackSize > 0 || builderMonsterEffectiveness > 0 || builderWaystoneDropChance > 0;
+        var canEvaluate = capturedItem != null && (selectedCount > 0 || hasAreaTargets);
         ImGui.BeginDisabled(!canEvaluate);
         if (ImGui.Button("Evaluate captured item##builder"))
         {
@@ -722,7 +723,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         if (!ImGui.BeginTable("builder-waystone-targets", 4, ImGuiTableFlags.SizingStretchSame))
             return;
 
-        DrawWaystoneTarget("Item rarity", ref builderItemRarity);
+        DrawWaystoneTarget("Monster rarity", ref builderItemRarity);
         DrawWaystoneTarget("Pack size", ref builderPackSize);
         DrawWaystoneTarget("Monster effectiveness", ref builderMonsterEffectiveness);
         DrawWaystoneTarget("Waystone drop chance", ref builderWaystoneDropChance);
@@ -840,7 +841,10 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             .Concat(profile.BuilderSuffixIds ?? [])
             .Distinct(StringComparer.Ordinal)
             .ToArray();
-        if (selectedIds.Length == 0)
+        var areaThresholds = CreateWaystoneAreaThresholds(
+            profile.BuilderCategory, profile.BuilderItemRarity, profile.BuilderPackSize,
+            profile.BuilderMonsterEffectiveness, profile.BuilderWaystoneDropChance);
+        if (selectedIds.Length == 0 && areaThresholds == null)
             return false;
 
         var runtime = TryReadCompactRuntimeValues(mods);
@@ -849,7 +853,8 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             BaseId = baseComponent.InternalName ?? string.Empty,
             ExplicitModifierIds = mods.ExplicitMods.Select(entry => entry.name).ToHashSet(StringComparer.Ordinal),
             ImplicitModifierIds = mods.ImplicitMods.Select(entry => entry.name).ToHashSet(StringComparer.Ordinal),
-            ModifierStatValues = BuildModifierStatValues(runtime)
+            ModifierStatValues = BuildModifierStatValues(runtime),
+            AreaValues = BuildWaystoneAreaValues(BuildModifierStatValues(runtime))
         };
 
         var profileOptions = ModFinderModifierCatalog.BuildOptions(exileDataSnapshot, profileBase, "All")
@@ -913,8 +918,9 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         }).ToArray();
 
         var minimum = Math.Clamp(profile.BuilderMinimumMatches, 1, criteria.Length);
-        return ModFinderMatcher.MatchesModifiers(
-            observed, criteria, ModFinderMatchMode.AtLeast, minimum, includeImplicit: false);
+        return ModFinderMatcher.Matches(
+            observed, criteria, ModFinderMatchMode.AtLeast, minimum,
+            includeImplicit: false, areaThresholds);
     }
 
     private string EvaluateBuilderItem(Entity itemEntity, ExileDataBase selectedBase)
@@ -936,10 +942,16 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             BaseId = baseComponent.InternalName ?? string.Empty,
             ExplicitModifierIds = mods.ExplicitMods.Select(entry => entry.name).ToHashSet(StringComparer.Ordinal),
             ImplicitModifierIds = mods.ImplicitMods.Select(entry => entry.name).ToHashSet(StringComparer.Ordinal),
-            ModifierStatValues = BuildModifierStatValues(runtime)
+            ModifierStatValues = BuildModifierStatValues(runtime),
+            AreaValues = BuildWaystoneAreaValues(BuildModifierStatValues(runtime))
         };
 
         var selectedIds = builderSelectedPrefixIds.Concat(builderSelectedSuffixIds).Distinct(StringComparer.Ordinal).ToArray();
+        var areaThresholds = CreateWaystoneAreaThresholds(
+            builderCategory, builderItemRarity, builderPackSize,
+            builderMonsterEffectiveness, builderWaystoneDropChance);
+        if (selectedIds.Length == 0 && areaThresholds == null)
+            return "No match: select at least one modifier or set a Waystone implicit target.";
         var selectedOptions = ModFinderModifierCatalog.BuildOptions(exileDataSnapshot, selectedBase, "All")
             .ToDictionary(option => option.ModifierId, StringComparer.Ordinal);
         var criteria = selectedIds.Select(id =>
@@ -996,11 +1008,54 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             return new ModFinderModifierCriterion(id, thresholds);
         }).ToArray();
 
-        var matches = ModFinderMatcher.MatchesModifiers(
-            observed, criteria, ModFinderMatchMode.AtLeast, builderMinimumMatches);
+        var matches = ModFinderMatcher.Matches(
+            observed, criteria, ModFinderMatchMode.AtLeast, builderMinimumMatches,
+            includeImplicit: true, areaThresholds);
         return matches
-            ? $"MATCH: selected criteria satisfied by {baseComponent.BaseItemName}."
-            : $"NO MATCH: selected criteria are not all satisfied by {baseComponent.BaseItemName}.";
+            ? $"MATCH: selected modifier and Waystone implicit criteria satisfied by {baseComponent.BaseItemName}."
+            : $"NO MATCH: selected modifier or Waystone implicit criteria are not satisfied by {baseComponent.BaseItemName}.";
+    }
+
+    private static ModFinderAreaThresholds? CreateWaystoneAreaThresholds(
+        string? category, int itemRarity, int packSize, int monsterEffectiveness, int waystoneDropChance)
+    {
+        if (!string.Equals(category, "Waystones", StringComparison.OrdinalIgnoreCase) ||
+            itemRarity <= 0 && packSize <= 0 && monsterEffectiveness <= 0 && waystoneDropChance <= 0)
+            return null;
+
+        return new ModFinderAreaThresholds
+        {
+            MinimumItemRarity = itemRarity > 0 ? itemRarity : null,
+            MinimumPackSize = packSize > 0 ? packSize : null,
+            MinimumMonsterEffectiveness = monsterEffectiveness > 0 ? monsterEffectiveness : null,
+            MinimumWaystoneDropChance = waystoneDropChance > 0 ? waystoneDropChance : null
+        };
+    }
+
+    private static ModFinderAreaValues BuildWaystoneAreaValues(
+        IReadOnlyDictionary<string, IReadOnlyDictionary<string, double>> modifierValues)
+    {
+        var totals = new Dictionary<string, double>(StringComparer.Ordinal);
+        foreach (var values in modifierValues.Values)
+        foreach (var pair in values)
+        {
+            var canonicalId = pair.Key
+                .Replace("_+_", "_+%_", StringComparison.Ordinal)
+                .Replace("_-_", "_-%_", StringComparison.Ordinal);
+            if (WaystoneAreaBonusLabels.ContainsKey(canonicalId))
+            {
+                totals.TryGetValue(canonicalId, out var current);
+                totals[canonicalId] = current + pair.Value;
+            }
+        }
+
+        return new ModFinderAreaValues
+        {
+            ItemRarity = totals.GetValueOrDefault("map_item_drop_rarity_+%_final_from_map"),
+            PackSize = totals.GetValueOrDefault("map_pack_size_+%_final_from_map"),
+            MonsterEffectiveness = totals.GetValueOrDefault("map_monster_potency_+%_final_from_map"),
+            WaystoneDropChance = totals.GetValueOrDefault("map_map_item_drop_chance_+%_final_from_map")
+        };
     }
 
     private IReadOnlyDictionary<string, IReadOnlyDictionary<string, double>> BuildModifierStatValues(
