@@ -1150,7 +1150,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         return new ModFinderAreaValues
         {
             ItemRarity = totals.GetValueOrDefault("map_item_drop_rarity_+%_final_from_map"),
-            MonsterRarity = totals.GetValueOrDefault("map_monster_rarity_+%_final_from_map"),
+            MonsterRarity = totals.GetValueOrDefault("map_number_of_magic_and_rare_packs_+%_final_and_rare_monster_modifiers_chance_+%_final_from_map"),
             PackSize = totals.GetValueOrDefault("map_pack_size_+%_final_from_map"),
             MonsterEffectiveness = totals.GetValueOrDefault("map_monster_potency_+%_final_from_map"),
             WaystoneDropChance = totals.GetValueOrDefault("map_map_item_drop_chance_+%_final_from_map")
@@ -3086,7 +3086,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             ["map_pack_size_+%_final_from_map"] = "Pack Size",
             ["map_monster_potency_+%_final_from_map"] = "Monster Effectiveness",
             ["map_item_drop_rarity_+%_final_from_map"] = "Item Rarity",
-            ["map_monster_rarity_+%_final_from_map"] = "Monster Rarity"
+            ["map_number_of_magic_and_rare_packs_+%_final_and_rare_monster_modifiers_chance_+%_final_from_map"] = "Monster Rarity"
         };
 
     private static bool IsWaystoneAggregateBonusLine(string line) =>
