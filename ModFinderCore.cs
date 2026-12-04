@@ -652,7 +652,18 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         CrossBaseGroup = crossBaseGroupSearchText,
         CrossBaseGeneration = crossBaseGenerationFilter,
         CrossBaseDomain = crossBaseDomainFilter,
-        CrossBaseIncludeDomainless = crossBaseIncludeDomainless
+        CrossBaseIncludeDomainless = crossBaseIncludeDomainless,
+        BuilderCategory = builderCategory,
+        BuilderBaseId = builderBaseId,
+        BuilderPrefixIds = builderSelectedPrefixIds.ToList(),
+        BuilderSuffixIds = builderSelectedSuffixIds.ToList(),
+        BuilderTargetValues = new Dictionary<string, int>(builderModifierTargetValues, StringComparer.Ordinal),
+        BuilderMatchMode = builderMatchMode,
+        BuilderMinimumMatches = builderMinimumMatches,
+        BuilderItemRarity = builderItemRarity,
+        BuilderMonsterEffectiveness = builderMonsterEffectiveness,
+        BuilderWaystoneDropChance = builderWaystoneDropChance,
+        BuilderPackSize = builderPackSize
     };
 
     private void ApplySearchProfile(ModFinderSearchProfile profile)
@@ -681,6 +692,22 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         crossBaseGenerationFilter = profile.CrossBaseGeneration ?? "All";
         crossBaseDomainFilter = profile.CrossBaseDomain ?? "All";
         crossBaseIncludeDomainless = profile.CrossBaseIncludeDomainless;
+        builderCategory = profile.BuilderCategory ?? "Waystones";
+        builderBaseId = profile.BuilderBaseId ?? string.Empty;
+        builderSelectedPrefixIds.Clear();
+        builderSelectedPrefixIds.AddRange(profile.BuilderPrefixIds ?? []);
+        builderSelectedSuffixIds.Clear();
+        builderSelectedSuffixIds.AddRange(profile.BuilderSuffixIds ?? []);
+        builderModifierTargetValues.Clear();
+        if (profile.BuilderTargetValues != null)
+            foreach (var pair in profile.BuilderTargetValues)
+                builderModifierTargetValues[pair.Key] = Math.Clamp(pair.Value, 0, 100);
+        builderMatchMode = profile.BuilderMatchMode ?? "AND";
+        builderMinimumMatches = Math.Max(1, profile.BuilderMinimumMatches);
+        builderItemRarity = Math.Clamp(profile.BuilderItemRarity, 0, 300);
+        builderMonsterEffectiveness = Math.Clamp(profile.BuilderMonsterEffectiveness, 0, 300);
+        builderWaystoneDropChance = Math.Clamp(profile.BuilderWaystoneDropChance, 0, 300);
+        builderPackSize = Math.Clamp(profile.BuilderPackSize, 0, 300);
         combinationSearchHasRun = false;
         combinationSearchResults.Clear();
         explicitModifierPage = 0;
