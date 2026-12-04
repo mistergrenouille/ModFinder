@@ -1116,7 +1116,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
 
                 var fallbackValues = new[] { publicValues.value0, publicValues.value1 };
                 var mapped = result.TryGetValue(name, out var existing)
-                    ? new Dictionary<string, double>(existing, StringComparer.Ordinal)
+                    ? existing.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal)
                     : new Dictionary<string, double>(StringComparer.Ordinal);
                 for (var index = 0; index < meaningfulStats.Length; index++)
                 {
