@@ -85,7 +85,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     private string selectedItemClassName = string.Empty;
     private string selectedBaseId = string.Empty;
     private string baseSearchText = string.Empty;
-    private string searchProfileName = "New profile";
+    private string searchProfileName = "New filter";
     private int selectedSearchProfileIndex = -1;
     private string crossBaseModifierSearchText = string.Empty;
     private string crossBaseStatIdSearchText = string.Empty;
@@ -146,6 +146,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     private string builderSelectedImplicitId = string.Empty;
     private string builderMatchMode = "AND";
     private int builderMinimumMatches = 1;
+    private Vector4 builderFilterColor = new(0.27f, 0.55f, 0.95f, 1f);
     private int builderItemRarity = 100;
     private int builderPackSize = 100;
     private int builderMonsterEffectiveness = 100;
@@ -267,8 +268,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     private void DrawSearchBuilderPreview()
     {
         ImGui.TextUnformatted("Search Builder");
-        ImGui.TextWrapped("Enable saved searches to combine their criteria. An item matching any enabled search qualifies.");
-        DrawSearchProfiles();
+        ImGui.TextWrapped("Create category-specific filters. An item matching any enabled filter qualifies.");
         if (exileDataSnapshot == null)
         {
             ImGui.TextUnformatted("Import ExileData before using the builder.");
@@ -305,6 +305,8 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             }
             ImGui.EndTabBar();
         }
+
+        DrawSearchFilters(builderCategory);
 
         // Several internal relic base records share one player-facing name.
         // Present one entry per name and merge their pools so none of the
@@ -419,7 +421,6 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             options);
 
         ImGui.Separator();
-        ImGui.TextUnformatted("6. Matching rules");
         var selectedCount = builderSelectedPrefixIds.Count + builderSelectedSuffixIds.Count;
         var minimum = Math.Clamp(builderMinimumMatches, 1, Math.Max(1, selectedCount));
         ImGui.SetNextItemWidth(90);
@@ -1085,6 +1086,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         Name = name.Trim(),
         IsEnabled = Settings.SearchProfiles.FirstOrDefault(profile =>
             string.Equals(profile.Name, name, StringComparison.OrdinalIgnoreCase))?.IsEnabled ?? false,
+        ColorRgba = PackFilterColor(builderFilterColor),
         ItemClassName = selectedItemClassName,
         BaseId = selectedBaseId,
         ExplicitText = explicitModifierSearchText,
@@ -1149,6 +1151,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         crossBaseDomainFilter = profile.CrossBaseDomain ?? "All";
         crossBaseIncludeDomainless = profile.CrossBaseIncludeDomainless;
         builderCategory = profile.BuilderCategory ?? "Waystones";
+        builderFilterColor = UnpackFilterColor(profile.ColorRgba);
         builderBaseId = profile.BuilderBaseId ?? string.Empty;
         builderSelectedPrefixIds.Clear();
         builderSelectedPrefixIds.AddRange(profile.BuilderPrefixIds ?? []);
@@ -1170,101 +1173,117 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         implicitModifierPage = 0;
     }
 
-    private void DrawSearchProfiles()
+    private static Vector4 UnpackFilterColor(uint packed) => new(
+        (packed & 0xFF) / 255f,
+        ((packed >> 8) & 0xFF) / 255f,
+        ((packed >> 16) & 0xFF) / 255f,
+        ((packed >> 24) & 0xFF) / 255f);
+
+    private static uint PackFilterColor(Vector4 color)
+    {
+        static uint Byte(float value) => (uint)Math.Clamp((int)MathF.Round(value * 255f), 0, 255);
+        return Byte(color.X) | (Byte(color.Y) << 8) | (Byte(color.Z) << 16) | (Byte(color.W) << 24);
+    }
+
+    private void DrawSearchFilters(string category)
     {
         ImGui.Separator();
-        ImGui.TextUnformatted("Saved searches — enable any combination; matches use OR between searches.");
-        ImGui.TextWrapped("Each enabled search is evaluated independently. An item qualifies when it satisfies at least one enabled search.");
-        for (var index = 0; index < Settings.SearchProfiles.Count; index++)
+        ImGui.TextUnformatted($"{category} filters");
+        ImGui.TextWrapped("Filters are saved per category. Enable any combination; an item matching at least one enabled filter qualifies.");
+
+        var categoryFilters = Settings.SearchProfiles
+            .Select((filter, index) => (Filter: filter, Index: index))
+            .Where(entry => string.Equals(entry.Filter.BuilderCategory, category, StringComparison.Ordinal))
+            .ToArray();
+
+        if (categoryFilters.Length == 0)
+            ImGui.TextDisabled("No filters saved for this category yet.");
+
+        foreach (var entry in categoryFilters)
         {
-            var profile = Settings.SearchProfiles[index];
-            var enabled = profile.IsEnabled;
-            if (ImGui.Checkbox($"##profile-enabled-{index}", ref enabled))
+            var filter = entry.Filter;
+            ImGui.PushID($"filter-row-{entry.Index}");
+            var enabled = filter.IsEnabled;
+            if (ImGui.Checkbox("##enabled", ref enabled))
             {
-                profile.IsEnabled = enabled;
+                filter.IsEnabled = enabled;
                 SaveSettings();
             }
             ImGui.SameLine();
-            if (ImGui.Selectable($"{profile.Name}  [{profile.BuilderCategory}]", index == selectedSearchProfileIndex))
+            var color = UnpackFilterColor(filter.ColorRgba);
+            ImGui.ColorButton("##filter-color", color, ImGuiColorEditFlags.NoTooltip | ImGuiColorEditFlags.NoDragDrop, new Vector2(22, 18));
+            ImGui.SameLine();
+            ImGui.TextUnformatted(filter.Name);
+            ImGui.SameLine();
+            if (ImGui.SmallButton("Edit"))
             {
-                selectedSearchProfileIndex = index;
-                searchProfileName = profile.Name;
+                selectedSearchProfileIndex = entry.Index;
+                searchProfileName = filter.Name;
+                ApplySearchProfile(filter);
             }
+            ImGui.PopID();
         }
-        ImGui.SetNextItemWidth(260);
-        ImGui.InputText("Profile name", ref searchProfileName, 100);
 
-        if (ImGui.Button("Save as new profile"))
+        ImGui.Separator();
+        ImGui.SetNextItemWidth(240);
+        ImGui.InputText("Filter name", ref searchProfileName, 100);
+        ImGui.SameLine();
+        ImGui.ColorEdit4("Highlight color", ref builderFilterColor,
+            ImGuiColorEditFlags.NoInputs | ImGuiColorEditFlags.NoAlpha);
+
+        if (ImGui.Button("Save filter"))
         {
             var name = searchProfileName.Trim();
             if (name.Length > 0)
             {
-                var existing = Settings.SearchProfiles.FindIndex(profile =>
-                    string.Equals(profile.Name, name, StringComparison.OrdinalIgnoreCase));
-                if (existing >= 0)
-                    Settings.SearchProfiles[existing] = CaptureSearchProfile(name);
-                else
-                    Settings.SearchProfiles.Add(CaptureSearchProfile(name));
-                selectedSearchProfileIndex = Settings.SearchProfiles.FindIndex(profile => profile.Name == name);
+                var filter = CaptureSearchProfile(name);
+                filter.BuilderCategory = category;
+                filter.IsEnabled = false;
+                Settings.SearchProfiles.Add(filter);
+                selectedSearchProfileIndex = Settings.SearchProfiles.Count - 1;
                 SaveSettings();
             }
         }
 
-        ImGui.SameLine();
-        if (ImGui.Button("Update selected") &&
+        var editingCurrentCategoryFilter =
             selectedSearchProfileIndex >= 0 &&
-            selectedSearchProfileIndex < Settings.SearchProfiles.Count)
+            selectedSearchProfileIndex < Settings.SearchProfiles.Count &&
+            string.Equals(Settings.SearchProfiles[selectedSearchProfileIndex].BuilderCategory, category, StringComparison.Ordinal);
+
+        ImGui.SameLine();
+        ImGui.BeginDisabled(!editingCurrentCategoryFilter);
+        if (ImGui.Button("Save changes"))
         {
             var existing = Settings.SearchProfiles[selectedSearchProfileIndex];
-            var name = string.IsNullOrWhiteSpace(searchProfileName) ? existing.Name : searchProfileName.Trim();
-            var duplicate = Settings.SearchProfiles.FindIndex(profile =>
-                !ReferenceEquals(profile, existing) &&
-                string.Equals(profile.Name, name, StringComparison.OrdinalIgnoreCase));
-            if (duplicate < 0)
+            var name = searchProfileName.Trim();
+            if (name.Length > 0)
             {
-                existing = CaptureSearchProfile(name);
-                Settings.SearchProfiles[selectedSearchProfileIndex] = existing;
-                SaveSettings();
-            }
-        }
-
-        ImGui.SetNextItemWidth(320);
-        var preview = selectedSearchProfileIndex >= 0 && selectedSearchProfileIndex < Settings.SearchProfiles.Count
-            ? Settings.SearchProfiles[selectedSearchProfileIndex].Name
-            : "Select a saved profile";
-        if (ImGui.BeginCombo("Saved profile", preview))
-        {
-            for (var index = 0; index < Settings.SearchProfiles.Count; index++)
-            {
-                var profile = Settings.SearchProfiles[index];
-                var selected = index == selectedSearchProfileIndex;
-                if (ImGui.Selectable($"{profile.Name}##profile-{index}", selected))
+                var duplicate = Settings.SearchProfiles.FindIndex((filter, index) =>
+                    index != selectedSearchProfileIndex &&
+                    string.Equals(filter.BuilderCategory, category, StringComparison.Ordinal) &&
+                    string.Equals(filter.Name, name, StringComparison.OrdinalIgnoreCase));
+                if (duplicate < 0)
                 {
-                    selectedSearchProfileIndex = index;
-                    searchProfileName = profile.Name;
+                    var updated = CaptureSearchProfile(name);
+                    updated.BuilderCategory = category;
+                    updated.IsEnabled = existing.IsEnabled;
+                    Settings.SearchProfiles[selectedSearchProfileIndex] = updated;
+                    SaveSettings();
                 }
-                if (selected) ImGui.SetItemDefaultFocus();
             }
-            ImGui.EndCombo();
         }
+        ImGui.EndDisabled();
 
         ImGui.SameLine();
-        if (ImGui.Button("Load profile") &&
-            selectedSearchProfileIndex >= 0 &&
-            selectedSearchProfileIndex < Settings.SearchProfiles.Count)
-        {
-            ApplySearchProfile(Settings.SearchProfiles[selectedSearchProfileIndex]);
-        }
-        ImGui.SameLine();
-        if (ImGui.Button("Delete profile") &&
-            selectedSearchProfileIndex >= 0 &&
-            selectedSearchProfileIndex < Settings.SearchProfiles.Count)
+        ImGui.BeginDisabled(!editingCurrentCategoryFilter);
+        if (ImGui.Button("Delete filter"))
         {
             Settings.SearchProfiles.RemoveAt(selectedSearchProfileIndex);
             selectedSearchProfileIndex = -1;
+            searchProfileName = "New filter";
             SaveSettings();
         }
-        ImGui.Text($"Saved profiles: {Settings.SearchProfiles.Count:N0}");
+        ImGui.EndDisabled();
     }
 
     private void DrawModBrowser()
