@@ -25,6 +25,7 @@ public sealed class ModFinderSearchProfile
     public bool ExplicitMatchAllStatIds { get; set; } = true;
     public string ExplicitGeneration { get; set; } = "All";
     public string ExplicitDomain { get; set; } = "All";
+    public bool IncludeDomainlessExplicitModifiers { get; set; }
     public int ExplicitMinimumLevel { get; set; }
     public int ExplicitMaximumLevel { get; set; }
 
