@@ -337,7 +337,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             ImGui.EndCombo();
         }
 
-        ImGui.TextWrapped($"Selected: {selectedBase.Name} | {selectedBase.ModifierPools.Count:N0} explicit pool entries | {selectedBase.ImplicitModifierIds.Count:N0} implicits");
+        ImGui.TextWrapped($"Selected: {selectedBase.Name} | class: {selectedBase.ItemClassName} ({selectedBase.ItemClassId}) | {selectedBase.ModifierPools.Count:N0} explicit pool entries | {selectedBase.ImplicitModifierIds.Count:N0} implicits");
         var explicitModifiers = selectedBase.ModifierPools
             .Select(pool => pool.ModifierId)
             .Distinct(StringComparer.Ordinal)
@@ -461,11 +461,11 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             ImGui.TextWrapped($"{modifier.Name} | required level {modifier.RequiredLevel} | {modifier.GenerationType}");
             var target = builderModifierTargetValues.TryGetValue(id, out var value) ? value : 50;
             ImGui.SetNextItemWidth(260);
-            if (ImGui.SliderInt("Target value##builder", ref target, 0, 100))
+            if (ImGui.SliderInt("Target roll (%)##builder", ref target, 0, 100))
                 builderModifierTargetValues[id] = target;
             ImGui.SameLine();
             ImGui.SetNextItemWidth(90);
-            if (ImGui.InputInt("##builder-target-value", ref target, 0, 0))
+            if (ImGui.InputInt("##builder-target-roll", ref target, 0, 0))
                 builderModifierTargetValues[id] = Math.Clamp(target, 0, 100);
             ImGui.SameLine();
             if (ImGui.SmallButton("Remove##builder"))
