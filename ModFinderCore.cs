@@ -86,7 +86,6 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     private string explicitGroupSearchText = string.Empty;
     private bool requireAllStatIds = true;
     private string comparisonBaseId = string.Empty;
-    private bool showBaseComparison;
     private string implicitModifierSearchText = string.Empty;
     private string explicitGenerationFilter = "All";
     private string explicitDomainFilter = "All";
@@ -563,6 +562,12 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .OrderBy(domain => domain, StringComparer.OrdinalIgnoreCase)
             .ToList();
+        if (explicitDomainFilter != "All" &&
+            !availableDomains.Contains(explicitDomainFilter, StringComparer.OrdinalIgnoreCase))
+        {
+            explicitDomainFilter = "All";
+            explicitModifierPage = 0;
+        }
         ImGui.SetNextItemWidth(130);
         if (ImGui.BeginCombo("Domain", explicitDomainFilter))
         {
