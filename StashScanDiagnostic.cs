@@ -82,16 +82,13 @@ internal sealed class StashScanDiagnostic
 
         // StashUtility's active-tab heuristic checks visible UI structure first.
         // If structural detection yields no candidate, use its visible-child fallback.
-        var activeIndex = detected.Count > 0 ? detected[0].Index : -1;
-        if (activeIndex < 0)
+        var activeIndex = -1;
+        for (var i = 0; i < tabs.Length; i++)
         {
-            for (var i = 0; i < tabs.Length; i++)
+            if (tabs[i] != IntPtr.Zero && IsElementVisible(tabs[i]))
             {
-                if (tabs[i] != IntPtr.Zero && IsElementVisible(tabs[i]))
-                {
-                    activeIndex = i;
-                    break;
-                }
+                activeIndex = i;
+                break;
             }
         }
 
@@ -205,6 +202,34 @@ internal sealed class StashScanDiagnostic
             catch { }
         }
         return string.Empty;
+    }
+
+    public int DiscoverActiveTabIndex(IntPtr leftPanel)
+    {
+        var candidatePaths = new[]
+        {
+            new[] { 3, 0, 0, 0, 2 },
+            new[] { 2, 0, 0, 0, 1, 1 },
+            new[] { 2, 0, 0, 0, 0, 1, 1 }
+        };
+
+        foreach (var path in candidatePaths)
+        {
+            try
+            {
+                var container = ResolvePath(leftPanel, path);
+                if (container == IntPtr.Zero || !IsElementVisible(container))
+                    continue;
+
+                var data = ReadMemory<UiElementBaseOffset>(container);
+                var tabs = ReadVector<IntPtr>(data.ChildrensPtr);
+                for (var i = 0; i < tabs.Length; i++)
+                    if (tabs[i] != IntPtr.Zero && IsElementVisible(tabs[i]))
+                        return i;
+            }
+            catch { }
+        }
+        return -1;
     }
 
     private static string TypeFromText(string value)
