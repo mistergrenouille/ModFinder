@@ -1568,7 +1568,26 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         }
 
         if (hovered.TryGetComponent<ObjectMagicProperties>(out var magicProperties))
+        {
             displayedGroups += DrawLiveModGroup("Object magic properties", magicProperties.Mods);
+
+            // GameHelper's ObjectMagicProperties.ModStats is populated from the
+            // item's StatsFromMods vector. These are item-level aggregate stat
+            // values, not a per-modifier breakdown; keep them separate from the
+            // modifier tuples and ExileData stat ranges above.
+            if (magicProperties.ModStats.Count > 0 &&
+                ImGui.TreeNode($"Runtime stats from this item's mods ({magicProperties.ModStats.Count})"))
+            {
+                ImGui.TextWrapped("Raw GameHelper2 stat keys and values read from this item's StatsFromMods data. These values are not attributed to individual modifiers.");
+                foreach (var stat in magicProperties.ModStats.OrderBy(entry => entry.Key.ToString(), StringComparer.Ordinal))
+                    ImGui.BulletText($"{stat.Key} = {stat.Value}");
+                ImGui.TreePop();
+            }
+            else if (magicProperties.ModStats.Count == 0)
+            {
+                ImGui.TextUnformatted("No item-level StatsFromMods entries exposed by ObjectMagicProperties.");
+            }
+        }
 
         if (displayedGroups == 0)
             ImGui.TextUnformatted("GameHelper2 did not expose any modifier groups for this item.");
