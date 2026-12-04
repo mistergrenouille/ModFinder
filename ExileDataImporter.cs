@@ -839,11 +839,305 @@ public sealed class ExileDataSnapshot
     public IReadOnlyDictionary<string, JsonObject> StatTranslations { get; }
     public IReadOnlyDictionary<string, JsonObject> StatValueHandlers { get; }
 
+    public int BasesWithModifierPools => Bases.Values.Count(itemBase => itemBase.ModifierPools.Count > 0);
+    public int BasesWithoutModifierPools => Bases.Count - BasesWithModifierPools;
+    public int ImplicitReferenceCount => Bases.Values.Sum(itemBase => itemBase.ImplicitModifierIds.Count);
+    public int UnresolvedExplicitModifierReferences =>
+        ModifierPools.Count(pool => !Modifiers.ContainsKey(pool.ModifierId));
+    public int UnresolvedImplicitModifierReferences =>
+        Bases.Values.Sum(itemBase => itemBase.ImplicitModifierIds.Count(id => !Modifiers.ContainsKey(id)));
+
+    internal ExileDataSnapshot(
+        string gameVersion,
+        DateTimeOffset importedAt,
+        IReadOnlyDictionary<string, ExileDataBase> bases,
+        IReadOnlyDictionary<string, ExileDataModifier> modifiers,
+        IReadOnlyList<ExileDataModifierPool> modifierPools,
+        IReadOnlyDictionary<string, JsonObject> itemClasses,
+        IReadOnlyDictionary<string, JsonObject> stats,
+        IReadOnlyDictionary<string, JsonObject> tags,
+        IReadOnlyDictionary<string, JsonObject> tagDetails,
+        IReadOnlyDictionary<string, JsonObject> statTranslations,
+        IReadOnlyDictionary<string, JsonObject> statValueHandlers)
+    {
+        GameVersion = gameVersion;
+        ImportedAt = importedAt;
+        Bases = bases;
+        Modifiers = modifiers;
+        ModifierPools = modifierPools;
+        ItemClasses = itemClasses;
+        Stats = stats;
+        Tags = tags;
+        TagDetails = tagDetails;
+        StatTranslations = statTranslations;
+        StatValueHandlers = statValueHandlers;
+    }
+
+    /// <summary>
+    /// Renders stat ids with ExileData English descriptions. Unknown translations
+    /// remain visible as raw stat ids and ranges.
+    /// </summary>
+    public IReadOnlyList<string> FormatModifierStats(ExileDataModifier modifier)
+    {
+        var lines = new List<string>();
+        if (modifier.Raw["stats"] is not JsonArray statsArray)
+            return lines;
+
+        var statsById = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
+        foreach (var statNode in statsArray)
+        {
+            if (statNode is JsonObject stat &&
+                stat["id"] is JsonValue idNode &&
+                idNode.TryGetValue<string>(out var id) &&
+                !string.IsNullOrWhiteSpace(id) &&
+                !statsById.ContainsKey(id))
+                statsById[id] = stat;
+        }
+
+        var renderedIds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var stat in statsArray.OfType<JsonObject>())
+        {
+            var statId = ReadString(stat, "id");
+            if (string.IsNullOrWhiteSpace(statId) || !renderedIds.Add(statId))
+                continue;
+
+            if (!StatTranslations.TryGetValue(statId, out var translation))
+            {
+                lines.Add($"Untranslated stat: {statId}{FormatRawRange(SafeReadNumber(stat["min"]), SafeReadNumber(stat["max"]))}");
+                continue;
+            }
+
+            var translationIds = ReadStringArray(translation["ids"]);
+            if (translationIds.Count > 1)
+            {
+                if (translationIds.All(statsById.ContainsKey))
+                {
+                    var groupedStats = translationIds.Select(id => statsById[id]).ToArray();
+                    var groupedLine = RenderTranslation(translation, groupedStats);
+                    if (!string.IsNullOrWhiteSpace(groupedLine))
+                    {
+                        lines.Add(groupedLine);
+                        foreach (var id in translationIds)
+                            renderedIds.Add(id);
+                        continue;
+                    }
+                }
+
+                lines.Add($"Grouped stat translation unavailable: {string.Join(", ", translationIds)}");
+                continue;
+            }
+
+            var line = RenderTranslation(translation, [stat]);
+            lines.Add(line ?? $"Untranslated stat: {statId}{FormatRawRange(SafeReadNumber(stat["min"]), SafeReadNumber(stat["max"]))}");
+        }
+
+        return lines;
+    }
+
+    private string? RenderTranslation(JsonObject translation, IReadOnlyList<JsonObject> statValues)
+    {
+        if (translation["English"] is not JsonArray variants)
+            return null;
+
+        var mins = statValues.Select(stat => SafeReadNumber(stat["min"])).ToArray();
+        var maxs = statValues.Select(stat => SafeReadNumber(stat["max"])).ToArray();
+
+        foreach (var variantNode in variants)
+        {
+            if (variantNode is not JsonObject variant ||
+                variant["string"] is not JsonValue stringNode ||
+                !stringNode.TryGetValue<string>(out var template) ||
+                string.IsNullOrWhiteSpace(template))
+                continue;
+
+            if (!ConditionsMatch(variant["condition"], mins, maxs))
+                continue;
+
+            var formats = ReadNestedStringArray(variant["format"]);
+            var handlers = ReadNestedStringArray(variant["index_handlers"]);
+            var rendered = template;
+
+            for (var index = 0; index < statValues.Count; index++)
+            {
+                var format = index < formats.Count ? formats[index].FirstOrDefault() ?? "#" : "#";
+                var indexHandlers = index < handlers.Count ? handlers[index] : [];
+                var value = FormatStatRange(mins[index], maxs[index], format, indexHandlers);
+                rendered = rendered.Replace("{" + index.ToString(CultureInfo.InvariantCulture) + "}", value, StringComparison.Ordinal);
+            }
+
+            return ReplaceMarkup(rendered);
+        }
+
+        return null;
+    }
+
+    private bool ConditionsMatch(JsonNode? conditionsNode, IReadOnlyList<double?> mins, IReadOnlyList<double?> maxs)
+    {
+        if (conditionsNode is not JsonArray conditions || conditions.Count == 0)
+            return true;
+
+        for (var index = 0; index < conditions.Count && index < mins.Count; index++)
+        {
+            if (conditions[index] is not JsonObject condition)
+                continue;
+
+            bool Matches(double? value)
+            {
+                if (!value.HasValue)
+                    return true;
+
+                var matches = true;
+                var lower = SafeReadNumber(condition["min"]);
+                var upper = SafeReadNumber(condition["max"]);
+                if (lower.HasValue && value.Value < lower.Value) matches = false;
+                if (upper.HasValue && value.Value > upper.Value) matches = false;
+
+                if (condition["negated"] is JsonValue negatedNode &&
+                    negatedNode.TryGetValue<bool>(out var negated) && negated)
+                    matches = !matches;
+
+                return matches;
+            }
+
+            if (!Matches(mins[index]) || !Matches(maxs[index]))
+                return false;
+        }
+
+        return true;
+    }
+
+    private string FormatStatRange(double? min, double? max, string format, IReadOnlyList<string> handlerNames)
+    {
+        var (precision, fixedPrecision) = GetHandlerPrecision(handlerNames);
+        var formattedMin = min.HasValue
+            ? FormatStatValue(ApplyHandlers(min.Value, handlerNames), format, precision, fixedPrecision)
+            : null;
+        var formattedMax = max.HasValue
+            ? FormatStatValue(ApplyHandlers(max.Value, handlerNames), format, precision, fixedPrecision)
+            : null;
+
+        if (formattedMin == null) return formattedMax ?? string.Empty;
+        if (formattedMax == null || formattedMin == formattedMax) return formattedMin;
+        return $"{formattedMin} to {formattedMax}";
+    }
+
+    private (int? Precision, bool Fixed) GetHandlerPrecision(IReadOnlyList<string> handlerNames)
+    {
+        int? precision = null;
+        var fixedPrecision = false;
+
+        foreach (var handlerName in handlerNames)
+        {
+            if (!StatValueHandlers.TryGetValue(handlerName, out var handler))
+                continue;
+
+            var handlerPrecision = SafeReadNumber(handler["precision"]);
+            if (handlerPrecision.HasValue)
+                precision = Math.Clamp((int)handlerPrecision.Value, 0, 8);
+
+            if (handler["fixed"] is JsonValue fixedNode &&
+                fixedNode.TryGetValue<bool>(out var fixedValue))
+                fixedPrecision = fixedValue;
+        }
+
+        return (precision, fixedPrecision);
+    }
+
+    private double ApplyHandlers(double value, IReadOnlyList<string> handlerNames)
+    {
+        foreach (var handlerName in handlerNames)
+        {
+            if (!StatValueHandlers.TryGetValue(handlerName, out var handler))
+                continue;
+
+            var type = ReadString(handler, "type");
+            if (type is "noop" or "string" or "relational")
+                continue;
+
+            var addend = SafeReadNumber(handler["addend"]);
+            var multiplier = SafeReadNumber(handler["multiplier"]);
+            var divisor = SafeReadNumber(handler["divisor"]);
+
+            if (addend.HasValue) value += addend.Value;
+            if (multiplier.HasValue) value *= multiplier.Value;
+            if (divisor.HasValue && divisor.Value != 0) value /= divisor.Value;
+        }
+
+        return value;
+    }
+
+    private static string FormatStatValue(double value, string format, int? precision, bool fixedPrecision)
+    {
+        if (string.Equals(format, "ignore", StringComparison.OrdinalIgnoreCase))
+            return string.Empty;
+
+        var numberFormat = precision.HasValue
+            ? fixedPrecision
+                ? "F" + precision.Value.ToString(CultureInfo.InvariantCulture)
+                : precision.Value == 0 ? "0" : "0." + new string('#', precision.Value)
+            : "0.########";
+
+        var number = value.ToString(numberFormat, CultureInfo.InvariantCulture);
+        return format.Contains("+#", StringComparison.Ordinal) && value >= 0 ? "+" + number : number;
+    }
+
+    private static string FormatRawRange(double? min, double? max)
+    {
+        if (min.HasValue && max.HasValue)
+            return min.Value == max.Value
+                ? $" ({min.Value.ToString(CultureInfo.InvariantCulture)})"
+                : $" ({min.Value.ToString(CultureInfo.InvariantCulture)} to {max.Value.ToString(CultureInfo.InvariantCulture)})";
+        if (min.HasValue) return $" (min {min.Value.ToString(CultureInfo.InvariantCulture)})";
+        if (max.HasValue) return $" (max {max.Value.ToString(CultureInfo.InvariantCulture)})";
+        return string.Empty;
+    }
+
+    private static IReadOnlyList<IReadOnlyList<string>> ReadNestedStringArray(JsonNode? node)
+    {
+        if (node is not JsonArray array)
+            return [];
+
+        var result = new List<IReadOnlyList<string>>();
+        foreach (var item in array)
+        {
+            if (item is JsonArray nested)
+                result.Add(nested.Select(ReadStringValue).Where(value => value != null).Cast<string>().ToArray());
+            else
+            {
+                var value = ReadStringValue(item);
+                result.Add(value == null ? [] : [value]);
+            }
+        }
+
+        return result;
+    }
+
+    private static string? ReadStringValue(JsonNode? node) =>
+        node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+
+    private static double? SafeReadNumber(JsonNode? node)
+    {
+        if (node is not JsonValue)
+            return null;
+
+        return double.TryParse(node.ToJsonString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var value)
+            ? value
+            : null;
+    }
+
     private static string? ReadString(JsonObject obj, string key) =>
         obj[key] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
 
+    private static IReadOnlyList<string> ReadStringArray(JsonNode? node)
+    {
+        if (node is not JsonArray array)
+            return [];
+
+        return array.Select(ReadStringValue).Where(value => value != null).Cast<string>().ToArray();
+    }
+
     private static string ReplaceMarkup(string text) =>
-        Regex.Replace(text, @"\[([^|\]]+)\|([^\]]+)\]", "$2");
+        Regex.Replace(text, @"\\[([^|\\]]+)\\|([^\\]]+)\\]", "$2");
 
     public IEnumerable<ExileDataModifier> GetExplicitModifiers(string baseId)
     {
