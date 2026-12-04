@@ -884,34 +884,58 @@ public sealed class ExileDataSnapshot
         if (modifier.Raw["stats"] is not JsonArray statsArray)
             return lines;
 
+        var statsById = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
         foreach (var statNode in statsArray)
         {
-            if (statNode is not JsonObject stat)
+            if (statNode is JsonObject stat &&
+                stat["id"] is JsonValue idNode &&
+                idNode.TryGetValue<string>(out var id) &&
+                !string.IsNullOrWhiteSpace(id) &&
+                !statsById.ContainsKey(id))
+                statsById[id] = stat;
+        }
+
+        var renderedIds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var stat in statsArray.OfType<JsonObject>())
+        {
+            var statId = ReadString(stat, "id");
+            if (string.IsNullOrWhiteSpace(statId) || !renderedIds.Add(statId))
                 continue;
 
-            var statId = GetString(stat, "id");
-            if (string.IsNullOrWhiteSpace(statId))
-                continue;
-
-            var min = ReadNumber(stat["min"]);
-            var max = ReadNumber(stat["max"]);
             if (!StatTranslations.TryGetValue(statId, out var translation))
             {
-                lines.Add($"Untranslated stat: {statId}{FormatRawRange(min, max)}");
+                lines.Add($"Untranslated stat: {statId}{FormatRawRange(ReadNumber(stat["min"]), ReadNumber(stat["max"]))}");
                 continue;
             }
 
-            var rendered = RenderTranslation(translation, statId, min, max);
-            lines.Add(rendered ?? $"Untranslated stat: {statId}{FormatRawRange(min, max)}");
+            var translationIds = ReadStringArray(translation["ids"]);
+            if (translationIds.Count > 1 && translationIds.All(statsById.ContainsKey))
+            {
+                var groupedStats = translationIds.Select(id => statsById[id]).ToArray();
+                var groupedLine = RenderTranslation(translation, groupedStats);
+                if (!string.IsNullOrWhiteSpace(groupedLine))
+                {
+                    lines.Add(groupedLine);
+                    foreach (var id in translationIds)
+                        renderedIds.Add(id);
+                    continue;
+                }
+            }
+
+            var line = RenderTranslation(translation, [stat]);
+            lines.Add(line ?? $"Untranslated stat: {statId}{FormatRawRange(ReadNumber(stat["min"]), ReadNumber(stat["max"]))}");
         }
 
         return lines;
     }
 
-    private string? RenderTranslation(JsonObject translation, string statId, double? min, double? max)
+    private string? RenderTranslation(JsonObject translation, IReadOnlyList<JsonObject> statValues)
     {
         if (translation["English"] is not JsonArray variants)
             return null;
+
+        var mins = statValues.Select(stat => ReadNumber(stat["min"])).ToArray();
+        var maxs = statValues.Select(stat => ReadNumber(stat["max"])).ToArray();
 
         foreach (var variantNode in variants)
         {
@@ -921,52 +945,60 @@ public sealed class ExileDataSnapshot
                 string.IsNullOrWhiteSpace(template))
                 continue;
 
-            if (!ConditionsMatch(variant["condition"], min, max))
+            if (!ConditionsMatch(variant["condition"], mins, maxs))
                 continue;
 
             var formats = ReadNestedStringArray(variant["format"]);
             var handlers = ReadNestedStringArray(variant["index_handlers"]);
             var rendered = template;
 
-            // A translation entry can describe multiple stat ids. For a single
-            // stat in this modifier, index zero is the matching value placeholder.
-            var formatted = FormatStatRange(min, max, formats.FirstOrDefault() ?? "#", handlers.FirstOrDefault() ?? []);
-            rendered = rendered.Replace("{0}", formatted, StringComparison.Ordinal);
-            rendered = ReplaceMarkup(rendered);
-            return rendered;
+            for (var index = 0; index < statValues.Count; index++)
+            {
+                var format = index < formats.Count ? formats[index].FirstOrDefault() ?? "#" : "#";
+                var indexHandlers = index < handlers.Count ? handlers[index] : [];
+                var value = FormatStatRange(mins[index], maxs[index], format, indexHandlers);
+                rendered = rendered.Replace("{" + index.ToString(CultureInfo.InvariantCulture) + "}", value, StringComparison.Ordinal);
+            }
+
+            return ReplaceMarkup(rendered);
         }
 
         return null;
     }
 
-    private bool ConditionsMatch(JsonNode? conditionsNode, double? min, double? max)
+    private bool ConditionsMatch(JsonNode? conditionsNode, IReadOnlyList<double?> mins, IReadOnlyList<double?> maxs)
     {
         if (conditionsNode is not JsonArray conditions || conditions.Count == 0)
             return true;
 
-        var condition = conditions[0] as JsonObject;
-        if (condition == null)
-            return true;
-
-        bool Matches(double? value)
+        for (var index = 0; index < conditions.Count && index < mins.Count; index++)
         {
-            if (!value.HasValue)
-                return true;
+            if (conditions[index] is not JsonObject condition)
+                continue;
 
-            var matches = true;
-            var lower = ReadNumber(condition["min"]);
-            var upper = ReadNumber(condition["max"]);
-            if (lower.HasValue && value.Value < lower.Value) matches = false;
-            if (upper.HasValue && value.Value > upper.Value) matches = false;
+            bool Matches(double? value)
+            {
+                if (!value.HasValue)
+                    return true;
 
-            if (condition["negated"] is JsonValue negatedNode &&
-                negatedNode.TryGetValue<bool>(out var negated) && negated)
-                matches = !matches;
+                var matches = true;
+                var lower = ReadNumber(condition["min"]);
+                var upper = ReadNumber(condition["max"]);
+                if (lower.HasValue && value.Value < lower.Value) matches = false;
+                if (upper.HasValue && value.Value > upper.Value) matches = false;
 
-            return matches;
+                if (condition["negated"] is JsonValue negatedNode &&
+                    negatedNode.TryGetValue<bool>(out var negated) && negated)
+                    matches = !matches;
+
+                return matches;
+            }
+
+            if (!Matches(mins[index]) || !Matches(maxs[index]))
+                return false;
         }
 
-        return Matches(min) && Matches(max);
+        return true;
     }
 
     private string FormatStatRange(double? min, double? max, string format, IReadOnlyList<string> handlerNames)
