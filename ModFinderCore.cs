@@ -1551,6 +1551,11 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                     var max = stat["max"]?.ToString() ?? "?";
                     ImGui.BulletText($"Stat {statIndex + 1}: {statId} [{min}–{max}]");
                 }
+
+                ImGui.TextUnformatted("Translated modifier text using runtime values:");
+                foreach (var line in exileDataSnapshot.FormatModifierStats(exileModifier, values))
+                    ImGui.BulletText(line);
+
                 ImGui.Unindent();
             }
             else
