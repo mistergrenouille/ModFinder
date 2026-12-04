@@ -634,7 +634,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             if (root == IntPtr.Zero)
             {
                 cachedActiveStashTabIndex = -1;
-                return;
+                return cachedActiveStashTabIndex;
             }
 
             var scanner = new StashScanDiagnostic(handle);
