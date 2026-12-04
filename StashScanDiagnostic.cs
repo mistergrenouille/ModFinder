@@ -31,7 +31,7 @@ internal sealed class StashScanDiagnostic
     public int NodesScanned { get; private set; }
     public string Status { get; private set; } = "Not run.";
 
-    public sealed record StashTabInfo(int Index, string Type, bool IsActive);
+    public sealed record StashTabInfo(int Index, string Type, string Name, bool IsActive);
 
     /// <summary>
     /// Enumerates stash-tab slots using the same UI paths and active-tab structure
@@ -100,9 +100,31 @@ internal sealed class StashScanDiagnostic
         {
             if (tabs[i] == IntPtr.Zero) continue;
             var type = detected.FirstOrDefault(entry => entry.Index == i).Type ?? "Unknown";
-            result.Add(new StashTabInfo(i, type, i == activeIndex));
+            var name = ReadTabName(tabs[i]);
+            result.Add(new StashTabInfo(i, type, name, i == activeIndex));
         }
         return result;
+    }
+
+    private string ReadTabName(IntPtr tab)
+    {
+        try
+        {
+            var data = ReadMemory<UiElementBaseOffset>(tab);
+            var id = ReadStdWString(data.StringIdPtr).Trim();
+            // StringId is useful when GameHelper exposes a meaningful label, but
+            // many stash tab nodes only have generic/empty UI identifiers.
+            if (string.IsNullOrWhiteSpace(id) ||
+                id.Equals("Root", StringComparison.OrdinalIgnoreCase) ||
+                id.Equals("Tab", StringComparison.OrdinalIgnoreCase))
+                return string.Empty;
+
+            return id;
+        }
+        catch
+        {
+            return string.Empty;
+        }
     }
 
     private string DetectTabType(IntPtr tab)
