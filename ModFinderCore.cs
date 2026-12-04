@@ -171,6 +171,14 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     private int builderWaystoneDropChance = 0;
     private string? uiRenderError;
 
+    // Stash tab discovery is cached; it is refreshed on demand and polled lightly
+    // while filters are evaluated so category matching is gated by the active tab.
+    private List<StashScanDiagnostic.StashTabInfo> availableStashTabs = [];
+    private DateTime nextStashTabRefreshUtc = DateTime.MinValue;
+    private int cachedActiveStashTabIndex = -1;
+    private DateTime nextActiveStashTabPollUtc = DateTime.MinValue;
+    private string stashTabDiscoveryStatus = "Press Refresh to list stash tabs.";
+
     public override string GetDescription() =>
         "Mod Finder diagnostic: inspect UI nodes and GameHelper runtime object wrappers.";
 
@@ -322,6 +330,8 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             }
             ImGui.EndTabBar();
         }
+
+        DrawCategoryStashTabSelector(builderCategory);
 
         DrawSearchFilters(builderCategory);
 
@@ -514,6 +524,145 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         if (!string.IsNullOrWhiteSpace(builderLastEvaluation))
             ImGui.TextWrapped(builderLastEvaluation);
         ImGui.TextWrapped("This evaluates one captured item only. It does not search the stash or inventory automatically.");
+    }
+
+    private void DrawCategoryStashTabSelector(string category)
+    {
+        ImGui.Separator();
+        ImGui.TextUnformatted("Stash tabs");
+        ImGui.TextWrapped("Select one or more stash tabs for this category. Filters only evaluate items while one of the selected tabs is active.");
+
+        if (!Settings.CategoryStashTabIndices.TryGetValue(category, out var selectedTabs))
+        {
+            selectedTabs = [];
+            Settings.CategoryStashTabIndices[category] = selectedTabs;
+        }
+
+        if (ImGui.Button($"Refresh stash tabs##{category}"))
+            RefreshAvailableStashTabs();
+
+        ImGui.SameLine();
+        ImGui.TextDisabled(stashTabDiscoveryStatus);
+
+        if (availableStashTabs.Count == 0)
+        {
+            ImGui.TextDisabled("No stash tabs discovered yet. Open the stash, then refresh.");
+            return;
+        }
+
+        foreach (var tab in availableStashTabs)
+        {
+            ImGui.PushID($"{category}-stash-tab-{tab.Index}");
+            var selected = selectedTabs.Contains(tab.Index);
+            var label = $"Tab {tab.Index + 1} ({tab.Type})";
+            if (ImGui.Checkbox(label, ref selected))
+            {
+                if (selected && !selectedTabs.Contains(tab.Index))
+                    selectedTabs.Add(tab.Index);
+                else if (!selected)
+                    selectedTabs.Remove(tab.Index);
+                selectedTabs.Sort();
+                SaveSettings();
+            }
+            if (tab.IsActive)
+            {
+                ImGui.SameLine();
+                ImGui.TextColored(new Vector4(0.35f, 0.9f, 0.45f, 1f), "ACTIVE");
+            }
+            ImGui.PopID();
+        }
+
+        if (selectedTabs.Count == 0)
+            ImGui.TextColored(new Vector4(1f, 0.75f, 0.25f, 1f), "No tabs selected — this category is disabled for live evaluation.");
+    }
+
+    private void RefreshAvailableStashTabs()
+    {
+        try
+        {
+            if (handle == null)
+                InitializeReader();
+            if (handle == null)
+            {
+                stashTabDiscoveryStatus = "Game memory reader unavailable.";
+                return;
+            }
+
+            var root = GetRoot();
+            var scanner = new StashScanDiagnostic(handle);
+            availableStashTabs = scanner.DiscoverTabs(root);
+            cachedActiveStashTabIndex = availableStashTabs.FirstOrDefault(tab => tab.IsActive)?.Index ?? -1;
+            nextActiveStashTabPollUtc = DateTime.UtcNow.AddMilliseconds(250);
+            nextStashTabRefreshUtc = DateTime.UtcNow.AddSeconds(2);
+            stashTabDiscoveryStatus = availableStashTabs.Count == 0
+                ? "No tabs found; ensure the stash is open."
+                : $"{availableStashTabs.Count} tab(s) found.";
+        }
+        catch (Exception ex)
+        {
+            availableStashTabs = [];
+            cachedActiveStashTabIndex = -1;
+            stashTabDiscoveryStatus = $"Discovery failed: {ex.GetType().Name}: {ex.Message}";
+        }
+    }
+
+    private int GetActiveStashTabIndex()
+    {
+        if (DateTime.UtcNow < nextActiveStashTabPollUtc)
+            return cachedActiveStashTabIndex;
+
+        nextActiveStashTabPollUtc = DateTime.UtcNow.AddMilliseconds(250);
+        try
+        {
+            if (handle == null)
+                InitializeReader();
+            if (handle == null)
+                return cachedActiveStashTabIndex = -1;
+
+            var root = GetRoot();
+            var scanner = new StashScanDiagnostic(handle);
+            var tabs = scanner.DiscoverTabs(root);
+            if (tabs.Count > 0)
+            {
+                availableStashTabs = tabs;
+                cachedActiveStashTabIndex = tabs.FirstOrDefault(tab => tab.IsActive)?.Index ?? -1;
+                stashTabDiscoveryStatus = $"{tabs.Count} tab(s) found.";
+            }
+            else
+            {
+                cachedActiveStashTabIndex = -1;
+            }
+        }
+        catch
+        {
+            cachedActiveStashTabIndex = -1;
+        }
+        return cachedActiveStashTabIndex;
+    }
+
+    private bool IsProfileTabActive(ModFinderSearchProfile profile, out string rejectionReason)
+    {
+        rejectionReason = string.Empty;
+        if (!Settings.CategoryStashTabIndices.TryGetValue(profile.BuilderCategory, out var selectedTabs) ||
+            selectedTabs == null || selectedTabs.Count == 0)
+        {
+            rejectionReason = $"No stash tabs selected for {profile.BuilderCategory}.";
+            return false;
+        }
+
+        var activeTab = GetActiveStashTabIndex();
+        if (activeTab < 0)
+        {
+            rejectionReason = "No active stash tab detected; live evaluation is paused.";
+            return false;
+        }
+        if (!selectedTabs.Contains(activeTab))
+        {
+            rejectionReason = $"Active stash tab {activeTab + 1} is not selected for {profile.BuilderCategory}.";
+            return false;
+        }
+
+        return true;
     }
 
     private static bool IsSameBaseId(ExileDataBase itemBase, string runtimeInternalName)
@@ -838,6 +987,8 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     private bool MatchesSearchProfile(Entity itemEntity, ModFinderSearchProfile profile, out string rejectionReason)
     {
         rejectionReason = "Unknown rejection.";
+        if (!IsProfileTabActive(profile, out rejectionReason))
+            return false;
         if (exileDataSnapshot == null)
         {
             rejectionReason = "ExileData is not loaded.";
