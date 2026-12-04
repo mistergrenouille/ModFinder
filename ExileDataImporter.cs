@@ -1145,9 +1145,6 @@ public sealed class ExileDataSnapshot
         return result;
     }
 
-    private static string? ReadStringValue(JsonNode? node) =>
-        node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
-
     private static double? ReadNumber(JsonNode? node)
     {
         if (node is not JsonValue)
