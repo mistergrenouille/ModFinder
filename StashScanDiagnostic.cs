@@ -67,21 +67,10 @@ internal sealed class StashScanDiagnostic
 
         var containerData = ReadMemory<UiElementBaseOffset>(container);
         var tabs = ReadVector<IntPtr>(containerData.ChildrensPtr);
-        var detected = new List<(int Index, string Type, bool Active)>();
-        for (var i = 0; i < tabs.Length; i++)
-        {
-            if (tabs[i] == IntPtr.Zero) continue;
-            try
-            {
-                var type = DetectTabType(tabs[i]);
-                if (type != "Unknown")
-                    detected.Add((i, type, true));
-            }
-            catch { }
-        }
-
-        // StashUtility's active-tab heuristic checks visible UI structure first.
-        // If structural detection yields no candidate, use its visible-child fallback.
+        // Inactive tab content trees are not reliable classification targets:
+        // their hidden child vectors can retain stale layouts from another tab.
+        // Only classify the currently visible tab; other tabs remain explicitly
+        // Unknown until the user activates them and refreshes the catalogue.
         var activeIndex = -1;
         for (var i = 0; i < tabs.Length; i++)
         {
@@ -96,7 +85,7 @@ internal sealed class StashScanDiagnostic
         for (var i = 0; i < tabs.Length; i++)
         {
             if (tabs[i] == IntPtr.Zero) continue;
-            var type = detected.FirstOrDefault(entry => entry.Index == i).Type ?? "Unknown";
+            var type = i == activeIndex ? DetectTabType(tabs[i]) : "Unknown";
             var name = ReadTabName(tabs[i]);
             result.Add(new StashTabInfo(i, type, name, i == activeIndex));
         }
@@ -161,7 +150,8 @@ internal sealed class StashScanDiagnostic
         if (string.IsNullOrWhiteSpace(value) || value.Length > 80)
             return false;
         if (value.Equals("Root", StringComparison.OrdinalIgnoreCase) ||
-            value.Equals("Tab", StringComparison.OrdinalIgnoreCase))
+            value.Equals("Tab", StringComparison.OrdinalIgnoreCase) ||
+            value.Trim('?').Length == 0)
             return false;
         return !value.Any(char.IsControl);
     }
