@@ -137,7 +137,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     private string builderSelectedSuffixId = string.Empty;
     private readonly List<string> builderSelectedPrefixIds = [];
     private readonly List<string> builderSelectedSuffixIds = [];
-    private readonly Dictionary<string, int> builderModifierTargetValues = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, double> builderModifierTargetValues = new(StringComparer.Ordinal);
     private string builderMatchMode = "AND";
     private int builderMinimumMatches = 1;
     private int builderItemRarity = 100;
@@ -443,7 +443,10 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             !selectedIds.Contains(selectedId, StringComparer.Ordinal))
         {
             selectedIds.Add(selectedId);
-            builderModifierTargetValues.TryAdd(selectedId, 50);
+            var selectedOption = options.FirstOrDefault(option => option.ModifierId == selectedId);
+            var firstRange = selectedOption?.StatRanges.FirstOrDefault(range => range.MinimumRoll.HasValue && range.MaximumRoll.HasValue);
+            if (firstRange?.MinimumRoll is double min && firstRange.MaximumRoll is double max)
+                builderModifierTargetValues.TryAdd(selectedId, (min + max) / 2d);
         }
     }
 
@@ -459,23 +462,33 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             var option = options.FirstOrDefault(candidate => candidate.ModifierId == id);
             if (option == null) continue;
             ImGui.PushID(id);
-            ImGui.TextWrapped($"{option.DisplayText} | required level {option.RequiredItemLevel}");
-            var target = builderModifierTargetValues.TryGetValue(id, out var value) ? value : 50;
-            ImGui.SetNextItemWidth(260);
-            if (ImGui.SliderInt("Minimum roll (%)##builder", ref target, 0, 100))
-                builderModifierTargetValues[id] = target;
-            ImGui.SameLine();
-            ImGui.SetNextItemWidth(90);
-            if (ImGui.InputInt("##builder-target-roll", ref target, 0, 0))
-                builderModifierTargetValues[id] = Math.Clamp(target, 0, 100);
+
+            var rangedStats = option.StatRanges
+                .Where(range => range.MinimumRoll.HasValue && range.MaximumRoll.HasValue)
+                .ToArray();
+            ImGui.TextUnformatted(option.DisplayText);
+            if (rangedStats.Length > 0)
+            {
+                var range = rangedStats[0];
+                var min = (float)range.MinimumRoll!.Value;
+                var max = (float)range.MaximumRoll!.Value;
+                if (max < min) (min, max) = (max, min);
+                var target = (float)(builderModifierTargetValues.TryGetValue(id, out var value)
+                    ? value : (min + max) / 2f);
+                target = Math.Clamp(target, min, max);
+                ImGui.SameLine();
+                ImGui.SetNextItemWidth(250);
+                if (ImGui.SliderFloat("##builder-target-slider", ref target, min, max, "%.2f"))
+                    builderModifierTargetValues[id] = target;
+                ImGui.SameLine();
+                ImGui.SetNextItemWidth(90);
+                if (ImGui.InputFloat("##builder-target-value", ref target, 0, 0, "%.2f"))
+                    builderModifierTargetValues[id] = Math.Clamp(target, min, max);
+            }
             ImGui.SameLine();
             if (ImGui.SmallButton("Remove##builder"))
                 ids.Remove(id);
-            foreach (var range in option.StatRanges)
-            {
-                if (range.MinimumRoll is not null && range.MaximumRoll is not null)
-                    ImGui.TextWrapped($"  {range.StatId}: {range.MinimumRoll}–{range.MaximumRoll}");
-            }
+
             ImGui.PopID();
         }
     }
@@ -506,15 +519,31 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             if (exileDataSnapshot.Modifiers.TryGetValue(id, out var modifier) &&
                 modifier.Raw["stats"] is JsonArray stats)
             {
-                var percent = builderModifierTargetValues.TryGetValue(id, out var target) ? target : 50;
                 var values = new Dictionary<string, double>(StringComparer.Ordinal);
+                var rangedStats = stats.OfType<JsonObject>()
+                    .Where(stat => TryReadJsonNumber(stat["min"], out _) && TryReadJsonNumber(stat["max"], out _))
+                    .ToArray();
+                var firstRange = rangedStats.FirstOrDefault();
+                var target = builderModifierTargetValues.TryGetValue(id, out var configuredTarget)
+                    ? configuredTarget
+                    : firstRange != null && TryReadJsonNumber(firstRange["min"], out var defaultMin) &&
+                      TryReadJsonNumber(firstRange["max"], out var defaultMax)
+                        ? (defaultMin + defaultMax) / 2d
+                        : 0d;
+                double normalized = 0.5d;
+                if (firstRange != null &&
+                    TryReadJsonNumber(firstRange["min"], out var firstMin) &&
+                    TryReadJsonNumber(firstRange["max"], out var firstMax) &&
+                    firstMax != firstMin)
+                    normalized = Math.Clamp((target - firstMin) / (firstMax - firstMin), 0d, 1d);
+
                 foreach (var stat in stats.OfType<JsonObject>())
                 {
                     var statId = stat["id"]?.ToString();
                     if (string.IsNullOrWhiteSpace(statId)) continue;
                     if (!TryReadJsonNumber(stat["min"], out var min) ||
                         !TryReadJsonNumber(stat["max"], out var max)) continue;
-                    values[statId] = min + (max - min) * percent / 100d;
+                    values[statId] = min + (max - min) * normalized;
                 }
                 if (values.Count > 0) thresholds = values;
             }
