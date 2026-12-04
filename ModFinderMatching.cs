@@ -1,0 +1,246 @@
+namespace ModFinder;
+
+using System.Globalization;
+using System.Text.Json.Nodes;
+
+/// <summary>
+/// Builds player-facing modifier choices from the imported ExileData definitions.
+/// Internal affix names and IDs remain identifiers only; the display label is made
+/// exclusively from translated stat effects and their database roll ranges.
+/// </summary>
+public static class ModFinderModifierCatalog
+{
+    public static IReadOnlyList<ModFinderModifierOption> BuildOptions(
+        ExileDataSnapshot snapshot,
+        ExileDataBase itemBase,
+        string affixType = "All")
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+        ArgumentNullException.ThrowIfNull(itemBase);
+
+        var pools = itemBase.ModifierPools
+            .Where(pool => snapshot.Modifiers.ContainsKey(pool.ModifierId))
+            .GroupBy(pool => pool.ModifierId, StringComparer.Ordinal)
+            .Select(group => group.OrderBy(pool => pool.RequiredLevel).First());
+
+        var options = new List<ModFinderModifierOption>();
+        foreach (var pool in pools)
+        {
+            var modifier = snapshot.Modifiers[pool.ModifierId];
+            var generation = NormalizeAffix(modifier.GenerationType);
+            if (!string.Equals(affixType, "All", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(affixType, generation, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            var effects = snapshot.FormatModifierStats(modifier)
+                .Where(IsPlayerFacingEffect)
+                .Distinct(StringComparer.Ordinal)
+                .ToArray();
+
+            // Do not substitute "Destructive", "of Buffering", or an internal ID
+            // when the data has no translated player-facing effect.
+            if (effects.Length == 0)
+                continue;
+
+            var stats = ReadStatRanges(modifier);
+            options.Add(new ModFinderModifierOption(
+                modifier.Id,
+                string.Join(" / ", effects),
+                generation,
+                pool.RequiredLevel,
+                modifier.StatIds,
+                stats,
+                pool.GroupPath));
+        }
+
+        return options
+            .OrderBy(option => option.DisplayText, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(option => option.ModifierId, StringComparer.Ordinal)
+            .ToArray();
+    }
+
+    public static string NormalizeAffix(string? generationType)
+    {
+        if (string.Equals(generationType, "prefix", StringComparison.OrdinalIgnoreCase))
+            return "Prefix";
+        if (string.Equals(generationType, "suffix", StringComparison.OrdinalIgnoreCase))
+            return "Suffix";
+        return "Other";
+    }
+
+    private static bool IsPlayerFacingEffect(string line) =>
+        !string.IsNullOrWhiteSpace(line) &&
+        !line.StartsWith("Untranslated stat:", StringComparison.OrdinalIgnoreCase) &&
+        !line.StartsWith("Grouped stat translation unavailable:", StringComparison.OrdinalIgnoreCase) &&
+        !line.StartsWith("Runtime/stat count mismatch", StringComparison.OrdinalIgnoreCase) &&
+        !line.Contains("dummy_stat_display_nothing", StringComparison.OrdinalIgnoreCase);
+
+    private static IReadOnlyList<ModFinderStatRange> ReadStatRanges(ExileDataModifier modifier)
+    {
+        if (modifier.Raw["stats"] is not JsonArray stats)
+            return [];
+
+        var result = new List<ModFinderStatRange>();
+        foreach (var node in stats.OfType<JsonObject>())
+        {
+            var id = ReadString(node, "id");
+            if (string.IsNullOrWhiteSpace(id) ||
+                string.Equals(id, "dummy_stat_display_nothing", StringComparison.Ordinal))
+                continue;
+
+            result.Add(new ModFinderStatRange(
+                id,
+                ReadNumber(node["min"]),
+                ReadNumber(node["max"])));
+        }
+        return result;
+    }
+
+    private static string? ReadString(JsonObject obj, string key) =>
+        obj[key] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+
+    private static double? ReadNumber(JsonNode? node)
+    {
+        if (node is not JsonValue value)
+            return null;
+        if (value.TryGetValue<double>(out var number))
+            return number;
+        if (value.TryGetValue<int>(out var integer))
+            return integer;
+        if (value.TryGetValue<long>(out var longValue))
+            return longValue;
+        return null;
+    }
+}
+
+public sealed record ModFinderStatRange(string StatId, double? MinimumRoll, double? MaximumRoll);
+
+/// <summary>
+/// One selectable modifier effect. DisplayText is the translated stat effect,
+/// never the game's internal affix name.
+/// </summary>
+public sealed record ModFinderModifierOption(
+    string ModifierId,
+    string DisplayText,
+    string AffixType,
+    int RequiredItemLevel,
+    IReadOnlyList<string> StatIds,
+    IReadOnlyList<ModFinderStatRange> StatRanges,
+    string PoolPath);
+
+public enum ModFinderMatchMode
+{
+    All,
+    Any,
+    AtLeast
+}
+
+/// <summary>
+/// A saved criterion for one actual modifier effect. A null minimum value means
+/// presence-only matching; numeric thresholds are evaluated only against a
+/// runtime stat value mapped to the exact ExileData stat ID.
+/// </summary>
+public sealed record ModFinderModifierCriterion(
+    string ModifierId,
+    string? StatId = null,
+    double? MinimumValue = null);
+
+/// <summary>
+/// Runtime item facts supplied by the GameHelper adapter. Values are keyed by
+/// exact stat ID; unknown or unmapped values stay absent rather than being guessed.
+/// </summary>
+public sealed class ModFinderObservedItem
+{
+    public string BaseId { get; init; } = string.Empty;
+    public IReadOnlySet<string> ExplicitModifierIds { get; init; } = new HashSet<string>(StringComparer.Ordinal);
+    public IReadOnlySet<string> ImplicitModifierIds { get; init; } = new HashSet<string>(StringComparer.Ordinal);
+    public IReadOnlyDictionary<string, double> StatValues { get; init; } =
+        new Dictionary<string, double>(StringComparer.Ordinal);
+    public ModFinderAreaValues AreaValues { get; init; } = new();
+}
+
+public sealed class ModFinderAreaValues
+{
+    public double? ItemRarity { get; init; }
+    public double? PackSize { get; init; }
+    public double? MonsterEffectiveness { get; init; }
+    public double? WaystoneDropChance { get; init; }
+}
+
+public sealed class ModFinderAreaThresholds
+{
+    public double? MinimumItemRarity { get; init; }
+    public double? MinimumPackSize { get; init; }
+    public double? MinimumMonsterEffectiveness { get; init; }
+    public double? MinimumWaystoneDropChance { get; init; }
+}
+
+/// <summary>
+/// Pure matching logic, independent from ImGui and memory access. This keeps
+/// evaluation testable and prevents UI code from silently inventing runtime values.
+/// </summary>
+public static class ModFinderMatcher
+{
+    public static bool MatchesModifiers(
+        ModFinderObservedItem item,
+        IReadOnlyList<ModFinderModifierCriterion> criteria,
+        ModFinderMatchMode mode = ModFinderMatchMode.All,
+        int minimumMatches = 1,
+        bool includeImplicit = true)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        ArgumentNullException.ThrowIfNull(criteria);
+        if (criteria.Count == 0)
+            return true;
+
+        var matches = criteria.Count(criterion =>
+        {
+            var present = item.ExplicitModifierIds.Contains(criterion.ModifierId) ||
+                (includeImplicit && item.ImplicitModifierIds.Contains(criterion.ModifierId));
+            if (!present)
+                return false;
+
+            if (string.IsNullOrWhiteSpace(criterion.StatId) || criterion.MinimumValue is null)
+                return true;
+
+            return item.StatValues.TryGetValue(criterion.StatId, out var actual) &&
+                actual >= criterion.MinimumValue.Value;
+        });
+
+        return mode switch
+        {
+            ModFinderMatchMode.All => matches == criteria.Count,
+            ModFinderMatchMode.Any => matches > 0,
+            ModFinderMatchMode.AtLeast => matches >= Math.Clamp(minimumMatches, 1, criteria.Count),
+            _ => false
+        };
+    }
+
+    public static bool MatchesAreaThresholds(
+        ModFinderAreaValues actual,
+        ModFinderAreaThresholds required)
+    {
+        ArgumentNullException.ThrowIfNull(actual);
+        ArgumentNullException.ThrowIfNull(required);
+
+        return Meets(actual.ItemRarity, required.MinimumItemRarity) &&
+               Meets(actual.PackSize, required.MinimumPackSize) &&
+               Meets(actual.MonsterEffectiveness, required.MinimumMonsterEffectiveness) &&
+               Meets(actual.WaystoneDropChance, required.MinimumWaystoneDropChance);
+    }
+
+    public static bool Matches(
+        ModFinderObservedItem item,
+        IReadOnlyList<ModFinderModifierCriterion> criteria,
+        ModFinderMatchMode mode,
+        int minimumMatches,
+        bool includeImplicit,
+        ModFinderAreaThresholds? areaThresholds)
+    {
+        return MatchesModifiers(item, criteria, mode, minimumMatches, includeImplicit) &&
+            (areaThresholds == null || MatchesAreaThresholds(item.AreaValues, areaThresholds));
+    }
+
+    private static bool Meets(double? actual, double? minimum) =>
+        minimum is null || (actual is not null && actual.Value >= minimum.Value);
+}
