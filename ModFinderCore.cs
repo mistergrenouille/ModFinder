@@ -101,6 +101,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
 
             ImGui.Text($"Dataset: PoE2 {exileDataSnapshot.GameVersion} (imported {exileDataSnapshot.ImportedAt.LocalDateTime:g})");
             ImGui.Text($"Bases: {exileDataSnapshot.Bases.Count:N0} | Modifiers: {exileDataSnapshot.Modifiers.Count:N0}");
+            ImGui.Text($"Stat translations: {exileDataSnapshot.StatTranslations.Count:N0} | Value handlers: {exileDataSnapshot.StatValueHandlers.Count:N0}");
             ImGui.Text($"Explicit modifier-pool entries: {exileDataSnapshot.ModifierPools.Count:N0} | Implicit references: {implicitCount:N0}");
             ImGui.Text($"Bases matched to pools: {basesWithPools:N0} | Bases without pools: {basesWithoutPools:N0}");
             ImGui.Text($"Unresolved explicit modifier IDs: {exileDataSnapshot.UnresolvedExplicitModifierReferences:N0} | Unresolved implicit IDs: {exileDataSnapshot.UnresolvedImplicitModifierReferences:N0}");
