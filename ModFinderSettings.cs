@@ -54,8 +54,8 @@ public sealed class ModFinderSearchProfile
     public Dictionary<string, double> BuilderTargetValues { get; set; } = new(StringComparer.Ordinal);
     public string BuilderMatchMode { get; set; } = "AND";
     public int BuilderMinimumMatches { get; set; } = 1;
-    public int BuilderItemRarity { get; set; } = 100;
-    public int BuilderMonsterEffectiveness { get; set; } = 100;
-    public int BuilderWaystoneDropChance { get; set; } = 100;
-    public int BuilderPackSize { get; set; } = 100;
+    public int BuilderItemRarity { get; set; }
+    public int BuilderMonsterEffectiveness { get; set; }
+    public int BuilderWaystoneDropChance { get; set; }
+    public int BuilderPackSize { get; set; }
 }
