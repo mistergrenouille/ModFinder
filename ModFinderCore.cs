@@ -426,6 +426,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             ImGui.InputTextWithHint($"##builder-{label.ToLowerInvariant()}-filter",
                 "Type to filter modifiers...", ref search, 160);
             var searchTerm = search;
+            var selectedIdForFilter = selectedId;
             var filtered = options.Where(option =>
                 string.IsNullOrWhiteSpace(searchTerm) ||
                 option.DisplayText.Contains(searchTerm, StringComparison.OrdinalIgnoreCase))
@@ -788,7 +789,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         BuilderBaseId = builderBaseId,
         BuilderPrefixIds = builderSelectedPrefixIds.ToList(),
         BuilderSuffixIds = builderSelectedSuffixIds.ToList(),
-        BuilderTargetValues = new Dictionary<string, int>(builderModifierTargetValues, StringComparer.Ordinal),
+        BuilderTargetValues = new Dictionary<string, double>(builderModifierTargetValues, StringComparer.Ordinal),
         BuilderMatchMode = builderMatchMode,
         BuilderMinimumMatches = builderMinimumMatches,
         BuilderItemRarity = builderItemRarity,
