@@ -315,7 +315,7 @@ public sealed class ExileDataImporter
             pair => new ExileDataModifier(pair.Key, (JsonObject)pair.Value!.DeepClone()),
             StringComparer.Ordinal);
 
-        var pools = FlattenModifierPools(poolsJson, modifiers);
+        var pools = FlattenModifierPools(poolsJson);
         var bases = BuildBaseIndex(basesJson, classesJson, pools);
 
         return new ExileDataSnapshot(
@@ -383,9 +383,7 @@ public sealed class ExileDataImporter
         return result;
     }
 
-    private static List<ExileDataModifierPool> FlattenModifierPools(
-        JsonObject poolsJson,
-        IReadOnlyDictionary<string, ExileDataModifier> modifiers)
+    private static List<ExileDataModifierPool> FlattenModifierPools(JsonObject poolsJson)
     {
         var result = new List<ExileDataModifierPool>();
 
@@ -404,8 +402,7 @@ public sealed class ExileDataImporter
                     classEntry.Key,
                     tagEntry.Key,
                     new List<string>(),
-                    result,
-                    modifiers);
+                    result);
             }
         }
 
@@ -417,8 +414,7 @@ public sealed class ExileDataImporter
         string itemClass,
         string baseTagsKey,
         List<string> groupPath,
-        List<ExileDataModifierPool> output,
-        IReadOnlyDictionary<string, ExileDataModifier> modifiers)
+        List<ExileDataModifierPool> output)
     {
         if (node is JsonObject obj)
         {
@@ -432,8 +428,7 @@ public sealed class ExileDataImporter
                     itemClass,
                     baseTagsKey,
                     groupPath,
-                    output,
-                    modifiers);
+                    output);
                 groupPath.RemoveAt(groupPath.Count - 1);
             }
             return;
@@ -444,17 +439,16 @@ public sealed class ExileDataImporter
             groupPath.Count > 0)
         {
             var modId = groupPath[^1];
-            if (modifiers.ContainsKey(modId))
-            {
-                output.Add(new ExileDataModifierPool(
-                    itemClass,
-                    baseTagsKey,
-                    groupPath.Count > 1 ? groupPath[0] : string.Empty,
-                    groupPath.Count > 2 ? groupPath[1] : string.Empty,
-                    modId,
-                    requiredLevel,
-                    string.Join("/", groupPath)));
-            }
+            // Keep every pool reference, including unresolved IDs. Dropping
+            // unknown IDs here would make the validation count falsely report zero.
+            output.Add(new ExileDataModifierPool(
+                itemClass,
+                baseTagsKey,
+                groupPath.Count > 1 ? groupPath[0] : string.Empty,
+                groupPath.Count > 2 ? groupPath[1] : string.Empty,
+                modId,
+                requiredLevel,
+                string.Join("/", groupPath)));
         }
     }
 
@@ -650,6 +644,14 @@ public sealed class ExileDataSnapshot
     public IReadOnlyDictionary<string, JsonObject> Stats { get; }
     public IReadOnlyDictionary<string, JsonObject> Tags { get; }
     public IReadOnlyDictionary<string, JsonObject> TagDetails { get; }
+
+    public int BasesWithModifierPools => Bases.Values.Count(itemBase => itemBase.ModifierPools.Count > 0);
+    public int BasesWithoutModifierPools => Bases.Count - BasesWithModifierPools;
+    public int ImplicitReferenceCount => Bases.Values.Sum(itemBase => itemBase.ImplicitModifierIds.Count);
+    public int UnresolvedExplicitModifierReferences =>
+        ModifierPools.Count(pool => !Modifiers.ContainsKey(pool.ModifierId));
+    public int UnresolvedImplicitModifierReferences =>
+        Bases.Values.Sum(itemBase => itemBase.ImplicitModifierIds.Count(id => !Modifiers.ContainsKey(id)));
 
     internal ExileDataSnapshot(
         string gameVersion,
