@@ -50,7 +50,7 @@ public sealed class ExileDataImporter
         [
             "base_items", "item_classes", "mods", "mods_by_base",
             "stats", "tags", "tag_details",
-            "stat_value_handlers", "stat_translations/stat_descriptions", "keywords"
+            "stat_value_handlers", "stat_translations/stat_descriptions", "stat_translations/map_stat_descriptions", "stat_translations/tablet_stat_descriptions", "stat_translations/monster_stat_descriptions", "keywords"
         ];
 
         var candidates = Directory.GetDirectories(cacheRoot)
@@ -334,6 +334,9 @@ public sealed class ExileDataImporter
             "tag_details",
             "stat_value_handlers",
             "stat_translations/stat_descriptions",
+            "stat_translations/map_stat_descriptions",
+            "stat_translations/tablet_stat_descriptions",
+            "stat_translations/monster_stat_descriptions",
             "keywords"
         ];
 
@@ -473,9 +476,26 @@ public sealed class ExileDataImporter
         var tagsJson = ParseObject(files["tags"], "tags.json");
         var tagDetailsJson = ParseObject(files["tag_details"], "tag_details.json");
         var statValueHandlersJson = ParseObject(files["stat_value_handlers"], "stat_value_handlers.json");
-        var statDescriptions = ParseArray(
-            files["stat_translations/stat_descriptions"],
-            "stat_translations/stat_descriptions.json");
+        // Item modifier stat descriptions are split across several files.
+        // Map and tablet modifier stats in particular are not guaranteed to
+        // appear in the generic stat_descriptions export.
+        var statDescriptionFiles = new[]
+        {
+            "stat_translations/stat_descriptions",
+            "stat_translations/map_stat_descriptions",
+            "stat_translations/tablet_stat_descriptions",
+            "stat_translations/monster_stat_descriptions"
+        };
+        var statDescriptions = new JsonArray();
+        foreach (var fileName in statDescriptionFiles)
+        {
+            if (!files.TryGetValue(fileName, out var bytes))
+                continue;
+
+            var parsed = ParseArray(bytes, fileName + ".json");
+            foreach (var entry in parsed)
+                statDescriptions.Add(entry?.DeepClone());
+        }
         var keywordsJson = ParseObject(files["keywords"], "keywords.json");
 
         var modifiers = modsJson.ToDictionary(
