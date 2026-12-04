@@ -418,15 +418,20 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         ImGui.TextUnformatted($"{label} selector ({modifiers.Count:N0} available)");
         ImGui.SetNextItemWidth(320);
         ImGui.InputText($"Find {label.ToLowerInvariant()}##builder", ref search, 160);
+        var searchTerm = search;
         var filtered = modifiers.Where(modifier =>
-            string.IsNullOrWhiteSpace(search) ||
-            modifier.Name.Contains(search, StringComparison.OrdinalIgnoreCase) ||
-            modifier.Id.Contains(search, StringComparison.OrdinalIgnoreCase) ||
-            modifier.Text.Any(line => line.Contains(search, StringComparison.OrdinalIgnoreCase)))
+            string.IsNullOrWhiteSpace(searchTerm) ||
+            modifier.Name.Contains(searchTerm, StringComparison.OrdinalIgnoreCase) ||
+            modifier.Id.Contains(searchTerm, StringComparison.OrdinalIgnoreCase) ||
+            modifier.Text.Any(line => line.Contains(searchTerm, StringComparison.OrdinalIgnoreCase)))
             .ToArray();
-        if (!filtered.Any(modifier => modifier.Id == selectedId))
-            selectedId = filtered.FirstOrDefault()?.Id ?? string.Empty;
-        var current = filtered.FirstOrDefault(modifier => modifier.Id == selectedId);
+        var selectedModifierId = selectedId;
+        if (!filtered.Any(modifier => modifier.Id == selectedModifierId))
+        {
+            selectedModifierId = filtered.FirstOrDefault()?.Id ?? string.Empty;
+            selectedId = selectedModifierId;
+        }
+        var current = filtered.FirstOrDefault(modifier => modifier.Id == selectedModifierId);
         ImGui.SetNextItemWidth(460);
         if (ImGui.BeginCombo($"{label}##builder-affix", current?.Name ?? "No matching modifiers"))
         {
