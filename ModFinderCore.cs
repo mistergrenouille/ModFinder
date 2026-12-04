@@ -546,20 +546,30 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
 
         var oldCache = Settings.CachedStashTabs ?? [];
         var oldByKey = oldCache.ToDictionary(tab => tab.Key, tab => tab, StringComparer.Ordinal);
-        var occurrence = new Dictionary<string, int>(StringComparer.Ordinal);
+        var oldByIndex = oldCache.GroupBy(tab => tab.Index).ToDictionary(group => group.Key, group => group.First());
         var updated = new List<ModFinderStashTab>();
 
         foreach (var tab in discovered.OrderBy(tab => tab.Index))
         {
-            var name = tab.Name?.Trim() ?? string.Empty;
-            var type = string.IsNullOrWhiteSpace(tab.Type) ? "Unknown" : tab.Type;
-            var group = $"{type.ToUpperInvariant()}|{name.ToUpperInvariant()}";
-            occurrence.TryGetValue(group, out var duplicateOrdinal);
-            occurrence[group] = duplicateOrdinal + 1;
-            var key = BuildStashTabKey(name, type, tab.Index, duplicateOrdinal);
+            oldByIndex.TryGetValue(tab.Index, out var previous);
+
+            // Never replace confirmed metadata with a transient unreadable value.
+            // Types are learned as tabs become active; names remain cached until
+            // a real, non-placeholder label is discovered.
+            var discoveredName = tab.Name?.Trim() ?? string.Empty;
+            var name = string.IsNullOrWhiteSpace(discoveredName)
+                ? previous?.Name ?? string.Empty
+                : discoveredName;
+            var discoveredType = string.IsNullOrWhiteSpace(tab.Type) ? "Unknown" : tab.Type;
+            var type = discoveredType.Equals("Unknown", StringComparison.OrdinalIgnoreCase) &&
+                       !string.IsNullOrWhiteSpace(previous?.Type) &&
+                       !previous.Type.Equals("Unknown", StringComparison.OrdinalIgnoreCase)
+                ? previous.Type
+                : discoveredType;
+
             updated.Add(new ModFinderStashTab
             {
-                Key = key,
+                Key = BuildStashTabKey(name, type, tab.Index),
                 Index = tab.Index,
                 Name = name,
                 Type = type
@@ -604,7 +614,10 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         Settings.CategoryStashTabIndices.Clear();
 
         Settings.CachedStashTabs = updated;
-        availableStashTabs = discovered
+        var activeIndex = discovered.FirstOrDefault(tab => tab.IsActive)?.Index ?? -1;
+        availableStashTabs = updated
+            .Select(tab => new StashScanDiagnostic.StashTabInfo(
+                tab.Index, tab.Type, tab.Name, tab.Index == activeIndex))
             .OrderBy(tab => tab.Index)
             .ToList();
         SaveSettings();
