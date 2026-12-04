@@ -733,6 +733,9 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
 
             var scanner = new StashScanDiagnostic(handle);
             var lines = scanner.RunTabMetadataDiagnostic(root);
+            lines.Add("");
+            lines.AddRange(scanner.RunServerTabNameDiagnostic(
+                Core.States.InGameStateObject.CurrentAreaInstance.Address));
             var directory = Path.Combine(DllDirectory, "config");
             Directory.CreateDirectory(directory);
             var filePath = Path.Combine(directory, "stash_tab_ui_diagnostic.txt");
