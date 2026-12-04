@@ -851,7 +851,9 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             nextStashTabRefreshUtc = DateTime.UtcNow.AddSeconds(30);
             stashTabDiscoveryStatus = discovered.Count == 0
                 ? "No tabs found; the previous saved list was retained."
-                : $"{discovered.Count} tab(s) refreshed and saved.";
+                : discovered.Any(tab => tab.IsActive && tab.InventoryId >= 0)
+                    ? $"{discovered.Count} tab(s) refreshed; active tab linked to server inventory {discovered.First(tab => tab.IsActive).InventoryId}."
+                    : $"{discovered.Count} tab(s) refreshed; active server inventory link is not yet conclusive.";
         }
         catch (Exception ex)
         {
