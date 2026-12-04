@@ -81,7 +81,11 @@ public static class ModFinderModifierCatalog
             if (displayEffects.Length == 0)
             {
                 displayEffects = modifier.StatSummaries
+                    .Where(summary => !summary.EndsWith("(0–0)", StringComparison.Ordinal) &&
+                                      !summary.EndsWith("(0-0)", StringComparison.Ordinal) &&
+                                      !summary.Contains("dummy_stat_display_nothing", StringComparison.OrdinalIgnoreCase))
                     .Select(FormatFallbackStatSummary)
+                    .Where(text => !string.IsNullOrWhiteSpace(text))
                     .ToArray();
             }
             if (displayEffects.Length == 0)
