@@ -1004,7 +1004,15 @@ public sealed class ExileDataSnapshot
 
             if (!TryGetStatTranslation(statId, out var translation))
             {
-                lines.Add($"Untranslated stat: {statId}{FormatRawRange(SafeReadNumber(stat["min"]), SafeReadNumber(stat["max"]))}");
+                if (runtimeValues != null &&
+                    TryFormatKnownMapStat(statId, runtimeValues[statIndex], out var knownMapLine))
+                {
+                    lines.Add(knownMapLine);
+                }
+                else
+                {
+                    lines.Add($"Untranslated stat: {statId}{FormatRawRange(SafeReadNumber(stat["min"]), SafeReadNumber(stat["max"]))}");
+                }
                 continue;
             }
 
@@ -1039,6 +1047,34 @@ public sealed class ExileDataSnapshot
         }
 
         return lines;
+    }
+
+    // ExileData 0.5.5.10 does not provide English stat-description entries
+    // for several player-visible map bonus stats. These stable stat IDs are
+    // confirmed by the exported modifier records and rendered map-mod text.
+    // Keep the fallback keyed by stat ID (not modifier name) so it applies
+    // consistently wherever these stats occur.
+    private static bool TryFormatKnownMapStat(string statId, int value, out string line)
+    {
+        var canonicalId = statId
+            .Replace("_+_", "_+%_", StringComparison.Ordinal)
+            .Replace("_-_", "_-%_", StringComparison.Ordinal);
+
+        var number = value.ToString(CultureInfo.InvariantCulture);
+        line = canonicalId switch
+        {
+            "map_map_item_drop_chance_+%_final_from_map" =>
+                $"{number}% more Waystones found in Area",
+            "map_pack_size_+%_final_from_map" =>
+                $"{number}% more Pack size",
+            "map_item_drop_rarity_+%_final_from_map" =>
+                $"{number}% more Rarity of Items found in this Area",
+            "map_monster_potency_+%_final_from_map" =>
+                $"Monsters have {number}% more Effectiveness",
+            _ => string.Empty
+        };
+
+        return line.Length > 0;
     }
 
     private bool TryGetStatTranslation(string statId, out JsonObject translation)
