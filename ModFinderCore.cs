@@ -1167,10 +1167,11 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             if (count <= 0 || count > maxMods)
                 return;
 
-            var rawMods = ReadVector<ModArrayStruct>(vector)
-                .Where(mod => mod.ModsPtr != IntPtr.Zero)
-                .ToArray();
-            if (rawMods.Length != displayedMods.Count || rawMods.Length != count)
+            var allRawMods = ReadVector<ModArrayStruct>(vector);
+            if (allRawMods.Length != count)
+                return;
+            var rawMods = allRawMods.Where(mod => mod.ModsPtr != IntPtr.Zero).ToArray();
+            if (rawMods.Length != displayedMods.Count)
                 return;
 
             for (var index = 0; index < rawMods.Length; index++)
