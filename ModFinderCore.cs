@@ -711,7 +711,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
 
         if (ImGui.CollapsingHeader("Find bases matching a combination of modifiers"))
         {
-            ImGui.TextWrapped("Enter one requirement per line. A line containing semicolon-separated stat IDs requires all those IDs on one modifier; any other line searches modifier text, name, and ID. Each requirement must be satisfied by a different modifier definition. This checks database availability, not roll weights, affix-slot limits, or mutual-exclusion rules.");
+            ImGui.TextWrapped("Enter one requirement per line (up to 12). A line containing semicolon-separated stat IDs requires all those IDs on one modifier; any other line searches modifier text, name, and ID. Each requirement must be satisfied by a different modifier definition. Results show the assigned modifier for each requirement. This checks database availability, not roll weights, affix-slot limits, or mutual-exclusion rules.");
             ImGui.SetNextItemWidth(-1);
             ImGui.InputTextMultiline("Modifier requirements##combination", ref combinationCriteriaText, 4000, new Vector2(0, 100));
             ImGui.Checkbox("Include explicit modifier pools##combination", ref combinationIncludeExplicit);
@@ -720,16 +720,19 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
 
             if (ImGui.Button("Evaluate all bases##combination"))
             {
-                var criteria = combinationCriteriaText
+                var allCriteria = combinationCriteriaText
                     .Split(new[] { '\\r', '\\n' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                     .Where(line => !string.IsNullOrWhiteSpace(line))
-                    .Take(12)
                     .ToArray();
+                var criteria = allCriteria.Take(12).ToArray();
 
                 combinationSearchResults = [];
                 combinationSearchMatchCount = 0;
                 combinationSearchCandidateCount = criteria.Length;
                 combinationSearchHasRun = true;
+
+                if (allCriteria.Length > 12)
+                    combinationSearchResults.Add("Only the first 12 requirements were evaluated.");
 
                 if (criteria.Length > 0 && (combinationIncludeExplicit || combinationIncludeImplicit))
                 {
@@ -740,65 +743,86 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                             : ModifierMatches(exileDataSnapshot, modifier, criterion);
                     }
 
-                    bool HasDistinctAssignment(IReadOnlyList<ExileDataModifier> modifiers, IReadOnlyList<string> requirements)
+                    ExileDataModifier[]? FindDistinctAssignment(
+                        IReadOnlyList<ExileDataModifier> modifiers,
+                        IReadOnlyList<string> requirements)
                     {
                         var candidatesByRequirement = requirements
-                            .Select(requirement => modifiers.Where(modifier => MatchesCriterion(modifier, requirement))
+                            .Select(requirement => modifiers
+                                .Where(modifier => MatchesCriterion(modifier, requirement))
                                 .DistinctBy(modifier => modifier.Id, StringComparer.Ordinal)
                                 .ToArray())
                             .ToArray();
 
                         if (candidatesByRequirement.Any(candidates => candidates.Length == 0))
-                            return false;
+                            return null;
 
                         var order = Enumerable.Range(0, requirements.Count)
                             .OrderBy(index => candidatesByRequirement[index].Length)
                             .ToArray();
                         var used = new HashSet<string>(StringComparer.Ordinal);
+                        var assignment = new ExileDataModifier[requirements.Count];
 
                         bool Assign(int depth)
                         {
                             if (depth == order.Length)
                                 return true;
 
-                            foreach (var modifier in candidatesByRequirement[order[depth]])
+                            var requirementIndex = order[depth];
+                            foreach (var modifier in candidatesByRequirement[requirementIndex])
                             {
                                 if (!used.Add(modifier.Id))
                                     continue;
+
+                                assignment[requirementIndex] = modifier;
                                 if (Assign(depth + 1))
                                     return true;
+
+                                assignment[requirementIndex] = null!;
                                 used.Remove(modifier.Id);
                             }
                             return false;
                         }
 
-                        return Assign(0);
+                        return Assign(0) ? assignment : null;
                     }
 
-                    foreach (var candidateBase in exileDataSnapshot.Bases.Values)
+                    foreach (var candidateBase in exileDataSnapshot.Bases.Values
+                                 .OrderBy(itemBase => itemBase.ItemClassName, StringComparer.OrdinalIgnoreCase)
+                                 .ThenBy(itemBase => itemBase.Name, NaturalStringComparer.OrdinalIgnoreCase))
                     {
-                        var modifierIds = new HashSet<string>(StringComparer.Ordinal);
-                        if (combinationIncludeExplicit)
-                            modifierIds.UnionWith(candidateBase.ModifierPools.Select(pool => pool.ModifierId));
-                        if (combinationIncludeImplicit)
-                            modifierIds.UnionWith(candidateBase.ImplicitModifierIds);
+                        var explicitIds = combinationIncludeExplicit
+                            ? candidateBase.ModifierPools.Select(pool => pool.ModifierId).ToHashSet(StringComparer.Ordinal)
+                            : new HashSet<string>(StringComparer.Ordinal);
+                        var implicitIds = combinationIncludeImplicit
+                            ? candidateBase.ImplicitModifierIds.ToHashSet(StringComparer.Ordinal)
+                            : new HashSet<string>(StringComparer.Ordinal);
+                        var modifierIds = explicitIds.Concat(implicitIds).ToHashSet(StringComparer.Ordinal);
 
                         var availableModifiers = modifierIds
                             .Where(id => exileDataSnapshot.Modifiers.ContainsKey(id))
                             .Select(id => exileDataSnapshot.Modifiers[id])
                             .ToArray();
 
-                        if (!HasDistinctAssignment(availableModifiers, criteria))
+                        var assignment = FindDistinctAssignment(availableModifiers, criteria);
+                        if (assignment == null)
                             continue;
 
                         combinationSearchMatchCount++;
                         combinationSearchResults.Add(
                             $"{candidateBase.ItemClassName} | {candidateBase.Name} | {candidateBase.Id} | " +
                             $"explicit pools: {candidateBase.ModifierPools.Count:N0} | implicits: {candidateBase.ImplicitModifierIds.Count:N0}");
+
+                        for (var index = 0; index < assignment.Length; index++)
+                        {
+                            var modifier = assignment[index];
+                            var source = explicitIds.Contains(modifier.Id) && implicitIds.Contains(modifier.Id)
+                                ? "explicit + implicit"
+                                : explicitIds.Contains(modifier.Id) ? "explicit" : "implicit";
+                            combinationSearchResults.Add($"    Requirement {index + 1}: {criteria[index]} → {modifier.Name} [{source}] ({modifier.Id})");
+                        }
+                        combinationSearchResults.Add(string.Empty);
                     }
-                    combinationSearchResults = combinationSearchResults
-                        .OrderBy(line => line, StringComparer.OrdinalIgnoreCase)
-                        .ToList();
                 }
             }
 
@@ -811,12 +835,12 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                     ImGui.TextUnformatted("Enable at least one modifier source and evaluate again.");
                 else
                 {
-                    if (ImGui.BeginChild("ModFinderCombinationResults", new Vector2(0, 220), ImGuiChildFlags.Borders))
+                    if (ImGui.BeginChild("ModFinderCombinationResults", new Vector2(0, 260), ImGuiChildFlags.Borders))
                     {
-                        foreach (var result in combinationSearchResults.Take(200))
+                        foreach (var result in combinationSearchResults.Take(600))
                             ImGui.TextWrapped(result);
-                        if (combinationSearchResults.Count > 200)
-                            ImGui.Text($"Showing first 200 of {combinationSearchResults.Count:N0} matching bases.");
+                        if (combinationSearchResults.Count > 600)
+                            ImGui.Text($"Showing first 600 lines of {combinationSearchResults.Count:N0} result lines.");
                     }
                     ImGui.EndChild();
                 }
