@@ -31,6 +31,126 @@ internal sealed class StashScanDiagnostic
     public int NodesScanned { get; private set; }
     public string Status { get; private set; } = "Not run.";
 
+    public sealed record StashTabInfo(int Index, string Type, bool IsActive);
+
+    /// <summary>
+    /// Enumerates stash-tab slots using the same UI paths and active-tab structure
+    /// detection as StashUtility (GameHelper v1.5.11). Tab names are not exposed
+    /// by GameHelper's stash UI wrapper, so the stable UI child index is retained.
+    /// </summary>
+    public List<StashTabInfo> DiscoverTabs(IntPtr leftPanel)
+    {
+        var candidatePaths = new[]
+        {
+            new[] { 3, 0, 0, 0, 2 },       // Current StashUtility single-player path
+            new[] { 2, 0, 0, 0, 1, 1 },    // Existing ModFinder diagnostic path
+            new[] { 2, 0, 0, 0, 0, 1, 1 }  // Fragment stash layout
+        };
+
+        IntPtr container = IntPtr.Zero;
+        foreach (var path in candidatePaths)
+        {
+            try
+            {
+                var candidate = ResolvePath(leftPanel, path);
+                if (candidate != IntPtr.Zero && IsElementVisible(candidate))
+                {
+                    container = candidate;
+                    break;
+                }
+            }
+            catch { }
+        }
+
+        if (container == IntPtr.Zero)
+            return new List<StashTabInfo>();
+
+        var containerData = ReadMemory<UiElementBaseOffset>(container);
+        var tabs = ReadVector<IntPtr>(containerData.ChildrensPtr);
+        var detected = new List<(int Index, string Type, bool Active)>();
+        for (var i = 0; i < tabs.Length; i++)
+        {
+            if (tabs[i] == IntPtr.Zero) continue;
+            try
+            {
+                var type = DetectTabType(tabs[i]);
+                if (type != "Unknown")
+                    detected.Add((i, type, true));
+            }
+            catch { }
+        }
+
+        // StashUtility's active-tab heuristic checks visible UI structure first.
+        // If structural detection yields no candidate, use its visible-child fallback.
+        var activeIndex = detected.Count > 0 ? detected[0].Index : -1;
+        if (activeIndex < 0)
+        {
+            for (var i = 0; i < tabs.Length; i++)
+            {
+                if (tabs[i] != IntPtr.Zero && IsElementVisible(tabs[i]))
+                {
+                    activeIndex = i;
+                    break;
+                }
+            }
+        }
+
+        var result = new List<StashTabInfo>();
+        for (var i = 0; i < tabs.Length; i++)
+        {
+            if (tabs[i] == IntPtr.Zero) continue;
+            var type = detected.FirstOrDefault(entry => entry.Index == i).Type ?? "Unknown";
+            result.Add(new StashTabInfo(i, type, i == activeIndex));
+        }
+        return result;
+    }
+
+    private string DetectTabType(IntPtr tab)
+    {
+        if (tab == IntPtr.Zero || !IsElementVisible(tab))
+            return "Unknown";
+
+        bool HasVisibleSize(IntPtr address)
+        {
+            if (address == IntPtr.Zero) return false;
+            var data = ReadMemory<UiElementBaseOffset>(address);
+            return UiElementBaseFuncs.IsVisibleChecker(data.Flags) && data.UnscaledSize.X > 0f;
+        }
+
+        var waystoneRoot = ResolvePath(tab, new[] { 0, 1 });
+        if (waystoneRoot != IntPtr.Zero && HasVisibleSize(waystoneRoot) &&
+            ReadVector<IntPtr>(ReadMemory<UiElementBaseOffset>(waystoneRoot).ChildrensPtr).Length == 16)
+            return "Waystone";
+
+        var fragmentRoot = ResolvePath(tab, new[] { 0, 0, 0, 1 });
+        if (fragmentRoot != IntPtr.Zero && HasVisibleSize(fragmentRoot) &&
+            ReadVector<IntPtr>(ReadMemory<UiElementBaseOffset>(fragmentRoot).ChildrensPtr).Length == 6)
+            return "Fragment";
+
+        var normalRoot = ResolvePath(tab, new[] { 0, 0 });
+        if (normalRoot != IntPtr.Zero && HasVisibleSize(normalRoot))
+        {
+            var slots = ReadVector<IntPtr>(ReadMemory<UiElementBaseOffset>(normalRoot).ChildrensPtr);
+            if (slots.Length > 0 && slots.Any(slot => slot != IntPtr.Zero && FindItemAddress(slot) != IntPtr.Zero))
+                return "Normal/Quad";
+        }
+
+        var flatRoot = ResolvePath(tab, new[] { 0 });
+        if (flatRoot != IntPtr.Zero && HasVisibleSize(flatRoot))
+        {
+            var slots = ReadVector<IntPtr>(ReadMemory<UiElementBaseOffset>(flatRoot).ChildrensPtr);
+            if (slots.Length > 0 && slots.Any(slot => slot != IntPtr.Zero && FindItemAddress(slot) != IntPtr.Zero))
+                return "Normal/Quad";
+        }
+
+        var selfSlots = ReadVector<IntPtr>(ReadMemory<UiElementBaseOffset>(tab).ChildrensPtr);
+        if (selfSlots.Length > 0 && selfSlots.Any(slot => slot != IntPtr.Zero && FindItemAddress(slot) != IntPtr.Zero))
+            return "Normal/Quad";
+
+        return "Unknown";
+    }
+
+
     public StashScanDiagnostic(object handle)
     {
         this.handle = handle;
