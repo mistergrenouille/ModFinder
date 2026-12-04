@@ -459,7 +459,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 }
                 else if (entry.Modifier.Text.Count > 0)
                 {
-                    foreach (var line in entry.Modifier.Text)
+                    foreach (var line in exileDataSnapshot.FormatModifierText(entry.Modifier))
                         ImGui.TextWrapped($"  {line}");
                 }
                 else
@@ -524,7 +524,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 }
                 else if (entry.Modifier.Text.Count > 0)
                 {
-                    foreach (var line in entry.Modifier.Text)
+                    foreach (var line in exileDataSnapshot.FormatModifierText(entry.Modifier))
                         ImGui.TextWrapped($"  {line}");
                 }
                 else
@@ -551,6 +551,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                modifier.GenerationType.Contains(search, StringComparison.OrdinalIgnoreCase) ||
                modifier.Domain.Contains(search, StringComparison.OrdinalIgnoreCase) ||
                modifier.Text.Any(line => line.Contains(search, StringComparison.OrdinalIgnoreCase)) ||
+               snapshot.FormatModifierText(modifier).Any(line => line.Contains(search, StringComparison.OrdinalIgnoreCase)) ||
                modifier.StatSummaries.Any(line => line.Contains(search, StringComparison.OrdinalIgnoreCase)) ||
                snapshot.FormatModifierStats(modifier).Any(line => line.Contains(search, StringComparison.OrdinalIgnoreCase)) ||
                modifier.Tags.Any(tag => tag.Contains(search, StringComparison.OrdinalIgnoreCase));
