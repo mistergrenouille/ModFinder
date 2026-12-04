@@ -106,25 +106,55 @@ internal sealed class StashScanDiagnostic
         return result;
     }
 
+    // The rendered UI element's text/name string is stored separately from
+    // UiElementBaseOffset.StringIdPtr. Hiveblood's UI scanner uses this same
+    // field offset (0x390) to read actual on-screen labels.
+    private const int UiElementNameWStringOffset = 0x390;
+
     private string ReadTabName(IntPtr tab)
     {
+        if (tab == IntPtr.Zero)
+            return string.Empty;
+
+        // A stash-tab entry may own the label directly, or expose it on one of
+        // its immediate children. Prefer a readable, human-facing string and
+        // ignore internal StringIds such as "Root" and "Tab".
+        var candidates = new List<IntPtr> { tab };
         try
         {
             var data = ReadMemory<UiElementBaseOffset>(tab);
-            var id = ReadStdWString(data.StringIdPtr).Trim();
-            // StringId is useful when GameHelper exposes a meaningful label, but
-            // many stash tab nodes only have generic/empty UI identifiers.
-            if (string.IsNullOrWhiteSpace(id) ||
-                id.Equals("Root", StringComparison.OrdinalIgnoreCase) ||
-                id.Equals("Tab", StringComparison.OrdinalIgnoreCase))
-                return string.Empty;
+            candidates.AddRange(ReadVector<IntPtr>(data.ChildrensPtr).Where(child => child != IntPtr.Zero));
+        }
+        catch { }
 
-            return id;
-        }
-        catch
+        foreach (var address in candidates)
         {
-            return string.Empty;
+            try
+            {
+                if (!TryReadMemory(address + UiElementNameWStringOffset, out StdWString nativeName))
+                    continue;
+
+                var name = ReadStdWString(nativeName).Trim();
+                if (IsUsefulTabName(name))
+                    return name;
+            }
+            catch { }
         }
+
+        return string.Empty;
+    }
+
+    private static bool IsUsefulTabName(string value)
+    {
+        if (string.IsNullOrWhiteSpace(value) || value.Length > 80)
+            return false;
+
+        if (value.Equals("Root", StringComparison.OrdinalIgnoreCase) ||
+            value.Equals("Tab", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        return !value.Any(char.IsControl) &&
+               !value.StartsWith("Metadata/", StringComparison.OrdinalIgnoreCase);
     }
 
     private string DetectTabType(IntPtr tab)
