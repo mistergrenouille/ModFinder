@@ -4,6 +4,8 @@ using GameHelper;
 using GameHelper.Plugin;
 using GameHelper.RemoteObjects.UiElement;
 using GameHelper.RemoteObjects.States.InGameStateObjects;
+using GameHelper.RemoteObjects.Components;
+using GameHelper.RemoteEnums.Entity;
 using GameOffsets.Objects.UiElement;
 using GameOffsets.Natives;
 using ImGuiNET;
@@ -161,6 +163,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     private void DrawSettingsContent()
     {
         UpdateExileDataImportState();
+        DrawHoveredItemInspector();
         ImGui.TextUnformatted("Mod Finder — Runtime & UI Inspector");
         ImGui.Separator();
         ImGui.TextWrapped("Inspect a node by its path from GameUi.LeftPanel. The inspector reads the v1.5.11 UiElementBaseOffset fields and its child addresses. It does not modify game memory.");
@@ -1498,6 +1501,133 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         {
             status = $"Export failed: {ex.GetType().Name}: {ex.Message}";
         }
+    }
+
+    private void DrawHoveredItemInspector()
+    {
+        ImGui.Separator();
+        ImGui.TextUnformatted("Live item inspection");
+        ImGui.TextWrapped("Hover an item in the game to inspect the modifier names and rolled values read by GameHelper2. ExileData matches are shown only when an exact identifier/name match exists.");
+
+        var hovered = Core.States.InGameStateObject?.MouseOverEntity;
+        if (hovered == null || !hovered.IsValid || hovered.EntityType != EntityTypes.Item)
+        {
+            ImGui.TextUnformatted("No item currently hovered.");
+            return;
+        }
+
+        ImGui.Text($"Item path: {hovered.Path}");
+        ImGui.Text($"Entity address: 0x{hovered.Address.ToInt64():X}");
+
+        string baseId = string.Empty;
+        if (hovered.TryGetComponent<Base>(out var baseComponent))
+        {
+            baseId = baseComponent.InternalName ?? string.Empty;
+            ImGui.Text($"Base: {baseComponent.BaseItemName}");
+            ImGui.Text($"Base item ID: {(string.IsNullOrWhiteSpace(baseId) ? "(unavailable)" : baseId)}");
+
+            if (exileDataSnapshot != null && !string.IsNullOrWhiteSpace(baseId))
+            {
+                var baseMatch = exileDataSnapshot.Bases.TryGetValue(baseId, out var exactBase)
+                    ? exactBase
+                    : exileDataSnapshot.Bases.Values.FirstOrDefault(candidate =>
+                        string.Equals(candidate.Id, baseId, StringComparison.OrdinalIgnoreCase));
+                if (baseMatch != null)
+                    ImGui.Text($"ExileData base: {baseMatch.Name} [{baseMatch.Id}]");
+                else
+                    ImGui.TextUnformatted("ExileData base: no exact base ID match.");
+            }
+        }
+
+        var displayedGroups = 0;
+        if (hovered.TryGetComponent<Mods>(out var modsComponent))
+        {
+            displayedGroups += DrawLiveModGroup("Implicit mods", modsComponent.ImplicitMods);
+            displayedGroups += DrawLiveModGroup("Explicit mods", modsComponent.ExplicitMods);
+            displayedGroups += DrawLiveModGroup("Enchant mods", modsComponent.EnchantMods);
+            displayedGroups += DrawLiveModGroup("Hellscape / Crucible mods", modsComponent.HellscapeMods);
+        }
+
+        if (hovered.TryGetComponent<ObjectMagicProperties>(out var magicProperties))
+        {
+            displayedGroups += DrawLiveModGroup("Object magic properties", magicProperties.Mods);
+        }
+
+        if (displayedGroups == 0)
+            ImGui.TextUnformatted("GameHelper2 did not expose any modifier groups for this hovered item.");
+    }
+
+    private int DrawLiveModGroup(
+        string label,
+        List<(string name, (float value0, float value1) values)> mods)
+    {
+        if (mods == null || mods.Count == 0)
+            return 0;
+
+        if (ImGui.TreeNode($"{label} ({mods.Count})"))
+        {
+            foreach (var (name, values) in mods)
+            {
+                var valueText = FormatLiveModValues(values);
+                ImGui.BulletText(string.IsNullOrWhiteSpace(valueText) ? name : $"{name} — {valueText}");
+
+                if (exileDataSnapshot == null || string.IsNullOrWhiteSpace(name))
+                    continue;
+
+                var matches = exileDataSnapshot.Modifiers.Values
+                    .Where(modifier =>
+                        string.Equals(modifier.Id, name, StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(modifier.Name, name, StringComparison.OrdinalIgnoreCase))
+                    .Take(5)
+                    .ToList();
+
+                if (matches.Count == 1)
+                {
+                    var match = matches[0];
+                    ImGui.Indent();
+                    ImGui.Text($"ExileData: {match.Name} [{match.Id}] | {match.GenerationType} | {match.Domain}");
+                    foreach (var line in exileDataSnapshot.FormatModifierText(match))
+                        ImGui.BulletText(line);
+                    foreach (var line in exileDataSnapshot.FormatModifierStats(match))
+                        ImGui.BulletText(line);
+                    ImGui.Unindent();
+                }
+                else if (matches.Count > 1)
+                {
+                    ImGui.Indent();
+                    ImGui.Text($"ExileData exact-name matches: {matches.Count} (ambiguous)");
+                    foreach (var match in matches)
+                        ImGui.BulletText($"{match.Name} [{match.Id}]");
+                    ImGui.Unindent();
+                }
+                else
+                {
+                    ImGui.Indent();
+                    ImGui.TextUnformatted("No exact ExileData modifier ID/name match; raw GameHelper2 name retained.");
+                    ImGui.Unindent();
+                }
+            }
+
+            ImGui.TreePop();
+        }
+
+        return mods.Count;
+    }
+
+    private static string FormatLiveModValues((float value0, float value1) values)
+    {
+        static string Format(float value) =>
+            float.IsNaN(value)
+                ? string.Empty
+                : Math.Abs(value - MathF.Round(value)) < 0.001f
+                    ? ((int)MathF.Round(value)).ToString(System.Globalization.CultureInfo.InvariantCulture)
+                    : value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+
+        var first = Format(values.value0);
+        var second = Format(values.value1);
+        if (string.IsNullOrEmpty(first))
+            return second;
+        return string.IsNullOrEmpty(second) ? first : $"{first}, {second}";
     }
 
     private void InitializeReader()
