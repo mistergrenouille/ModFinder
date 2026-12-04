@@ -544,6 +544,13 @@ public sealed class ExileDataImporter
             if (pair.Value is not JsonObject raw)
                 continue;
 
+            // Unreleased bases are intentionally excluded from the ModFinder
+            // catalog. Keep entries with a missing/unknown state rather than
+            // accidentally hiding valid content if an older dataset omits it.
+            var releaseState = GetString(raw, "release_state");
+            if (string.Equals(releaseState, "unreleased", StringComparison.OrdinalIgnoreCase))
+                continue;
+
             var classId = GetString(raw, "item_class") ?? string.Empty;
             var className = classId;
             var classDisplayName = classId;
