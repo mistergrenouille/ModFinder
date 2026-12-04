@@ -727,17 +727,6 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         }
     }
 
-    private static void DrawWaystoneTarget(string label, ref int value)
-    {
-        ImGui.TableNextColumn();
-        ImGui.PushID(label);
-        ImGui.TextUnformatted(label);
-        ImGui.SetNextItemWidth(-1);
-        ImGui.InputInt("##target", ref value, 0, 0);
-        value = Math.Clamp(value, 0, 300);
-        ImGui.PopID();
-    }
-
     private string EvaluateBuilderItem(Entity itemEntity, ExileDataBase selectedBase)
     {
         if (exileDataSnapshot == null ||
