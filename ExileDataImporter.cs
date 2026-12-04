@@ -582,53 +582,17 @@ public sealed class ExileDataImporter
                 .Where(candidate => !string.IsNullOrWhiteSpace(candidate))
                 .Distinct(StringComparer.Ordinal)
                 .ToArray();
-
-            // Pool tag keys can represent a subset of a base's tags (for
-            // example, a generic map pool plus a more specific waystone pool).
-            // Treat tag keys as sets, then merge every applicable pool instead
-            // of requiring one brittle, order-sensitive exact string match.
-            static HashSet<string> ParseTagSet(string value) =>
-                value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                    .ToHashSet(StringComparer.Ordinal);
-
-            var baseTagSet = ParseTagSet(tagKey);
-            var classPoolCandidates = classCandidates
-                .Select(candidate => (Class: candidate, Pools: poolsJson[candidate] as JsonObject))
-                .Where(candidate => candidate.Pools != null)
-                .Select(candidate =>
-                {
-                    var applicableEntries = candidate.Pools!
-                        .Where(entry =>
-                        {
-                            var poolTags = ParseTagSet(entry.Key);
-                            return poolTags.Count > 0 && poolTags.IsSubsetOf(baseTagSet);
-                        })
-                        .ToArray();
-                    var specificity = applicableEntries
-                        .Select(entry => ParseTagSet(entry.Key).Count)
-                        .DefaultIfEmpty(-1)
-                        .Max();
-                    return (candidate.Class, candidate.Pools, Entries: applicableEntries, Specificity: specificity);
-                })
-                .Where(candidate => candidate.Entries.Length > 0)
-                .OrderByDescending(candidate => candidate.Specificity)
-                .ToArray();
-
-            var poolClassKey = classPoolCandidates.FirstOrDefault().Class ?? className;
+            var poolClassKey = classCandidates.FirstOrDefault(candidate =>
+                poolsJson[candidate] is JsonObject candidatePools &&
+                candidatePools[tagKey] is JsonObject)
+                ?? classCandidates.FirstOrDefault(candidate => poolsJson[candidate] is JsonObject)
+                ?? className;
             var classPoolNode = poolsJson[poolClassKey] as JsonObject;
             var classKeyFound = classPoolNode != null;
-            var applicableTagKeys = classPoolCandidates.FirstOrDefault().Entries?
-                .Select(entry => entry.Key)
-                .ToHashSet(StringComparer.Ordinal) ?? new HashSet<string>(StringComparer.Ordinal);
-            var tagKeyFound = applicableTagKeys.Count > 0;
+            var tagKeyFound = classPoolNode?[tagKey] is JsonObject;
+            poolsByClassAndTags.TryGetValue((poolClassKey, tagKey), out var matchingPools);
+            matchingPools ??= [];
 
-            var matchingPools = classPoolCandidates.FirstOrDefault().Entries?
-                .SelectMany(entry =>
-                {
-                    poolsByClassAndTags.TryGetValue((poolClassKey, entry.Key), out var entries);
-                    return entries ?? [];
-                })
-                .ToArray() ?? [];
             var implicitIds = ReadImplicitModifierIds(raw["implicits"]);
 
             result[pair.Key] = new ExileDataBase(
