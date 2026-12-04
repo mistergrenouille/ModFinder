@@ -443,6 +443,23 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 ImGui.TextWrapped("Captured item base does not match the selected base.");
         }
 
+        if (capturedItem != null)
+        {
+            var enabledProfiles = Settings.SearchProfiles.Where(profile => profile.IsEnabled).ToArray();
+            if (enabledProfiles.Length == 0)
+                ImGui.TextDisabled("No saved searches are enabled.");
+            else
+            {
+                var matchingProfiles = enabledProfiles
+                    .Where(profile => MatchesSearchProfile(capturedItem, profile))
+                    .Select(profile => profile.Name)
+                    .ToArray();
+                ImGui.TextWrapped(matchingProfiles.Length > 0
+                    ? $"PROFILE MATCH: {string.Join(", ", matchingProfiles)}"
+                    : $"No enabled search matched this captured item ({enabledProfiles.Length} enabled).");
+            }
+        }
+
         var canEvaluate = capturedItem != null && selectedCount > 0;
         ImGui.BeginDisabled(!canEvaluate);
         if (ImGui.Button("Evaluate captured item##builder"))
@@ -730,6 +747,75 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             }
             ImGui.PopID();
         }
+    }
+
+    private bool MatchesSearchProfile(Entity itemEntity, ModFinderSearchProfile profile)
+    {
+        if (exileDataSnapshot == null ||
+            !itemEntity.TryGetComponent<Base>(out var baseComponent) ||
+            !string.Equals(baseComponent.InternalName, profile.BuilderBaseId, StringComparison.Ordinal) ||
+            !itemEntity.TryGetComponent<Mods>(out var mods))
+            return false;
+
+        var selectedIds = (profile.BuilderPrefixIds ?? [])
+            .Concat(profile.BuilderSuffixIds ?? [])
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        if (selectedIds.Length == 0)
+            return false;
+
+        var runtime = TryReadCompactRuntimeValues(mods);
+        var observed = new ModFinderObservedItem
+        {
+            BaseId = baseComponent.InternalName ?? string.Empty,
+            ExplicitModifierIds = mods.ExplicitMods.Select(entry => entry.name).ToHashSet(StringComparer.Ordinal),
+            ImplicitModifierIds = mods.ImplicitMods.Select(entry => entry.name).ToHashSet(StringComparer.Ordinal),
+            ModifierStatValues = BuildModifierStatValues(runtime)
+        };
+
+        var criteria = selectedIds.Select(id =>
+        {
+            IReadOnlyDictionary<string, double>? thresholds = null;
+            if (exileDataSnapshot.Modifiers.TryGetValue(id, out var modifier) &&
+                modifier.Raw["stats"] is JsonArray stats)
+            {
+                var values = new Dictionary<string, double>(StringComparer.Ordinal);
+                var rangedStats = stats.OfType<JsonObject>()
+                    .Where(stat => TryReadJsonNumber(stat["min"], out _) &&
+                                   TryReadJsonNumber(stat["max"], out _))
+                    .ToArray();
+                var firstRange = rangedStats.FirstOrDefault();
+                if (firstRange != null &&
+                    TryReadJsonNumber(firstRange["min"], out var firstMin) &&
+                    TryReadJsonNumber(firstRange["max"], out var firstMax))
+                {
+                    var target = profile.BuilderTargetValues != null &&
+                                 profile.BuilderTargetValues.TryGetValue(id, out var configured)
+                        ? configured
+                        : (firstMin + firstMax) / 2d;
+                    var normalized = firstMax == firstMin
+                        ? 0.5d
+                        : Math.Clamp((target - firstMin) / (firstMax - firstMin), 0d, 1d);
+
+                    foreach (var stat in rangedStats)
+                    {
+                        var statId = stat["id"]?.ToString();
+                        if (string.IsNullOrWhiteSpace(statId) ||
+                            !TryReadJsonNumber(stat["min"], out var min) ||
+                            !TryReadJsonNumber(stat["max"], out var max))
+                            continue;
+                        values[statId] = min + (max - min) * normalized;
+                    }
+                }
+                if (values.Count > 0)
+                    thresholds = values;
+            }
+            return new ModFinderModifierCriterion(id, thresholds);
+        }).ToArray();
+
+        var minimum = Math.Clamp(profile.BuilderMinimumMatches, 1, criteria.Length);
+        return ModFinderMatcher.MatchesModifiers(
+            observed, criteria, ModFinderMatchMode.AtLeast, minimum, includeImplicit: false);
     }
 
     private string EvaluateBuilderItem(Entity itemEntity, ExileDataBase selectedBase)
