@@ -49,7 +49,7 @@ public sealed class ModFinderSearchProfile
     public string BuilderBaseId { get; set; } = string.Empty;
     public List<string> BuilderPrefixIds { get; set; } = [];
     public List<string> BuilderSuffixIds { get; set; } = [];
-    public Dictionary<string, int> BuilderTargetValues { get; set; } = new(StringComparer.Ordinal);
+    public Dictionary<string, double> BuilderTargetValues { get; set; } = new(StringComparer.Ordinal);
     public string BuilderMatchMode { get; set; } = "AND";
     public int BuilderMinimumMatches { get; set; } = 1;
     public int BuilderItemRarity { get; set; } = 100;
