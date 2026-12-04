@@ -39,4 +39,9 @@ public sealed class ModFinderSearchProfile
     public string CombinationCriteria { get; set; } = string.Empty;
     public bool CombinationIncludeExplicit { get; set; } = true;
     public bool CombinationIncludeImplicit { get; set; }
+
+    public string CrossBaseGroup { get; set; } = string.Empty;
+    public string CrossBaseGeneration { get; set; } = "All";
+    public string CrossBaseDomain { get; set; } = "All";
+    public bool CrossBaseIncludeDomainless { get; set; }
 }
