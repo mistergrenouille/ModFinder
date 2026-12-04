@@ -922,24 +922,55 @@ public sealed class ExileDataSnapshot
     /// </summary>
     public IReadOnlyList<string> FormatModifierStats(ExileDataModifier modifier)
     {
+        return FormatModifierStatsCore(modifier, null);
+    }
+
+    /// <summary>
+    /// Formats a modifier's stat descriptions using its live rolled values.
+    /// Runtime values are paired by index only when the complete vector length
+    /// exactly matches the modifier's ExileData stat array length.
+    /// </summary>
+    public IReadOnlyList<string> FormatModifierStats(
+        ExileDataModifier modifier,
+        IReadOnlyList<int> runtimeValues)
+    {
+        return FormatModifierStatsCore(modifier, runtimeValues);
+    }
+
+    private IReadOnlyList<string> FormatModifierStatsCore(
+        ExileDataModifier modifier,
+        IReadOnlyList<int>? runtimeValues)
+    {
         var lines = new List<string>();
         if (modifier.Raw["stats"] is not JsonArray statsArray)
             return lines;
 
+        // Never guess at positional mapping when the runtime and database
+        // vectors disagree. The live inspector will still show raw values.
+        if (runtimeValues != null && runtimeValues.Count != statsArray.Count)
+            return [$"Runtime/stat count mismatch ({runtimeValues.Count}/{statsArray.Count}); values not mapped."];
+
         var statsById = new Dictionary<string, JsonObject>(StringComparer.Ordinal);
-        foreach (var statNode in statsArray)
+        var statIndexesById = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (var index = 0; index < statsArray.Count; index++)
         {
-            if (statNode is JsonObject stat &&
+            if (statsArray[index] is JsonObject stat &&
                 stat["id"] is JsonValue idNode &&
                 idNode.TryGetValue<string>(out var id) &&
                 !string.IsNullOrWhiteSpace(id) &&
                 !statsById.ContainsKey(id))
+            {
                 statsById[id] = stat;
+                statIndexesById[id] = index;
+            }
         }
 
         var renderedIds = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var stat in statsArray.OfType<JsonObject>())
+        for (var statIndex = 0; statIndex < statsArray.Count; statIndex++)
         {
+            if (statsArray[statIndex] is not JsonObject stat)
+                continue;
+
             var statId = ReadString(stat, "id");
             if (string.IsNullOrWhiteSpace(statId) || !renderedIds.Add(statId))
                 continue;
@@ -961,7 +992,10 @@ public sealed class ExileDataSnapshot
                 if (translationIds.All(statsById.ContainsKey))
                 {
                     var groupedStats = translationIds.Select(id => statsById[id]).ToArray();
-                    var groupedLine = RenderTranslation(translation, groupedStats);
+                    var groupedRuntimeValues = runtimeValues == null
+                        ? null
+                        : translationIds.Select(id => runtimeValues[statIndexesById[id]]).ToArray();
+                    var groupedLine = RenderTranslation(translation, groupedStats, groupedRuntimeValues);
                     if (!string.IsNullOrWhiteSpace(groupedLine))
                     {
                         lines.Add(groupedLine);
@@ -975,7 +1009,10 @@ public sealed class ExileDataSnapshot
                 continue;
             }
 
-            var line = RenderTranslation(translation, [stat]);
+            var line = RenderTranslation(
+                translation,
+                [stat],
+                runtimeValues == null ? null : [runtimeValues[statIndex]]);
             lines.Add(line ?? $"Untranslated stat: {statId}{FormatRawRange(SafeReadNumber(stat["min"]), SafeReadNumber(stat["max"]))}");
         }
 
@@ -1003,7 +1040,7 @@ public sealed class ExileDataSnapshot
         return false;
     }
 
-    private string? RenderTranslation(JsonObject translation, IReadOnlyList<JsonObject> statValues)
+    private string? RenderTranslation(JsonObject translation, IReadOnlyList<JsonObject> statValues, IReadOnlyList<int>? runtimeValues = null)
     {
         if (translation["English"] is not JsonArray variants)
             return null;
@@ -1030,7 +1067,10 @@ public sealed class ExileDataSnapshot
             {
                 var format = index < formats.Count ? formats[index].FirstOrDefault() ?? "#" : "#";
                 var indexHandlers = index < handlers.Count ? handlers[index] : [];
-                var value = FormatStatRange(mins[index], maxs[index], format, indexHandlers);
+                var value = runtimeValues != null && index < runtimeValues.Count
+                    ? FormatStatValue(ApplyHandlers(runtimeValues[index], indexHandlers), format,
+                        GetHandlerPrecision(indexHandlers).Precision, GetHandlerPrecision(indexHandlers).Fixed)
+                    : FormatStatRange(mins[index], maxs[index], format, indexHandlers);
                 rendered = rendered.Replace("{" + index.ToString(CultureInfo.InvariantCulture) + "}", value, StringComparison.Ordinal);
             }
 
