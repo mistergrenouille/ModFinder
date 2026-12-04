@@ -53,6 +53,11 @@ public static class ModFinderModifierCatalog
                 : snapshot.FormatModifierStats(modifier);
             var effects = formattedStats
                 .Where(IsPlayerFacingEffect)
+                // Waystone mods carry additional map-wide bonuses which are
+                // real effects but are deliberately hidden by the game in the
+                // item's affix text. Do not mix those into the selectable
+                // monster/player modifier label.
+                .Where(line => !isWaystone || !IsHiddenWaystoneEffect(line))
                 .Distinct(StringComparer.Ordinal)
                 .ToArray();
 
@@ -182,6 +187,14 @@ public static class ModFinderModifierCatalog
         !line.StartsWith("Grouped stat translation unavailable:", StringComparison.OrdinalIgnoreCase) &&
         !line.StartsWith("Runtime/stat count mismatch", StringComparison.OrdinalIgnoreCase) &&
         !line.Contains("dummy_stat_display_nothing", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsHiddenWaystoneEffect(string line)
+    {
+        // These are hidden map-wide bonuses bundled into Waystone modifier
+        // records, not part of the affix text shown on the item.
+        return line.Contains("more Magic and Rare Monsters", StringComparison.OrdinalIgnoreCase) ||
+               line.Contains("more chance of Monster Modifiers", StringComparison.OrdinalIgnoreCase);
+    }
 
     private static IReadOnlyList<ModFinderStatRange> ReadStatRanges(ExileDataModifier modifier)
     {
