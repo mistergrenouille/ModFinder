@@ -256,7 +256,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             classId.Contains("Tablet", StringComparison.OrdinalIgnoreCase) ||
             id.Contains("/Tablets/", StringComparison.OrdinalIgnoreCase))
             return "Tablets";
-        return "Other";
+        return string.Empty;
     }
 
     private void DrawSearchBuilderPreview()
@@ -269,7 +269,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             return;
         }
 
-        var categories = new[] { "Waystones", "Jewels", "Relics", "Tablets", "Other" };
+        var categories = new[] { "Waystones", "Jewels", "Relics", "Tablets" };
         if (!categories.Contains(builderCategory, StringComparer.Ordinal))
             builderCategory = "Waystones";
 
@@ -320,6 +320,8 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         if (ImGui.BeginCombo("Base item##builder", selectedBase.Name))
         {
             ImGui.SetNextItemWidth(-1);
+            if (ImGui.IsWindowAppearing())
+                ImGui.SetKeyboardFocusHere();
             ImGui.InputTextWithHint("##builder-base-filter", "Type to filter bases...", ref builderBaseSearch, 160);
             var baseFilter = builderBaseSearch;
             foreach (var itemBase in bases.Where(itemBase =>
@@ -342,7 +344,6 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             ImGui.EndCombo();
         }
 
-        ImGui.TextWrapped($"Selected: {selectedBase.Name} | {selectedBase.ModifierPools.Count:N0} explicit pool entries | {selectedBase.ImplicitModifierIds.Count:N0} implicits");
         var options = ModFinderModifierCatalog.BuildOptions(exileDataSnapshot, selectedBase);
         var prefixes = options.Where(option => option.AffixType == "Prefix").ToArray();
         var suffixes = options.Where(option => option.AffixType == "Suffix").ToArray();
@@ -354,10 +355,10 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
 
         ImGui.Separator();
         ImGui.TextUnformatted("4. Selected modifiers and target rolls");
-        DrawBuilderSelectedAffixes("Prefixes", builderSelectedPrefixIds, options);
-        DrawBuilderSelectedAffixes("Suffixes", builderSelectedSuffixIds, options);
-        if (builderSelectedPrefixIds.Count == 0 && builderSelectedSuffixIds.Count == 0)
-            ImGui.TextUnformatted("No modifiers selected yet.");
+        DrawBuilderSelectedAffixes(
+            builderSelectedPrefixIds.Concat(builderSelectedSuffixIds).Distinct(StringComparer.Ordinal).ToList(),
+            options);
+        DrawBuilderWaystoneTargets();
 
         ImGui.Separator();
         ImGui.TextUnformatted("5. Matching rules");
@@ -425,6 +426,8 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         if (ImGui.BeginCombo($"{label}##builder-affix", current?.DisplayText ?? "Select a modifier"))
         {
             ImGui.SetNextItemWidth(-1);
+            if (ImGui.IsWindowAppearing())
+                ImGui.SetKeyboardFocusHere();
             ImGui.InputTextWithHint($"##builder-{label.ToLowerInvariant()}-filter",
                 "Type to filter modifiers...", ref search, 160);
             var searchTerm = search;
@@ -460,46 +463,107 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     }
 
     private void DrawBuilderSelectedAffixes(
-        string label,
         List<string> ids,
         IReadOnlyList<ModFinderModifierOption> options)
     {
-        if (ids.Count == 0) return;
-        ImGui.TextUnformatted(label);
+        if (ids.Count == 0)
+        {
+            ImGui.TextUnformatted("No modifiers selected yet.");
+            return;
+        }
+
+        if (!ImGui.BeginTable("builder-selected-modifiers", 4,
+                ImGuiTableFlags.BordersInnerV | ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingStretchProp))
+            return;
+
+        ImGui.TableSetupColumn("Modifier", ImGuiTableColumnFlags.WidthStretch);
+        ImGui.TableSetupColumn("Target", ImGuiTableColumnFlags.WidthFixed, 250);
+        ImGui.TableSetupColumn("Value", ImGuiTableColumnFlags.WidthFixed, 90);
+        ImGui.TableSetupColumn("", ImGuiTableColumnFlags.WidthFixed, 72);
+        ImGui.TableHeadersRow();
+
         foreach (var id in ids.ToArray())
         {
             var option = options.FirstOrDefault(candidate => candidate.ModifierId == id);
             if (option == null) continue;
+
             ImGui.PushID(id);
+            ImGui.TableNextRow();
+            ImGui.TableSetColumnIndex(0);
+            ImGui.TextUnformatted(option.DisplayText);
 
             var rangedStats = option.StatRanges
-                .Where(range => range.MinimumRoll.HasValue && range.MaximumRoll.HasValue)
+                .Where(range => range.MinimumRoll.HasValue && range.MaximumRoll.HasValue &&
+                                range.MinimumRoll.Value != range.MaximumRoll.Value)
                 .ToArray();
-            ImGui.TextUnformatted(option.DisplayText);
+
+            ImGui.TableSetColumnIndex(1);
             if (rangedStats.Length > 0)
             {
                 var range = rangedStats[0];
-                var min = (float)range.MinimumRoll!.Value;
-                var max = (float)range.MaximumRoll!.Value;
-                if (max < min) (min, max) = (max, min);
-                var target = (float)(builderModifierTargetValues.TryGetValue(id, out var value)
-                    ? value : (min + max) / 2f);
-                target = Math.Clamp(target, min, max);
-                ImGui.SameLine();
-                ImGui.SetNextItemWidth(250);
-                if (ImGui.SliderFloat("##builder-target-slider", ref target, min, max, "%.2f"))
-                    builderModifierTargetValues[id] = target;
-                ImGui.SameLine();
-                ImGui.SetNextItemWidth(90);
-                if (ImGui.InputFloat("##builder-target-value", ref target, 0, 0, "%.2f"))
-                    builderModifierTargetValues[id] = Math.Clamp(target, min, max);
-            }
-            ImGui.SameLine();
-            if (ImGui.SmallButton("Remove##builder"))
-                ids.Remove(id);
+                var min = (int)Math.Ceiling(Math.Min(range.MinimumRoll!.Value, range.MaximumRoll!.Value));
+                var max = (int)Math.Floor(Math.Max(range.MinimumRoll.Value, range.MaximumRoll.Value));
+                if (min > max)
+                {
+                    min = (int)Math.Round(Math.Min(range.MinimumRoll.Value, range.MaximumRoll.Value));
+                    max = (int)Math.Round(Math.Max(range.MinimumRoll.Value, range.MaximumRoll.Value));
+                }
 
+                var target = builderModifierTargetValues.TryGetValue(id, out var value)
+                    ? (int)Math.Round(value)
+                    : (int)Math.Round((min + max) / 2d);
+                target = Math.Clamp(target, min, max);
+                ImGui.SetNextItemWidth(-1);
+                if (min < max && ImGui.SliderInt("##builder-target-slider", ref target, min, max, ""))
+                    builderModifierTargetValues[id] = target;
+
+                ImGui.TableSetColumnIndex(2);
+                ImGui.SetNextItemWidth(-1);
+                ImGui.InputInt("##builder-target-value", ref target, 0, 0);
+                target = Math.Clamp(target, min, max);
+                builderModifierTargetValues[id] = target;
+            }
+            else
+            {
+                ImGui.TableSetColumnIndex(2);
+            }
+
+            ImGui.TableSetColumnIndex(3);
+            if (ImGui.SmallButton("Remove##builder"))
+            {
+                builderSelectedPrefixIds.Remove(id);
+                builderSelectedSuffixIds.Remove(id);
+                builderModifierTargetValues.Remove(id);
+            }
             ImGui.PopID();
         }
+
+        ImGui.EndTable();
+    }
+
+    private void DrawBuilderWaystoneTargets()
+    {
+        ImGui.Spacing();
+        ImGui.TextUnformatted("Waystone targets");
+        if (!ImGui.BeginTable("builder-waystone-targets", 4, ImGuiTableFlags.SizingStretchSame))
+            return;
+
+        DrawWaystoneTarget("Item rarity", ref builderItemRarity);
+        DrawWaystoneTarget("Pack size", ref builderPackSize);
+        DrawWaystoneTarget("Monster effectiveness", ref builderMonsterEffectiveness);
+        DrawWaystoneTarget("Waystone drop chance", ref builderWaystoneDropChance);
+        ImGui.EndTable();
+    }
+
+    private static void DrawWaystoneTarget(string label, ref int value)
+    {
+        ImGui.TableNextColumn();
+        ImGui.PushID(label);
+        ImGui.TextUnformatted(label);
+        ImGui.SetNextItemWidth(-1);
+        ImGui.InputInt("##target", ref value, 0, 0);
+        value = Math.Clamp(value, 0, 300);
+        ImGui.PopID();
     }
 
     private string EvaluateBuilderItem(Entity itemEntity, ExileDataBase selectedBase)
