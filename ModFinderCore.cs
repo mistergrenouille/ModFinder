@@ -284,6 +284,39 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 ImGui.Text($"Duplicate identical pool references: {duplicatePoolReferences.Sum(group => group.Count() - 1):N0} across {duplicatePoolReferences.Count:N0} keys");
                 ImGui.Text($"Keyword definitions loaded: {exileDataSnapshot.Keywords.Count:N0}");
 
+                var unresolvedExplicitIds = exileDataSnapshot.ModifierPools
+                    .Where(pool => !exileDataSnapshot.Modifiers.ContainsKey(pool.ModifierId))
+                    .Select(pool => pool.ModifierId)
+                    .Distinct(StringComparer.Ordinal)
+                    .OrderBy(id => id, StringComparer.Ordinal)
+                    .ToList();
+                if (ImGui.TreeNode($"Unresolved explicit modifier IDs ({unresolvedExplicitIds.Count:N0})"))
+                {
+                    foreach (var id in unresolvedExplicitIds)
+                        ImGui.TextUnformatted(id);
+                    ImGui.TreePop();
+                }
+
+                var unresolvedImplicitIds = exileDataSnapshot.Bases.Values
+                    .SelectMany(itemBase => itemBase.ImplicitModifierIds)
+                    .Where(id => !exileDataSnapshot.Modifiers.ContainsKey(id))
+                    .Distinct(StringComparer.Ordinal)
+                    .OrderBy(id => id, StringComparer.Ordinal)
+                    .ToList();
+                if (ImGui.TreeNode($"Unresolved implicit modifier IDs ({unresolvedImplicitIds.Count:N0})"))
+                {
+                    foreach (var id in unresolvedImplicitIds)
+                        ImGui.TextUnformatted(id);
+                    ImGui.TreePop();
+                }
+
+                if (ImGui.TreeNode($"Duplicate pool reference details ({duplicatePoolReferences.Count:N0})"))
+                {
+                    foreach (var duplicate in duplicatePoolReferences)
+                        ImGui.TextWrapped($"{duplicate.Key.Item1} | {duplicate.Key.Item2} | {duplicate.Key.Item3} | level {duplicate.Key.RequiredLevel}: {duplicate.Count()} references");
+                    ImGui.TreePop();
+                }
+
                 var tabletBases = exileDataSnapshot.Bases.Values
                     .Where(itemBase => itemBase.ItemClassId.Contains("Tablet", StringComparison.OrdinalIgnoreCase) ||
                                        itemBase.ItemClassName.Contains("Tablet", StringComparison.OrdinalIgnoreCase) ||
