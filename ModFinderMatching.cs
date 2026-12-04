@@ -23,20 +23,11 @@ public static class ModFinderModifierCatalog
         var implicitIds = itemBase.ImplicitModifierIds.ToHashSet(StringComparer.Ordinal);
         var isWaystone = itemBase.ItemClassName.Contains("Waystone", StringComparison.OrdinalIgnoreCase) ||
                          itemBase.ItemClassId.Contains("Waystone", StringComparison.OrdinalIgnoreCase);
-        var waystoneAreaStatIds = new HashSet<string>(StringComparer.Ordinal)
-        {
-            "map_item_drop_rarity_+%_final_from_map",
-            "map_pack_size_+%_final_from_map",
-            "map_monster_potency_+%_final_from_map",
-            "map_map_item_drop_chance_+%_final_from_map"
-        };
         var pools = itemBase.ModifierPools
             .Where(pool => snapshot.Modifiers.ContainsKey(pool.ModifierId) &&
                            !implicitIds.Contains(pool.ModifierId) &&
                            (!isWaystone || !snapshot.Modifiers[pool.ModifierId].StatIds
-                               .Any(statId => waystoneAreaStatIds.Contains(statId
-                                   .Replace("_+_", "_+%_", StringComparison.Ordinal)
-                                   .Replace("_-_", "_-%_", StringComparison.Ordinal)))))
+                               .Any(statId => statId.StartsWith("map_", StringComparison.OrdinalIgnoreCase))))
             .GroupBy(pool => pool.ModifierId, StringComparer.Ordinal)
             .Select(group => group.OrderBy(pool => pool.RequiredLevel).First());
 
