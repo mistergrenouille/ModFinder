@@ -93,6 +93,10 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     private bool crossBaseIncludeExplicit = true;
     private bool crossBaseIncludeImplicit = true;
     private string crossBaseItemClassFilter = "All";
+    private string crossBaseGroupSearchText = string.Empty;
+    private string crossBaseGenerationFilter = "All";
+    private string crossBaseDomainFilter = "All";
+    private bool crossBaseIncludeDomainless;
     private int crossBaseMinimumRequiredLevel;
     private int crossBaseMaximumRequiredLevel;
     private bool crossBaseSearchHasRun;
@@ -364,7 +368,11 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         ImplicitDomain = implicitDomainFilter,
         CombinationCriteria = combinationCriteriaText,
         CombinationIncludeExplicit = combinationIncludeExplicit,
-        CombinationIncludeImplicit = combinationIncludeImplicit
+        CombinationIncludeImplicit = combinationIncludeImplicit,
+        CrossBaseGroup = crossBaseGroupSearchText,
+        CrossBaseGeneration = crossBaseGenerationFilter,
+        CrossBaseDomain = crossBaseDomainFilter,
+        CrossBaseIncludeDomainless = crossBaseIncludeDomainless
     };
 
     private void ApplySearchProfile(ModFinderSearchProfile profile)
@@ -389,6 +397,10 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         combinationCriteriaText = profile.CombinationCriteria ?? string.Empty;
         combinationIncludeExplicit = profile.CombinationIncludeExplicit;
         combinationIncludeImplicit = profile.CombinationIncludeImplicit;
+        crossBaseGroupSearchText = profile.CrossBaseGroup ?? string.Empty;
+        crossBaseGenerationFilter = profile.CrossBaseGeneration ?? "All";
+        crossBaseDomainFilter = profile.CrossBaseDomain ?? "All";
+        crossBaseIncludeDomainless = profile.CrossBaseIncludeDomainless;
         combinationSearchHasRun = false;
         combinationSearchResults.Clear();
         explicitModifierPage = 0;
@@ -748,6 +760,50 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             ImGui.Checkbox("Include explicit pools", ref crossBaseIncludeExplicit);
             ImGui.SameLine();
             ImGui.Checkbox("Include base implicits", ref crossBaseIncludeImplicit);
+            ImGui.SetNextItemWidth(420);
+            ImGui.InputText("Cross-base modifier group", ref crossBaseGroupSearchText, 160);
+
+            var crossBaseModifiers = exileDataSnapshot.Modifiers.Values.ToArray();
+            var crossBaseGenerations = new[] { "All" }.Concat(crossBaseModifiers
+                .Select(modifier => modifier.GenerationType)
+                .Where(value => !string.IsNullOrWhiteSpace(value))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(value => value, StringComparer.OrdinalIgnoreCase)).ToArray();
+            if (!crossBaseGenerations.Contains(crossBaseGenerationFilter, StringComparer.OrdinalIgnoreCase))
+                crossBaseGenerationFilter = "All";
+            ImGui.SetNextItemWidth(180);
+            if (ImGui.BeginCombo("Cross-base generation type", crossBaseGenerationFilter))
+            {
+                foreach (var option in crossBaseGenerations)
+                {
+                    var selected = string.Equals(option, crossBaseGenerationFilter, StringComparison.OrdinalIgnoreCase);
+                    if (ImGui.Selectable(option, selected)) crossBaseGenerationFilter = option;
+                    if (selected) ImGui.SetItemDefaultFocus();
+                }
+                ImGui.EndCombo();
+            }
+            ImGui.SameLine();
+
+            var crossBaseDomains = new[] { "All" }.Concat(crossBaseModifiers
+                .Select(modifier => modifier.Domain)
+                .Where(value => !string.IsNullOrWhiteSpace(value))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(value => value, StringComparer.OrdinalIgnoreCase)).ToArray();
+            if (!crossBaseDomains.Contains(crossBaseDomainFilter, StringComparer.OrdinalIgnoreCase))
+                crossBaseDomainFilter = "All";
+            ImGui.SetNextItemWidth(180);
+            if (ImGui.BeginCombo("Cross-base domain", crossBaseDomainFilter))
+            {
+                foreach (var option in crossBaseDomains)
+                {
+                    var selected = string.Equals(option, crossBaseDomainFilter, StringComparison.OrdinalIgnoreCase);
+                    if (ImGui.Selectable(option, selected)) crossBaseDomainFilter = option;
+                    if (selected) ImGui.SetItemDefaultFocus();
+                }
+                ImGui.EndCombo();
+            }
+            ImGui.SameLine();
+            ImGui.Checkbox("Include domainless explicit entries", ref crossBaseIncludeDomainless);
             DrawRequiredLevelFilter("Min required level##crossbase", "##CrossBaseMinSlider", "##CrossBaseMinInput",
                 ref crossBaseMinimumRequiredLevel);
             ImGui.SameLine();
@@ -777,8 +833,29 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
 
                         var explicitPools = crossBaseIncludeExplicit
                             ? candidateBase.ModifierPools
-                                .Where(pool => (crossBaseMinimumRequiredLevel == 0 || pool.RequiredLevel >= crossBaseMinimumRequiredLevel) &&
-                                               (crossBaseMaximumRequiredLevel == 0 || pool.RequiredLevel <= crossBaseMaximumRequiredLevel))
+                                .Where(pool =>
+                                {
+                                    if (crossBaseMinimumRequiredLevel > 0 && pool.RequiredLevel < crossBaseMinimumRequiredLevel)
+                                        return false;
+                                    if (crossBaseMaximumRequiredLevel > 0 && pool.RequiredLevel > crossBaseMaximumRequiredLevel)
+                                        return false;
+                                    if (!exileDataSnapshot.Modifiers.TryGetValue(pool.ModifierId, out var poolModifier))
+                                        return crossBaseIncludeDomainless && crossBaseGenerationFilter == "All" &&
+                                               crossBaseDomainFilter == "All" && string.IsNullOrWhiteSpace(crossBaseGroupSearchText);
+                                    if (!crossBaseIncludeDomainless && string.IsNullOrWhiteSpace(poolModifier.Domain))
+                                        return false;
+                                    if (crossBaseGenerationFilter != "All" &&
+                                        !string.Equals(poolModifier.GenerationType, crossBaseGenerationFilter, StringComparison.OrdinalIgnoreCase))
+                                        return false;
+                                    if (crossBaseDomainFilter != "All" &&
+                                        !string.Equals(poolModifier.Domain, crossBaseDomainFilter, StringComparison.OrdinalIgnoreCase))
+                                        return false;
+                                    if (!string.IsNullOrWhiteSpace(crossBaseGroupSearchText) &&
+                                        !pool.GroupPath.Contains(crossBaseGroupSearchText, StringComparison.OrdinalIgnoreCase) &&
+                                        !poolModifier.Groups.Any(group => group.Contains(crossBaseGroupSearchText, StringComparison.OrdinalIgnoreCase)))
+                                        return false;
+                                    return true;
+                                })
                                 .ToArray()
                             : [];
                         var implicitIds = crossBaseIncludeImplicit
