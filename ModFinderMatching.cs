@@ -27,12 +27,12 @@ public static class ModFinderModifierCatalog
             "map_monster_potency_+%_final_from_map",
             "map_map_item_drop_chance_+%_final_from_map"
         };
-        static string CanonicalStatId(string statId) => statId
-            .Replace("_+_", "_+%_", StringComparison.Ordinal)
-            .Replace("_-_", "_-%_", StringComparison.Ordinal);
-
         var implicitIds = itemBase.ImplicitModifierIds.ToHashSet(StringComparer.Ordinal);
-        var isWaystone = string.Equals(GetBuilderCategory(itemBase), "Waystones", StringComparison.Ordinal);
+        var isWaystone =
+            itemBase.ItemClassName.Contains("Waystone", StringComparison.OrdinalIgnoreCase) ||
+            itemBase.ItemClassId.Contains("Waystone", StringComparison.OrdinalIgnoreCase) ||
+            itemBase.Id.Contains("/Maps/MapKey", StringComparison.OrdinalIgnoreCase) ||
+            itemBase.Tags.Contains("map_key_low", StringComparer.OrdinalIgnoreCase);
         var pools = itemBase.ModifierPools
             .Where(pool => snapshot.Modifiers.ContainsKey(pool.ModifierId) &&
                            !implicitIds.Contains(pool.ModifierId))
