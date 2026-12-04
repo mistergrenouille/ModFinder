@@ -848,13 +848,14 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             return false;
 
         var runtime = TryReadCompactRuntimeValues(mods);
+        var modifierStatValues = BuildModifierStatValues(runtime);
         var observed = new ModFinderObservedItem
         {
             BaseId = baseComponent.InternalName ?? string.Empty,
             ExplicitModifierIds = mods.ExplicitMods.Select(entry => entry.name).ToHashSet(StringComparer.Ordinal),
             ImplicitModifierIds = mods.ImplicitMods.Select(entry => entry.name).ToHashSet(StringComparer.Ordinal),
-            ModifierStatValues = BuildModifierStatValues(runtime),
-            AreaValues = BuildWaystoneAreaValues(BuildModifierStatValues(runtime))
+            ModifierStatValues = modifierStatValues,
+            AreaValues = BuildWaystoneAreaValues(modifierStatValues)
         };
 
         var profileOptions = ModFinderModifierCatalog.BuildOptions(exileDataSnapshot, profileBase, "All")
@@ -1011,9 +1012,34 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         var matches = ModFinderMatcher.Matches(
             observed, criteria, ModFinderMatchMode.AtLeast, builderMinimumMatches,
             includeImplicit: false, areaThresholds: areaThresholds);
+        var criterionDetails = criteria.Select(criterion =>
+        {
+            var candidateIds = new[] { criterion.ModifierId }
+                .Concat(criterion.AlternativeModifierIds ?? [])
+                .Distinct(StringComparer.Ordinal)
+                .ToArray();
+            var presentId = candidateIds.FirstOrDefault(id => observed.ExplicitModifierIds.Contains(id));
+            var satisfied = presentId != null &&
+                (criterion.MinimumValues == null || criterion.MinimumValues.Count == 0 ||
+                 observed.ModifierStatValues.TryGetValue(presentId, out var actualValues) &&
+                 criterion.MinimumValues.All(target =>
+                     actualValues.TryGetValue(target.Key, out var actual) && actual >= target.Value));
+            var label = selectedOptions.TryGetValue(criterion.ModifierId, out var option)
+                ? option.DisplayText : criterion.ModifierId;
+            return $"{(satisfied ? "✓" : "✗")} {label}";
+        });
+        var actualArea = observed.AreaValues;
+        var areaDetails = areaThresholds == null ? Array.Empty<string>() : new[]
+        {
+            areaThresholds.MinimumItemRarity.HasValue ? $"Monster rarity {actualArea.ItemRarity ?? 0:0.##}/{areaThresholds.MinimumItemRarity:0.##}" : null,
+            areaThresholds.MinimumPackSize.HasValue ? $"Pack size {actualArea.PackSize ?? 0:0.##}/{areaThresholds.MinimumPackSize:0.##}" : null,
+            areaThresholds.MinimumMonsterEffectiveness.HasValue ? $"Monster effectiveness {actualArea.MonsterEffectiveness ?? 0:0.##}/{areaThresholds.MinimumMonsterEffectiveness:0.##}" : null,
+            areaThresholds.MinimumWaystoneDropChance.HasValue ? $"Waystone drop chance {actualArea.WaystoneDropChance ?? 0:0.##}/{areaThresholds.MinimumWaystoneDropChance:0.##}" : null
+        }.Where(line => line != null).Cast<string>();
+        var details = string.Join("\n", criterionDetails.Concat(areaDetails));
         return matches
-            ? $"MATCH: selected modifier and Waystone implicit criteria satisfied by {baseComponent.BaseItemName}."
-            : $"NO MATCH: selected modifier or Waystone implicit criteria are not satisfied by {baseComponent.BaseItemName}.";
+            ? $"MATCH: selected criteria satisfied by {baseComponent.BaseItemName}.\n{details}"
+            : $"NO MATCH: selected criteria are not satisfied by {baseComponent.BaseItemName}.\n{details}";
     }
 
     private static ModFinderAreaThresholds? CreateWaystoneAreaThresholds(
