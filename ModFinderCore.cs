@@ -1103,8 +1103,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         {
             foreach (var (name, publicValues) in displayedMods)
             {
-                if (result.ContainsKey(name) ||
-                    !exileDataSnapshot!.Modifiers.TryGetValue(name, out var modifier) ||
+                if (!exileDataSnapshot!.Modifiers.TryGetValue(name, out var modifier) ||
                     modifier.Raw["stats"] is not JsonArray statArray)
                     continue;
 
@@ -1116,7 +1115,9 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                     continue;
 
                 var fallbackValues = new[] { publicValues.value0, publicValues.value1 };
-                var mapped = new Dictionary<string, double>(StringComparer.Ordinal);
+                var mapped = result.TryGetValue(name, out var existing)
+                    ? new Dictionary<string, double>(existing, StringComparer.Ordinal)
+                    : new Dictionary<string, double>(StringComparer.Ordinal);
                 for (var index = 0; index < meaningfulStats.Length; index++)
                 {
                     if (meaningfulStats[index]["id"] is not JsonValue idNode ||
@@ -1126,7 +1127,8 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                         .Replace("_+_", "_+%_", StringComparison.Ordinal)
                         .Replace("_-_", "_-%_", StringComparison.Ordinal);
                     var value = fallbackValues[index];
-                    if (WaystoneAreaBonusLabels.ContainsKey(canonicalId) && float.IsFinite(value))
+                    if (WaystoneAreaBonusLabels.ContainsKey(canonicalId) &&
+                        !mapped.ContainsKey(statId) && float.IsFinite(value))
                         mapped[statId] = value;
                 }
 
