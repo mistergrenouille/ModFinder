@@ -40,6 +40,9 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     private string baseSearchText = string.Empty;
     private string explicitModifierSearchText = string.Empty;
     private string implicitModifierSearchText = string.Empty;
+    private int explicitModifierPage;
+    private int implicitModifierPage;
+    private const int ModifierEntriesPerPage = 30;
 
     public override string GetDescription() =>
         "Mod Finder diagnostic: inspect UI nodes and GameHelper runtime object wrappers.";
@@ -85,10 +88,6 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
 
         if (exileDataSnapshot != null)
         {
-            // Temporary isolation switch: keep the dataset loaded, but skip the
-            // item browser while diagnosing the ImGui child-stack assertion.
-            // If the tab becomes stable with this disabled, the fault is in
-            // DrawModBrowser rather than the importer or diagnostic inspector.
             var tabletMatches = exileDataSnapshot.Bases.Values.Count(b =>
                 b.ItemClassId.Contains("Tablet", StringComparison.OrdinalIgnoreCase) ||
                 b.ItemClassName.Contains("Tablet", StringComparison.OrdinalIgnoreCase) ||
@@ -179,6 +178,8 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                     }
                 }
             }
+
+            DrawModBrowser();
         }
 
         ImGui.SetNextItemWidth(360);
@@ -355,14 +356,22 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             .ThenBy(entry => entry.Modifier?.Name ?? entry.Pool.ModifierId, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
+        var explicitPageCount = Math.Max(1, (int)Math.Ceiling(explicitEntries.Count / (double)ModifierEntriesPerPage));
+        explicitModifierPage = Math.Clamp(explicitModifierPage, 0, explicitPageCount - 1);
         ImGui.Text($"Showing {explicitEntries.Count:N0} of {selectedBase.ModifierPools.Count:N0} entries.");
+        if (ImGui.Button("Previous##explicit") && explicitModifierPage > 0) explicitModifierPage--;
+        ImGui.SameLine();
+        ImGui.Text($"Page {explicitModifierPage + 1} / {explicitPageCount}");
+        ImGui.SameLine();
+        if (ImGui.Button("Next##explicit") && explicitModifierPage + 1 < explicitPageCount) explicitModifierPage++;
+        var visibleExplicitEntries = explicitEntries.Skip(explicitModifierPage * ModifierEntriesPerPage).Take(ModifierEntriesPerPage);
         var ModFinderExplicitListVisible = ImGui.BeginChild("ModFinderExplicitList", new Vector2(0, 260), ImGuiChildFlags.Borders);
         
         try
         {
             if (ModFinderExplicitListVisible)
             {
-            foreach (var entry in explicitEntries)
+            foreach (var entry in visibleExplicitEntries)
             {
                 if (entry.Modifier == null)
                 {
@@ -412,14 +421,22 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 (entry.Modifier != null && ModifierMatches(exileDataSnapshot, entry.Modifier, implicitModifierSearchText)))
             .ToList();
 
+        var implicitPageCount = Math.Max(1, (int)Math.Ceiling(implicitEntries.Count / (double)ModifierEntriesPerPage));
+        implicitModifierPage = Math.Clamp(implicitModifierPage, 0, implicitPageCount - 1);
         ImGui.Text($"Showing {implicitEntries.Count:N0} of {selectedBase.ImplicitModifierIds.Count:N0} references.");
+        if (ImGui.Button("Previous##implicit") && implicitModifierPage > 0) implicitModifierPage--;
+        ImGui.SameLine();
+        ImGui.Text($"Page {implicitModifierPage + 1} / {implicitPageCount}");
+        ImGui.SameLine();
+        if (ImGui.Button("Next##implicit") && implicitModifierPage + 1 < implicitPageCount) implicitModifierPage++;
+        var visibleImplicitEntries = implicitEntries.Skip(implicitModifierPage * ModifierEntriesPerPage).Take(ModifierEntriesPerPage);
         var ModFinderImplicitListVisible = ImGui.BeginChild("ModFinderImplicitList", new Vector2(0, 180), ImGuiChildFlags.Borders);
         
         try
         {
             if (ModFinderImplicitListVisible)
             {
-            foreach (var entry in implicitEntries)
+            foreach (var entry in visibleImplicitEntries)
             {
                 if (entry.Modifier == null)
                 {
