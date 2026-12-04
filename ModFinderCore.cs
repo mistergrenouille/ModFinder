@@ -740,16 +740,12 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             }
 
             var scanner = new StashScanDiagnostic(handle);
-            var tabs = scanner.DiscoverTabs(root);
-            if (tabs.Count > 0)
+            cachedActiveStashTabIndex = scanner.DiscoverActiveTabIndex(root);
+            if (availableStashTabs.Count > 0)
             {
-                availableStashTabs = tabs;
-                cachedActiveStashTabIndex = tabs.FirstOrDefault(tab => tab.IsActive)?.Index ?? -1;
-                stashTabDiscoveryStatus = $"{tabs.Count} tab(s) found.";
-            }
-            else
-            {
-                cachedActiveStashTabIndex = -1;
+                availableStashTabs = availableStashTabs
+                    .Select(tab => tab with { IsActive = tab.Index == cachedActiveStashTabIndex })
+                    .ToList();
             }
         }
         catch
@@ -775,9 +771,24 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             rejectionReason = "No active stash tab detected; live evaluation is paused.";
             return false;
         }
-        if (!selectedTabs.Contains(activeTab))
+
+        var activeInfo = availableStashTabs.FirstOrDefault(tab => tab.Index == activeTab);
+        if (activeInfo == null)
         {
-            rejectionReason = $"Active stash tab {activeTab + 1} is not selected for {profile.BuilderCategory}.";
+            rejectionReason = $"Active stash tab {activeTab + 1} is not in the saved tab catalogue.";
+            return false;
+        }
+
+        var duplicateOrdinal = availableStashTabs
+            .Where(tab => tab.Index < activeInfo.Index &&
+                string.Equals(tab.Name, activeInfo.Name, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(tab.Type, activeInfo.Type, StringComparison.OrdinalIgnoreCase))
+            .Count();
+        var activeKey = BuildStashTabKey(activeInfo.Name, activeInfo.Type, activeInfo.Index, duplicateOrdinal);
+        if (!Settings.CategoryStashTabKeys.TryGetValue(profile.BuilderCategory, out var selectedKeys) ||
+            selectedKeys == null || !selectedKeys.Contains(activeKey, StringComparer.Ordinal))
+        {
+            rejectionReason = $"Active stash tab '{activeInfo.Name} ({activeInfo.Type})' is not selected for {profile.BuilderCategory}.";
             return false;
         }
 
