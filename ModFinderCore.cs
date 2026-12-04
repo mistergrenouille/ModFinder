@@ -1149,18 +1149,18 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             {
                 if (!exileDataSnapshot!.Modifiers.TryGetValue(entry.Key, out var modifier) ||
                     modifier.Raw["stats"] is not JsonArray stats ||
-                    stats.OfType<JsonObject>().Count(stat => !string.Equals(stat["id"]?.ToString(), "dummy_stat_display_nothing", StringComparison.Ordinal)) != entry.Value.Length)
+                    stats.Count != entry.Value.Length)
                     continue;
 
+                // Runtime Values preserves the complete ExileData stat order,
+                // including dummy display slots. Never filter stats before
+                // mapping: doing so shifts later values onto the wrong stat IDs.
                 var values = new Dictionary<string, double>(StringComparer.Ordinal);
                 var valid = true;
-                var meaningfulStats = stats.OfType<JsonObject>()
-                    .Where(stat => !string.Equals(stat["id"]?.ToString(), "dummy_stat_display_nothing", StringComparison.Ordinal))
-                    .ToArray();
-                for (var index = 0; index < meaningfulStats.Length; index++)
+                for (var index = 0; index < stats.Count; index++)
                 {
-                    var stat = meaningfulStats[index];
-                    if (stat["id"] is not JsonValue idNode ||
+                    if (stats[index] is not JsonObject stat ||
+                        stat["id"] is not JsonValue idNode ||
                         !idNode.TryGetValue<string>(out var statId) ||
                         string.IsNullOrWhiteSpace(statId) ||
                         values.ContainsKey(statId))
@@ -1168,8 +1168,10 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                         valid = false;
                         break;
                     }
+
                     values[statId] = entry.Value[index];
                 }
+
                 if (valid)
                     result[entry.Key] = values;
             }
@@ -2995,21 +2997,16 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         IReadOnlyList<int> runtimeValues,
         Dictionary<string, long> totals)
     {
-        if (modifier.Raw["stats"] is not JsonArray stats)
+        if (modifier.Raw["stats"] is not JsonArray stats ||
+            stats.Count != runtimeValues.Count)
             return;
 
-        // Game data can include display-only dummy stats. They do not have a
-        // corresponding runtime value, so map values against meaningful stats.
-        var meaningfulStats = stats.OfType<JsonObject>()
-            .Where(stat => !string.Equals(
-                stat["id"]?.ToString(), "dummy_stat_display_nothing", StringComparison.Ordinal))
-            .ToArray();
-        if (meaningfulStats.Length != runtimeValues.Count)
-            return;
-
-        for (var index = 0; index < meaningfulStats.Length; index++)
+        // Keep dummy slots in the index mapping. They are ignored only as
+        // aggregate contributions, after each runtime value has its stat ID.
+        for (var index = 0; index < stats.Count; index++)
         {
-            var stat = meaningfulStats[index];
+            if (stats[index] is not JsonObject stat)
+                continue;
             if (stat["id"] is not JsonValue idNode ||
                 !idNode.TryGetValue<string>(out var statId))
                 continue;
