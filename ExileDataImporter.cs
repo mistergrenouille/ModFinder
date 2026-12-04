@@ -34,6 +34,51 @@ public sealed class ExileDataImporter
     }
 
     /// <summary>
+    /// Loads the newest complete dataset already extracted in the local GameHelper2
+    /// data folder. This avoids downloading the archive again after GameHelper restarts.
+    /// </summary>
+    public async Task<ExileDataSnapshot?> LoadCachedLatestAsync(
+        IProgress<string>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (!Directory.Exists(cacheRoot))
+            return null;
+
+        string[] required =
+        [
+            "base_items", "item_classes", "mods", "mods_by_base",
+            "stats", "tags", "tag_details"
+        ];
+
+        var candidate = Directory.GetDirectories(cacheRoot)
+            .Select(path => new
+            {
+                Path = path,
+                Name = Path.GetFileName(path)
+            })
+            .Where(item => Version.TryParse(item.Name, out _))
+            .Where(item => required.All(name => File.Exists(Path.Combine(item.Path, name + ".json"))))
+            .OrderByDescending(item => Version.Parse(item.Name))
+            .FirstOrDefault();
+
+        if (candidate == null)
+            return null;
+
+        progress?.Report($"Loading cached ExileData {candidate.Name}…");
+        var files = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var name in required)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            files[name] = await File.ReadAllBytesAsync(
+                Path.Combine(candidate.Path, name + ".json"),
+                cancellationToken).ConfigureAwait(false);
+        }
+
+        return BuildSnapshot(candidate.Name, files);
+    }
+
+    /// <summary>
     /// Fetches the published index, downloads the latest PoE2 dataset archive,
     /// verifies its published SHA-256 and size, then loads the modifier-related files.
     /// </summary>
