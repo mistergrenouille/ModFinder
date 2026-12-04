@@ -323,7 +323,7 @@ internal sealed class StashScanDiagnostic
         const int recordNameOffset = 0x08;
         const int blockWindow = 0x8000;
         const int tabRecordStride = 0x18;
-        const int maxTabRecordCandidates = blockWindow / tabRecordStride;
+        const int maxTabRecordCandidates = blockWindow / IntPtr.Size;
         var output = new List<string>
         {
             "ModFinder — Server-side Stash Tab Name Diagnostic",
@@ -332,7 +332,7 @@ internal sealed class StashScanDiagnostic
             "Reference layout: PoE2 0.5.5. Candidate PlayerInfo offsets +0x5B0 (PoEformance2) and +0x5B8 (GameHelper2 main).",
             "Both PlayerInfo candidates are inline LocalPlayerStruct bases; the qword at +0x00 is ServerDataPtr.",
             "TabRecords is read from OUTER ServerData+0x38. PlayerServerData vector at outer+0x48 is reported as an independent cross-check.",
-            "TabRecords entries are inspected at 0x18-byte stride. Reported offsets are NOT inventory tab indices.",
+            "TabRecords is treated as an arena: every pointer-sized slot is tested; no array stride is assumed. Offsets are NOT inventory tab indices.",
             ""
         };
 
@@ -398,12 +398,15 @@ internal sealed class StashScanDiagnostic
                 output.Add($"TabRecords block: 0x{block.ToInt64():X}");
                 output.Add($"Outer candidate cross-check: PlayerServerData vector sane={vectorValid}");
 
+                // TabRecords points to an arena, not a proven 0x18-stride array.
+                // Scan every pointer-sized slot and test only the documented
+                // StashTabRecord.Name field (+0x08). Do not classify by English
+                // capitalization or by strings found elsewhere in the record.
                 var found = new List<(int Offset, IntPtr Record, string Name)>();
                 var seenRecords = new HashSet<long>();
                 var followed = 0;
-                for (var index = 0; index < maxTabRecordCandidates; index++)
+                for (var offset = 0; offset + IntPtr.Size <= blockWindow; offset += IntPtr.Size)
                 {
-                    var offset = index * tabRecordStride;
                     if (!TryReadMemory(block + offset, out IntPtr record) || !IsUserPointer(record))
                         continue;
                     if (!seenRecords.Add(record.ToInt64()))
@@ -413,86 +416,36 @@ internal sealed class StashScanDiagnostic
                     if (followed > 4096)
                         break;
 
-                    // The +0x08 string is only one field in the record and may be
-                    // an internal numeric identifier. Keep records that expose any
-                    // plausible string field so we can compare their layouts.
-                    var primaryName = TryReadRecordString(record, recordNameOffset, out _);
-                    var hasAnyString = primaryName.Length > 0;
-                    if (!hasAnyString)
-                    {
-                        for (var fieldOffset = 0; fieldOffset <= 0x180; fieldOffset += 8)
-                        {
-                            if (fieldOffset == recordNameOffset) continue;
-                            if (TryReadRecordString(record, fieldOffset, out _).Length > 0)
-                            {
-                                hasAnyString = true;
-                                break;
-                            }
-                        }
-                    }
-                    if (hasAnyString)
-                        found.Add((offset, record, primaryName.Length > 0 ? primaryName : "<no +0x08 string>"));
+                    var name = TryReadRecordString(record, recordNameOffset, out var header);
+                    if (name.Length > 0)
+                        found.Add((offset, record, name));
                 }
 
-                output.Add($"0x18-stride entries inspected: {maxTabRecordCandidates}");
+                output.Add($"Pointer-sized slots inspected: {blockWindow / IntPtr.Size}");
                 output.Add($"Distinct plausible record pointers followed: {followed}");
-                output.Add($"Distinct records with readable string fields: {found.Count}");
-                var likelyLabels = new Dictionary<(int FieldOffset, string Text), List<int>>();
+                output.Add($"Records with a valid StashTabRecord.Name at +0x08: {found.Count}");
+                output.Add("Raw name-field hits (NOT yet mapped to inventory IDs):");
                 foreach (var entry in found.OrderBy(x => x.Offset))
                 {
-                    output.Add($"TabRecords+0x{entry.Offset:X4} -> record 0x{entry.Record.ToInt64():X} -> \"{entry.Name}\"");
-                    if (TryReadMemory(entry.Record + recordNameOffset, out StdWString primaryName))
-                        output.Add($"  Name header @ record+0x08: {primaryName}");
-                    output.Add("  Record qwords (offset:value):");
-                    for (var fieldOffset = 0; fieldOffset < 0xA0; fieldOffset += IntPtr.Size)
-                    {
-                        if (TryReadMemory(entry.Record + fieldOffset, out IntPtr raw))
-                            output.Add($"    +0x{fieldOffset:X2}: 0x{raw.ToInt64():X}");
-                    }
-
-                    // Probe aligned fields for additional plausible std::wstring members.
-                    // This is structural evidence only; it does not assign semantic meaning.
-                    output.Add("  Other plausible std::wstring fields:");
-                    for (var fieldOffset = 0; fieldOffset <= 0x180; fieldOffset += 8)
-                    {
-                        if (fieldOffset == recordNameOffset) continue;
-                        var candidateText = TryReadRecordString(entry.Record, fieldOffset, out var candidateName);
-                        if (candidateText.Length == 0) continue;
-                        output.Add($"    +0x{fieldOffset:X2}: {candidateName} -> \"{candidateText}\"");
-                        if (IsLikelyDisplayLabel(candidateText))
-                        {
-                            var key = (fieldOffset, candidateText);
-                            if (!likelyLabels.TryGetValue(key, out var offsets))
-                                likelyLabels[key] = offsets = new List<int>();
-                            offsets.Add(entry.Offset);
-                        }
-                    }
-
-                    // Show neighboring 0x18-byte slots to help identify the actual
-                    // contiguous record-array boundaries rather than assuming a scan window.
-                    output.Add("  Neighboring TabRecords slots (-0x60..+0x60):");
-                    for (var delta = -0x60; delta <= 0x60; delta += tabRecordStride)
-                    {
-                        var slotOffset = entry.Offset + delta;
-                        if (slotOffset < 0 || slotOffset >= blockWindow ||
-                            !TryReadMemory(block + slotOffset, out IntPtr neighbor))
-                            continue;
-                        output.Add($"    block+0x{slotOffset:X4}: 0x{neighbor.ToInt64():X} plausible={IsUserPointer(neighbor)}");
-                    }
+                    TryReadMemory(entry.Record + recordNameOffset, out StdWString header);
+                    output.Add($"  TabRecords+0x{entry.Offset:X4} -> record 0x{entry.Record.ToInt64():X} -> \"{entry.Name}\" | header={header}");
                 }
 
-                output.Add("");
-                output.Add("Potential user-facing labels (heuristic only; not yet confirmed as stash-tab names):");
-                if (likelyLabels.Count == 0)
-                    output.Add("  None matched the display-label heuristic.");
-                else
-                    foreach (var label in likelyLabels.OrderBy(x => x.Key.FieldOffset).ThenBy(x => x.Key.Text, StringComparer.OrdinalIgnoreCase))
-                        output.Add($"  record+0x{label.Key.FieldOffset:X2} \"{label.Key.Text}\" at TabRecords offsets: {string.Join(", ", label.Value.Distinct().OrderBy(x => x).Select(x => $"+0x{x:X4}"))}");
+                if (found.Count > 1)
+                {
+                    var gaps = new Dictionary<int, int>();
+                    for (var i = 1; i < found.Count; i++)
+                    {
+                        var gap = found[i].Offset - found[i - 1].Offset;
+                        gaps[gap] = gaps.GetValueOrDefault(gap) + 1;
+                    }
+                    output.Add("Gaps between consecutive name hits (evidence only; no assumed stride):");
+                    foreach (var gap in gaps.OrderByDescending(x => x.Value).Take(12))
+                        output.Add($"  0x{gap.Key:X}: {gap.Value} occurrence(s)");
+                }
 
-                if (found.Count == 0)
-                    output.Add("No records with readable strings were recognised. This does not prove the list is absent; the candidate block may be stale, the list may begin later, or the layout may differ.");
-                else
-                    output.Add("IMPORTANT: These offsets are block-relative observations, not inventory indices. The list can include guild tabs; its true start, length and inventory-ID mapping remain unresolved.");
+                output.Add("Interpretation: a readable string at this field is a candidate record, not proof by itself. Confirmed names must be supplied by the user; no text-shape heuristic is used.");
+                output.Add("IMPORTANT: block-relative offsets are not inventory tab indices. Guild records may be present, and the mapping to PlayerInventories remains unresolved.");
                 output.Add("");
             }
 
