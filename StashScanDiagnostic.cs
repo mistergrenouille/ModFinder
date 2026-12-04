@@ -660,7 +660,7 @@ internal sealed class StashScanDiagnostic
 
         output.Add($"  Summary: valid inventories={validEntries}/{count}; stash candidates={stashEntries}; inventories with non-empty item lists={loadedEntries}.");
         if (activeUiItemEntities != null)
-            output.Add($"  Active UI item entities: {activeUiItemEntities.Count}; total server inventory matches: {output.Count(line => line.Contains(\"UI entity match:\", StringComparison.Ordinal))}.");
+            output.Add($"  Active UI item entities: {activeUiItemEntities.Count}; total server inventory matches: {output.Count(line => line.Contains("UI entity match:", StringComparison.Ordinal))}.");
         output.Add("  Note: item matches compare InventoryItem.Item entity pointers with item entities found in the active UI tab subtree.");
         output.Add("  Note: an unallocated item list is not proof that the inventory does not exist; unopened tabs may not have their contents loaded.");
     }
