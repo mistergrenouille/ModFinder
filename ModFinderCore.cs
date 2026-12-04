@@ -1554,7 +1554,9 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
 
                 ImGui.TextUnformatted("Translated modifier text using runtime values:");
                 foreach (var line in exileDataSnapshot.FormatModifierStats(exileModifier, values))
-                    ImGui.BulletText(line);
+                    ImGui.Bullet();
+                    ImGui.SameLine();
+                    ImGui.TextUnformatted(line);
 
                 ImGui.Unindent();
             }
