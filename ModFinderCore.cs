@@ -2989,7 +2989,8 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         line.Contains("Waystones found in Area", StringComparison.OrdinalIgnoreCase) ||
         line.Contains("Pack size", StringComparison.OrdinalIgnoreCase) ||
         line.Contains("Effectiveness", StringComparison.OrdinalIgnoreCase) ||
-        line.Contains("Rarity of Items found in this Area", StringComparison.OrdinalIgnoreCase);
+        line.Contains("Rarity of Items found in this Area", StringComparison.OrdinalIgnoreCase) ||
+        line.Contains("Monster Rarity", StringComparison.OrdinalIgnoreCase);
 
     private static void AccumulateWaystoneAreaBonuses(
         ExileDataModifier modifier,
