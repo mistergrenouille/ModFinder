@@ -805,9 +805,14 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                         .ThenBy(result => result.RequiredLevel)
                         .ThenBy(result => result.PoolPath, NaturalStringComparer.OrdinalIgnoreCase)
                         .ToList();
+                    var uniqueBaseModifierPairs = crossBaseCachedResults
+                        .Select(result => (result.Base.Id, result.Id))
+                        .Distinct()
+                        .Count();
                     crossBaseLastSearchSummary =
-                        $"Matches: {crossBaseCachedResults.Count:N0} base/modifier combinations across " +
-                        $"{crossBaseCachedResults.Select(result => result.Base.Id).Distinct(StringComparer.Ordinal).Count():N0} bases.";
+                        $"References: {crossBaseCachedResults.Count:N0} pool/implicit entries | " +
+                        $"Unique base/modifier pairs: {uniqueBaseModifierPairs:N0} | " +
+                        $"Bases: {crossBaseCachedResults.Select(result => result.Base.Id).Distinct(StringComparer.Ordinal).Count():N0}.";
                 }
             }
 
