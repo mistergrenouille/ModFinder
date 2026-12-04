@@ -128,6 +128,20 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     private int explicitModifierPage;
     private int implicitModifierPage;
     private const int ModifierEntriesPerPage = 30;
+    // Search Builder UI prototype state (preview only; matching engine not wired yet).
+    private string builderCategory = "Waystones";
+    private string builderSubcategory = string.Empty;
+    private string builderBaseId = string.Empty;
+    private string builderModifierSearch = string.Empty;
+    private string builderSelectedModifierId = string.Empty;
+    private readonly List<string> builderSelectedModifierIds = [];
+    private readonly Dictionary<string, int> builderModifierTargetValues = new(StringComparer.Ordinal);
+    private string builderMatchMode = "AND";
+    private int builderMinimumMatches = 1;
+    private int builderItemRarity = 100;
+    private int builderMonsterEffectiveness = 100;
+    private int builderWaystoneDropChance = 100;
+    private int builderPackSize = 100;
     private string? uiRenderError;
 
     public override string GetDescription() =>
@@ -190,6 +204,12 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 ImGui.EndTabItem();
             }
 
+            if (ImGui.BeginTabItem("Search Builder Preview"))
+            {
+                DrawSearchBuilderPreview();
+                ImGui.EndTabItem();
+            }
+
             if (ImGui.BeginTabItem("Live Item Inspector"))
             {
                 DrawHoveredItemInspector();
@@ -204,6 +224,236 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
 
             ImGui.EndTabBar();
         }
+    }
+
+    private void DrawSearchBuilderPreview()
+    {
+        ImGui.TextUnformatted("Search Builder — interface mockup");
+        ImGui.TextWrapped("This is a visual prototype using the imported ExileData catalog. Controls demonstrate the intended workflow; the final item-matching engine is not connected yet.");
+        if (exileDataSnapshot == null)
+        {
+            ImGui.TextUnformatted("Import ExileData before using the preview.");
+            return;
+        }
+
+        string GetCategory(ExileDataBase itemBase)
+        {
+            var text = $"{itemBase.ItemClassName} {itemBase.ItemClassId} {itemBase.Id} {string.Join(" ", itemBase.Tags)}";
+            if (text.Contains("waystone", StringComparison.OrdinalIgnoreCase) ||
+                text.Contains("mapkey", StringComparison.OrdinalIgnoreCase)) return "Waystones";
+            if (text.Contains("jewel", StringComparison.OrdinalIgnoreCase)) return "Jewels";
+            if (text.Contains("relic", StringComparison.OrdinalIgnoreCase)) return "Relics";
+            if (text.Contains("tablet", StringComparison.OrdinalIgnoreCase)) return "Tablets";
+            return "Other";
+        }
+
+        var categories = new[] { "Waystones", "Jewels", "Relics", "Tablets", "Other" };
+        if (!categories.Contains(builderCategory, StringComparer.Ordinal))
+            builderCategory = "Waystones";
+
+        ImGui.Separator();
+        ImGui.TextUnformatted("1. Item type");
+        ImGui.SetNextItemWidth(260);
+        if (ImGui.BeginCombo("Category##builder", builderCategory))
+        {
+            foreach (var category in categories)
+            {
+                var selected = category == builderCategory;
+                if (ImGui.Selectable(category, selected))
+                {
+                    builderCategory = category;
+                    builderSubcategory = string.Empty;
+                    builderBaseId = string.Empty;
+                    builderSelectedModifierIds.Clear();
+                    builderSelectedModifierId = string.Empty;
+                }
+                if (selected) ImGui.SetItemDefaultFocus();
+            }
+            ImGui.EndCombo();
+        }
+
+        var categoryBases = exileDataSnapshot.Bases.Values
+            .Where(itemBase => GetCategory(itemBase) == builderCategory)
+            .ToArray();
+        var subcategories = categoryBases.Select(itemBase => itemBase.ItemClassName)
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(value => value, NaturalStringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        if (subcategories.Length == 0)
+        {
+            ImGui.TextUnformatted("No bases found in this category in the current ExileData dataset.");
+            return;
+        }
+        if (!subcategories.Contains(builderSubcategory, StringComparer.Ordinal))
+            builderSubcategory = subcategories[0];
+
+        ImGui.SameLine();
+        ImGui.SetNextItemWidth(260);
+        if (ImGui.BeginCombo("Subcategory##builder", builderSubcategory))
+        {
+            foreach (var subcategory in subcategories)
+            {
+                var selected = subcategory == builderSubcategory;
+                if (ImGui.Selectable(subcategory, selected))
+                {
+                    builderSubcategory = subcategory;
+                    builderBaseId = string.Empty;
+                    builderSelectedModifierIds.Clear();
+                    builderSelectedModifierId = string.Empty;
+                }
+                if (selected) ImGui.SetItemDefaultFocus();
+            }
+            ImGui.EndCombo();
+        }
+
+        var bases = categoryBases.Where(itemBase => itemBase.ItemClassName == builderSubcategory)
+            .OrderBy(itemBase => itemBase.Name, NaturalStringComparer.OrdinalIgnoreCase).ToArray();
+        var selectedBase = bases.FirstOrDefault(itemBase => itemBase.Id == builderBaseId);
+        if (selectedBase == null && bases.Length > 0)
+        {
+            selectedBase = bases[0];
+            builderBaseId = selectedBase.Id;
+            builderSelectedModifierIds.Clear();
+            builderSelectedModifierId = string.Empty;
+        }
+
+        ImGui.TextUnformatted("2. Item base");
+        ImGui.SetNextItemWidth(520);
+        if (ImGui.BeginCombo("Base item##builder", selectedBase?.Name ?? "No bases"))
+        {
+            foreach (var itemBase in bases)
+            {
+                var selected = itemBase.Id == builderBaseId;
+                if (ImGui.Selectable($"{itemBase.Name}##builder-{itemBase.Id}", selected))
+                {
+                    builderBaseId = itemBase.Id;
+                    builderSelectedModifierIds.Clear();
+                    builderSelectedModifierId = string.Empty;
+                    selectedBase = itemBase;
+                }
+                if (selected) ImGui.SetItemDefaultFocus();
+            }
+            ImGui.EndCombo();
+        }
+        if (selectedBase == null) return;
+
+        ImGui.TextWrapped($"Selected: {selectedBase.Name} | {selectedBase.ModifierPools.Count:N0} explicit pool entries | {selectedBase.ImplicitModifierIds.Count:N0} implicits");
+        var modifierIds = selectedBase.ModifierPools.Select(pool => pool.ModifierId)
+            .Concat(selectedBase.ImplicitModifierIds)
+            .Distinct(StringComparer.Ordinal)
+            .Where(exileDataSnapshot.Modifiers.ContainsKey)
+            .ToArray();
+        var modifiers = modifierIds.Select(id => exileDataSnapshot.Modifiers[id])
+            .OrderBy(modifier => modifier.Name, NaturalStringComparer.OrdinalIgnoreCase).ToArray();
+        var matchingModifiers = modifiers.Where(modifier =>
+            string.IsNullOrWhiteSpace(builderModifierSearch) ||
+            modifier.Name.Contains(builderModifierSearch, StringComparison.OrdinalIgnoreCase) ||
+            modifier.Id.Contains(builderModifierSearch, StringComparison.OrdinalIgnoreCase) ||
+            modifier.Text.Any(line => line.Contains(builderModifierSearch, StringComparison.OrdinalIgnoreCase)))
+            .ToArray();
+        if (!matchingModifiers.Any(modifier => modifier.Id == builderSelectedModifierId))
+            builderSelectedModifierId = matchingModifiers.FirstOrDefault()?.Id ?? string.Empty;
+
+        ImGui.Separator();
+        ImGui.TextUnformatted("3. Add modifiers");
+        ImGui.SetNextItemWidth(320);
+        ImGui.InputText("Find modifier##builder", ref builderModifierSearch, 160);
+        ImGui.SetNextItemWidth(460);
+        if (ImGui.BeginCombo("Modifier##builder", matchingModifiers.FirstOrDefault(modifier => modifier.Id == builderSelectedModifierId)?.Name ?? "No matching modifiers"))
+        {
+            foreach (var modifier in matchingModifiers)
+            {
+                var selected = modifier.Id == builderSelectedModifierId;
+                if (ImGui.Selectable($"{modifier.Name}##{modifier.Id}", selected))
+                    builderSelectedModifierId = modifier.Id;
+                if (selected) ImGui.SetItemDefaultFocus();
+            }
+            ImGui.EndCombo();
+        }
+        ImGui.SameLine();
+        if (ImGui.Button("Add modifier##builder") &&
+            !string.IsNullOrWhiteSpace(builderSelectedModifierId) &&
+            !builderSelectedModifierIds.Contains(builderSelectedModifierId, StringComparer.Ordinal))
+        {
+            builderSelectedModifierIds.Add(builderSelectedModifierId);
+            builderModifierTargetValues.TryAdd(builderSelectedModifierId, 50);
+        }
+
+        ImGui.TextUnformatted("4. Selected modifiers and target values");
+        if (builderSelectedModifierIds.Count == 0)
+            ImGui.TextUnformatted("No modifiers selected yet. Choose a modifier above and press Add modifier.");
+        foreach (var id in builderSelectedModifierIds.ToArray())
+        {
+            if (!exileDataSnapshot.Modifiers.TryGetValue(id, out var modifier))
+                continue;
+            ImGui.PushID(id);
+            ImGui.Separator();
+            ImGui.TextWrapped(modifier.Name);
+            var target = builderModifierTargetValues.TryGetValue(id, out var value) ? value : 50;
+            ImGui.SetNextItemWidth(260);
+            if (ImGui.SliderInt("Target value##builder", ref target, 0, 100))
+                builderModifierTargetValues[id] = target;
+            ImGui.SameLine();
+            ImGui.SetNextItemWidth(90);
+            if (ImGui.InputInt("##builder-target-value", ref target, 0, 0))
+                builderModifierTargetValues[id] = Math.Clamp(target, 0, 100);
+            ImGui.SameLine();
+            if (ImGui.SmallButton("Remove##builder"))
+                builderSelectedModifierIds.Remove(id);
+            foreach (var line in exileDataSnapshot.FormatModifierStats(modifier).Take(2))
+                ImGui.TextWrapped($"  {line}");
+            ImGui.PopID();
+        }
+
+        var isWaystone = builderCategory == "Waystones";
+        if (isWaystone)
+        {
+            ImGui.Separator();
+            ImGui.TextUnformatted("5. Additional Waystone criteria");
+            DrawBuilderTarget("Item rarity", ref builderItemRarity);
+            DrawBuilderTarget("Monster effectiveness", ref builderMonsterEffectiveness);
+            DrawBuilderTarget("Waystone drop chance", ref builderWaystoneDropChance);
+            DrawBuilderTarget("Pack size", ref builderPackSize);
+        }
+
+        ImGui.Separator();
+        ImGui.TextUnformatted(isWaystone ? "6. Matching rules" : "5. Matching rules");
+        ImGui.SetNextItemWidth(220);
+        if (ImGui.BeginCombo("Modifier matching##builder", builderMatchMode))
+        {
+            foreach (var mode in new[] { "AND", "OR", "At least N modifiers" })
+            {
+                var selected = builderMatchMode == mode;
+                if (ImGui.Selectable(mode, selected)) builderMatchMode = mode;
+                if (selected) ImGui.SetItemDefaultFocus();
+            }
+            ImGui.EndCombo();
+        }
+        if (builderMatchMode == "At least N modifiers")
+        {
+            var minimum = Math.Clamp(builderMinimumMatches, 1, Math.Max(1, builderSelectedModifierIds.Count));
+            ImGui.SetNextItemWidth(240);
+            if (ImGui.SliderInt("Minimum matching modifiers##builder", ref minimum, 1, Math.Max(1, builderSelectedModifierIds.Count)))
+                builderMinimumMatches = minimum;
+            ImGui.SameLine();
+            ImGui.SetNextItemWidth(80);
+            if (ImGui.InputInt("##builder-minimum", ref minimum, 0, 0))
+                builderMinimumMatches = Math.Clamp(minimum, 1, Math.Max(1, builderSelectedModifierIds.Count));
+        }
+        ImGui.TextWrapped("Preview only: the final version will use these criteria to identify matching items. Target values will be connected to the actual modifier roll ranges and Waystone area stats.");
+        ImGui.BeginDisabled();
+        ImGui.Button("Find matching items##builder-preview");
+        ImGui.EndDisabled();
+    }
+
+    private static void DrawBuilderTarget(string label, ref int value)
+    {
+        ImGui.SetNextItemWidth(260);
+        ImGui.SliderInt($"{label}##builder", ref value, 0, 300);
+        ImGui.SameLine();
+        ImGui.SetNextItemWidth(90);
+        if (ImGui.InputInt($"{label} value##builder-input", ref value, 0, 0))
+            value = Math.Clamp(value, 0, 300);
     }
 
     private void DrawDataManagementPanel()
