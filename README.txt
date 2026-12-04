@@ -26,12 +26,19 @@ PoE2 item bases, explicit modifier pools, and base implicit modifiers.
 - Compare explicit and implicit modifier availability between two bases.
 - Search modifier availability across every imported base and item class, including
   whether each match is an explicit pool entry, a base implicit, or both.
+- Save, update, load, and delete named search profiles. Profiles preserve the selected
+  item class/base plus explicit and implicit text, stat-ID, group, generation, domain,
+  match-all, and explicit required-level criteria.
 - Render translated stat descriptions where ExileData provides the required data;
   unresolved translations and modifier IDs remain visible for diagnosis.
 - Discover tablet-like and Waystone-like candidates heuristically from the imported
   item-class names, IDs, and tags. These are diagnostics, not hard-coded item lists.
 
 ## Build
+
+Search profiles are persisted in `Plugins/ModFinder/config/settings.json` beside the
+plugin DLL. The settings file is created on first profile save; the plugin remains usable
+without any saved profiles.
 
 The GitHub Actions workflow builds against GameHelper v1.5.11 with .NET 10 and uploads
 the compiled plugin DLL as a workflow artifact. Pushes to `main` and `feature/**`
