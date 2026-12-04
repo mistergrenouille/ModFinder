@@ -243,10 +243,24 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                     itemBase.ModifierPools.Count(pool => !exileDataSnapshot.Modifiers.ContainsKey(pool.ModifierId)));
                 var unresolvedTabletImplicits = tabletBases.Sum(itemBase =>
                     itemBase.ImplicitModifierIds.Count(id => !exileDataSnapshot.Modifiers.ContainsKey(id)));
+                var uniqueTabletModifierIds = tabletBases
+                    .SelectMany(itemBase => itemBase.ModifierPools)
+                    .Select(pool => pool.ModifierId)
+                    .Distinct(StringComparer.Ordinal)
+                    .Count();
+                var domainlessTabletPools = tabletBases.Sum(itemBase => itemBase.ModifierPools.Count(pool =>
+                    exileDataSnapshot.Modifiers.TryGetValue(pool.ModifierId, out var modifier) &&
+                    string.IsNullOrWhiteSpace(modifier.Domain)));
+                var duplicateTabletPoolReferences = tabletBases.Sum(itemBase => itemBase.ModifierPools
+                    .GroupBy(pool => (pool.ModifierId, pool.RequiredLevel, pool.GroupPath))
+                    .Sum(group => Math.Max(0, group.Count() - 1)));
 
                 ImGui.Text($"Tablet bases discovered: {tabletBases.Length:N0}");
                 ImGui.Text($"Bases with explicit pools: {tabletBasesWithPools:N0}");
                 ImGui.Text($"Explicit pool references: {tabletPoolReferences:N0} (unresolved: {unresolvedTabletPools:N0})");
+                ImGui.Text($"Unique explicit modifier IDs: {uniqueTabletModifierIds:N0}");
+                ImGui.Text($"Domainless explicit pool references: {domainlessTabletPools:N0}");
+                ImGui.Text($"Exact duplicate pool references: {duplicateTabletPoolReferences:N0}");
                 ImGui.Text($"Bases with implicits: {tabletBasesWithImplicits:N0}");
                 ImGui.Text($"Implicit references: {tabletImplicitReferences:N0} (unresolved: {unresolvedTabletImplicits:N0})");
 
@@ -258,7 +272,14 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                     {
                         var poolStatus = itemBase.PoolTagKeyFound ? "pool mapped" :
                             itemBase.PoolClassKeyFound ? "tag pool missing" : "class pool missing";
-                        ImGui.BulletText($"{itemBase.Name} | {poolStatus} | {itemBase.ModifierPools.Count:N0} explicit | {itemBase.ImplicitModifierIds.Count:N0} implicit");
+                        var uniqueModifiers = itemBase.ModifierPools.Select(pool => pool.ModifierId)
+                            .Distinct(StringComparer.Ordinal).Count();
+                        var domainless = itemBase.ModifierPools.Count(pool =>
+                            exileDataSnapshot.Modifiers.TryGetValue(pool.ModifierId, out var modifier) &&
+                            string.IsNullOrWhiteSpace(modifier.Domain));
+                        var unresolved = itemBase.ModifierPools.Count(pool =>
+                            !exileDataSnapshot.Modifiers.ContainsKey(pool.ModifierId));
+                        ImGui.BulletText($"{itemBase.Name} | {poolStatus} | {itemBase.ModifierPools.Count:N0} pool refs / {uniqueModifiers:N0} mods | {domainless:N0} domainless | {unresolved:N0} unresolved | {itemBase.ImplicitModifierIds.Count:N0} implicit");
                     }
                 }
             }
