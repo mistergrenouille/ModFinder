@@ -372,7 +372,7 @@ internal sealed class StashScanDiagnostic
                 if (!TryReadMemory(record + recordNameOffset, out StdWString nameHeader))
                     continue;
                 var name = ReadStdWString(nameHeader).Trim();
-                if (name.Length == 0 || name.Length > 80 || !TextProbe.LooksLikeText(name + "  "))
+                if (name.Length == 0 || name.Length > 80 || name.Any(char.IsControl))
                     continue;
                 found.Add((offset, record, name));
             }
