@@ -539,6 +539,21 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     private static string BuildStashTabKey(string name, string type, int index, int duplicateOrdinal = 0) =>
         $"index:{index}";
 
+    private static bool IsUsableCachedTabName(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return false;
+        var normalized = value.Trim();
+        if (normalized.Trim('?').Trim().Length == 0 ||
+            normalized.Equals("Tab", StringComparison.OrdinalIgnoreCase) ||
+            normalized.Equals("Root", StringComparison.OrdinalIgnoreCase) ||
+            normalized.Equals("Unknown", StringComparison.OrdinalIgnoreCase) ||
+            normalized.StartsWith("Metadata/", StringComparison.OrdinalIgnoreCase) ||
+            normalized.Any(char.IsControl))
+            return false;
+        return normalized.Length <= 80;
+    }
+
     private void MergeDiscoveredStashTabs(List<StashScanDiagnostic.StashTabInfo> discovered)
     {
         if (discovered.Count == 0)
@@ -556,9 +571,10 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             // Never replace confirmed metadata with a transient unreadable value.
             // Types are learned as tabs become active; names remain cached until
             // a real, non-placeholder label is discovered.
-            var discoveredName = tab.Name?.Trim() ?? string.Empty;
+            var discoveredName = IsUsableCachedTabName(tab.Name) ? tab.Name.Trim() : string.Empty;
+            var previousName = IsUsableCachedTabName(previous?.Name) ? previous!.Name.Trim() : string.Empty;
             var name = string.IsNullOrWhiteSpace(discoveredName)
-                ? previous?.Name ?? string.Empty
+                ? previousName
                 : discoveredName;
             var discoveredType = string.IsNullOrWhiteSpace(tab.Type) ? "Unknown" : tab.Type;
             var type = discoveredType.Equals("Unknown", StringComparison.OrdinalIgnoreCase) &&
