@@ -434,6 +434,14 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         }
     }
 
+    private async Task<ExileDataSnapshot?> ImportLatestForUiAsync(
+        IProgress<string> progress,
+        CancellationToken cancellationToken)
+    {
+        return await exileDataImporter.ImportLatestAsync(progress, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
     private void StartExileDataImport()
     {
         if (exileDataImportTask != null)
@@ -446,7 +454,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
 
         try
         {
-            exileDataImportTask = exileDataImporter.ImportLatestAsync(
+            exileDataImportTask = ImportLatestForUiAsync(
                 new QueueProgress(exileDataProgress),
                 exileDataCancellation.Token);
         }
