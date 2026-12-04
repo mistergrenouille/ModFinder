@@ -494,8 +494,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             {
                 var selected = option.ModifierId == selectedId;
                 var safeLabel = option.DisplayText.Replace("%", "%%", StringComparison.Ordinal);
-                ImGui.Selectable($"{safeLabel}##{label}-{option.ModifierId}", selected,
-                    ImGuiSelectableFlags.SpanAvailWidth);
+                ImGui.Selectable($"{safeLabel}##{label}-{option.ModifierId}", selected);
                 var clicked = ImGui.IsItemClicked();
                 if (option.Tier > 0)
                 {
@@ -503,7 +502,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                     ImGui.SameLine();
                     ImGui.SetCursorPosX(Math.Max(
                         ImGui.GetCursorPosX(),
-                        ImGui.GetWindowContentRegionMax().X - ImGui.CalcTextSize(tierLabel).X));
+                        ImGui.GetWindowWidth() - ImGui.GetStyle().WindowPadding.X - ImGui.CalcTextSize(tierLabel).X));
                     ImGui.TextDisabled(tierLabel);
                 }
                 if (clicked)
@@ -988,10 +987,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         BuilderTargetValues = new Dictionary<string, double>(builderModifierTargetValues, StringComparer.Ordinal),
         BuilderMatchMode = builderMatchMode,
         BuilderMinimumMatches = builderMinimumMatches,
-        BuilderItemRarity = builderItemRarity,
-        BuilderMonsterEffectiveness = builderMonsterEffectiveness,
-        BuilderWaystoneDropChance = builderWaystoneDropChance,
-        BuilderPackSize = builderPackSize
+        
     };
 
     private void ApplySearchProfile(ModFinderSearchProfile profile)
@@ -1032,10 +1028,6 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 builderModifierTargetValues[pair.Key] = Math.Clamp(pair.Value, 0, 100);
         builderMatchMode = profile.BuilderMatchMode ?? "AND";
         builderMinimumMatches = Math.Max(1, profile.BuilderMinimumMatches);
-        builderItemRarity = Math.Clamp(profile.BuilderItemRarity, 0, 300);
-        builderMonsterEffectiveness = Math.Clamp(profile.BuilderMonsterEffectiveness, 0, 300);
-        builderWaystoneDropChance = Math.Clamp(profile.BuilderWaystoneDropChance, 0, 300);
-        builderPackSize = Math.Clamp(profile.BuilderPackSize, 0, 300);
         combinationSearchHasRun = false;
         combinationSearchResults.Clear();
         explicitModifierPage = 0;
