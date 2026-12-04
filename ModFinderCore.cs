@@ -533,14 +533,11 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         ImGui.TextWrapped("This evaluates one captured item only. It does not search the stash or inventory automatically.");
     }
 
-    private static string BuildStashTabKey(string name, string type, int index, int duplicateOrdinal = 0)
-    {
-        if (string.IsNullOrWhiteSpace(name))
-            return $"index:{index}";
-        var normalizedName = Regex.Replace(name.Trim(), @"\s+", " ").ToUpperInvariant();
-        var normalizedType = string.IsNullOrWhiteSpace(type) ? "UNKNOWN" : type.Trim().ToUpperInvariant();
-        return $"tab:{normalizedType}:{normalizedName}:{duplicateOrdinal}";
-    }
+    // Until the game's actual custom tab-name metadata is decoded reliably,
+    // use the tab's child index as its stable identity. This prevents type/name
+    // guesses from changing checkbox state between refreshes.
+    private static string BuildStashTabKey(string name, string type, int index, int duplicateOrdinal = 0) =>
+        $"index:{index}";
 
     private void MergeDiscoveredStashTabs(List<StashScanDiagnostic.StashTabInfo> discovered)
     {
@@ -569,39 +566,42 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             });
         }
 
-        // Migrate the original index-based assignments once a real catalogue is
-        // available. Keep them as a compatibility fallback for old settings.
+        // One-time migration from both older formats to index-based identity.
+        // Crucially, clear the legacy index dictionary afterwards: otherwise an
+        // intentionally empty selection is mistaken for "not migrated" and
+        // silently restored on the next refresh.
         foreach (var category in Settings.CategoryStashTabIndices.Keys.ToArray())
         {
-            if (!Settings.CategoryStashTabKeys.TryGetValue(category, out var keys) || keys.Count == 0)
-            {
-                keys = Settings.CategoryStashTabIndices[category]
-                    .Select(index => updated.FirstOrDefault(tab => tab.Index == index)?.Key)
-                    .Where(key => !string.IsNullOrWhiteSpace(key))
-                    .Cast<string>()
+            if (!Settings.CategoryStashTabKeys.TryGetValue(category, out var keys) || keys == null || keys.Count == 0)
+                Settings.CategoryStashTabKeys[category] = Settings.CategoryStashTabIndices[category]
+                    .Select(index => $"index:{index}")
                     .Distinct(StringComparer.Ordinal)
                     .ToList();
-                Settings.CategoryStashTabKeys[category] = keys;
-            }
         }
 
-        // Preserve category assignments across reordering. If a custom tab was
-        // renamed, fall back to its previous position as the best available match.
         foreach (var category in Settings.CategoryStashTabKeys.Keys.ToArray())
         {
-            var keys = Settings.CategoryStashTabKeys[category];
-            if (keys == null) { Settings.CategoryStashTabKeys[category] = []; continue; }
+            var keys = Settings.CategoryStashTabKeys[category] ?? [];
             var remapped = new List<string>();
             foreach (var key in keys)
             {
-                var match = updated.FirstOrDefault(tab => tab.Key == key);
-                if (match == null && oldByKey.TryGetValue(key, out var oldTab))
-                    match = updated.FirstOrDefault(tab => tab.Index == oldTab.Index);
-                if (match != null && !remapped.Contains(match.Key, StringComparer.Ordinal))
-                    remapped.Add(match.Key);
+                if (key.StartsWith("index:", StringComparison.Ordinal))
+                {
+                    if (updated.Any(tab => tab.Index.ToString() == key["index:".Length..]))
+                        remapped.Add(key);
+                    continue;
+                }
+
+                // Convert previous name/type-based keys through the saved catalogue.
+                if (oldByKey.TryGetValue(key, out var oldTab) &&
+                    updated.Any(tab => tab.Index == oldTab.Index))
+                    remapped.Add($"index:{oldTab.Index}");
             }
-            Settings.CategoryStashTabKeys[category] = remapped;
+            Settings.CategoryStashTabKeys[category] = remapped
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
         }
+        Settings.CategoryStashTabIndices.Clear();
 
         Settings.CachedStashTabs = updated;
         availableStashTabs = discovered
