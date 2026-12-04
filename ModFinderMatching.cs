@@ -23,11 +23,25 @@ public static class ModFinderModifierCatalog
         var implicitIds = itemBase.ImplicitModifierIds.ToHashSet(StringComparer.Ordinal);
         var isWaystone = itemBase.ItemClassName.Contains("Waystone", StringComparison.OrdinalIgnoreCase) ||
                          itemBase.ItemClassId.Contains("Waystone", StringComparison.OrdinalIgnoreCase);
+        // Exclude only the four area-wide Waystone stats configured by the
+        // dedicated target boxes. Do not blanket-filter "map_*": ordinary
+        // Waystone affixes also use map-prefixed stat IDs.
+        var waystoneTargetStatIds = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "map_item_drop_rarity_+%_final_from_map",
+            "map_pack_size_+%_final_from_map",
+            "map_monster_potency_+%_final_from_map",
+            "map_map_item_drop_chance_+%_final_from_map"
+        };
+        static string CanonicalStatId(string statId) => statId
+            .Replace("_+_", "_+%_", StringComparison.Ordinal)
+            .Replace("_-_", "_-%_", StringComparison.Ordinal);
+
         var pools = itemBase.ModifierPools
             .Where(pool => snapshot.Modifiers.ContainsKey(pool.ModifierId) &&
                            !implicitIds.Contains(pool.ModifierId) &&
                            (!isWaystone || !snapshot.Modifiers[pool.ModifierId].StatIds
-                               .Any(statId => statId.StartsWith("map_", StringComparison.OrdinalIgnoreCase))))
+                               .Any(statId => waystoneTargetStatIds.Contains(CanonicalStatId(statId)))))
             .GroupBy(pool => pool.ModifierId, StringComparer.Ordinal)
             .Select(group => group.OrderBy(pool => pool.RequiredLevel).First());
 
