@@ -90,40 +90,47 @@ public static class ModFinderModifierCatalog
                 pool.GroupPath));
         }
 
-        // Relic tiers are inferred per underlying stat signature. Within each
-        // group, the strongest roll range is T1, then T2, then T3. Grouping by
-        // stat IDs keeps unrelated modifiers (e.g. Life and Movement Speed)
-        // together separately instead of interleaving them by tier.
+        // Merge Relic tiers into one selectable family. The range is the
+        // union of all tiers, while TierBands preserve the tier for each roll.
         var isRelic = itemBase.ItemClassName.Equals("Relic", StringComparison.OrdinalIgnoreCase) ||
                       itemBase.ItemClassId.Equals("Relic", StringComparison.OrdinalIgnoreCase);
         if (isRelic)
         {
-            var grouped = options
-                .Select(option => (Option: option, Group: GetRelicStatGroup(option)))
-                .GroupBy(entry => entry.Group, StringComparer.Ordinal)
-                .ToArray();
-
-            options = grouped
-                .SelectMany(group =>
+            options = options
+                .GroupBy(GetRelicStatGroup, StringComparer.Ordinal)
+                .Select(group =>
                 {
-                    var ranked = group
-                        .OrderByDescending(entry => GetRelicRollStrength(entry.Option))
-                        .ThenBy(entry => entry.Option.DisplayText, StringComparer.OrdinalIgnoreCase)
-                        .ToArray();
-
-                    return ranked.Select((entry, index) =>
-                        entry.Option with { Tier = ranked.Length > 1 ? index + 1 : 0 });
+                    var variants = group.OrderByDescending(GetRelicRollStrength)
+                        .ThenBy(option => option.DisplayText, StringComparer.OrdinalIgnoreCase).ToArray();
+                    var strongest = variants[0];
+                    var mergedRanges = strongest.StatRanges.Select(range =>
+                    {
+                        var related = variants.SelectMany(option => option.StatRanges)
+                            .Where(candidate => candidate.StatId == range.StatId &&
+                                                candidate.MinimumRoll.HasValue && candidate.MaximumRoll.HasValue)
+                            .ToArray();
+                        return related.Length == 0 ? range : range with
+                        {
+                            MinimumRoll = related.Min(candidate => candidate.MinimumRoll!.Value),
+                            MaximumRoll = related.Max(candidate => candidate.MaximumRoll!.Value)
+                        };
+                    }).ToArray();
+                    return strongest with
+                    {
+                        StatRanges = mergedRanges,
+                        Tier = 0,
+                        VariantModifierIds = variants.Select(option => option.ModifierId).ToArray(),
+                        TierBands = variants.Select((option, index) =>
+                            new ModFinderTierBand(index + 1, option.StatRanges)).ToArray()
+                    };
                 })
                 .OrderBy(option => GetRelicStatGroup(option), StringComparer.Ordinal)
-                .ThenByDescending(option => option.Tier)
-                .ThenBy(option => option.DisplayText, StringComparer.OrdinalIgnoreCase)
                 .ToList();
         }
 
         return options
             .OrderBy(option => isRelic ? GetRelicStatGroup(option) : option.DisplayText,
                 StringComparer.OrdinalIgnoreCase)
-            .ThenByDescending(option => isRelic ? option.Tier : 0)
             .ThenBy(option => option.DisplayText, StringComparer.OrdinalIgnoreCase)
             .ThenBy(option => option.ModifierId, StringComparer.Ordinal)
             .ToArray();
@@ -248,7 +255,11 @@ public sealed record ModFinderModifierOption(
     IReadOnlyList<string> StatIds,
     IReadOnlyList<ModFinderStatRange> StatRanges,
     string PoolPath,
-    int Tier = 0);
+    int Tier = 0,
+    IReadOnlyList<string>? VariantModifierIds = null,
+    IReadOnlyList<ModFinderTierBand>? TierBands = null);
+
+public sealed record ModFinderTierBand(int Tier, IReadOnlyList<ModFinderStatRange> StatRanges);
 
 public enum ModFinderMatchMode
 {
@@ -264,7 +275,8 @@ public enum ModFinderMatchMode
 /// </summary>
 public sealed record ModFinderModifierCriterion(
     string ModifierId,
-    IReadOnlyDictionary<string, double>? MinimumValues = null);
+    IReadOnlyDictionary<string, double>? MinimumValues = null,
+    IReadOnlyList<string>? AlternativeModifierIds = null);
 
 /// <summary>
 /// Runtime item facts supplied by the GameHelper adapter. Values are keyed by
@@ -316,20 +328,22 @@ public static class ModFinderMatcher
 
         bool IsSatisfied(ModFinderModifierCriterion criterion)
         {
-            var present = item.ExplicitModifierIds.Contains(criterion.ModifierId) ||
-                (includeImplicit && item.ImplicitModifierIds.Contains(criterion.ModifierId));
-            if (!present)
-                return false;
-
-            if (criterion.MinimumValues == null || criterion.MinimumValues.Count == 0)
-                return true;
-
-            if (!item.ModifierStatValues.TryGetValue(criterion.ModifierId, out var modifierValues))
-                return false;
-
-            return criterion.MinimumValues.All(threshold =>
-                modifierValues.TryGetValue(threshold.Key, out var actual) &&
-                actual >= threshold.Value);
+            var candidateIds = new[] { criterion.ModifierId }
+                .Concat(criterion.AlternativeModifierIds ?? [])
+                .Distinct(StringComparer.Ordinal);
+            foreach (var candidateId in candidateIds)
+            {
+                var present = item.ExplicitModifierIds.Contains(candidateId) ||
+                    (includeImplicit && item.ImplicitModifierIds.Contains(candidateId));
+                if (!present) continue;
+                if (criterion.MinimumValues == null || criterion.MinimumValues.Count == 0)
+                    return true;
+                if (item.ModifierStatValues.TryGetValue(candidateId, out var modifierValues) &&
+                    criterion.MinimumValues.All(threshold =>
+                        modifierValues.TryGetValue(threshold.Key, out var actual) && actual >= threshold.Value))
+                    return true;
+            }
+            return false;
         }
 
         if (mode == ModFinderMatchMode.Any)
