@@ -26,9 +26,12 @@ PoE2 item bases, explicit modifier pools, and base implicit modifiers.
 - Compare explicit and implicit modifier availability between two bases.
 - Search modifier availability across every imported base and item class, including
   whether each match is an explicit pool entry, a base implicit, or both.
+- Search all imported bases for combinations of modifier requirements. Each line is a
+  separate requirement; semicolon-separated stat IDs must occur together on one modifier,
+  and the matcher assigns distinct modifier definitions to each requirement.
 - Save, update, load, and delete named search profiles. Profiles preserve the selected
-  item class/base plus explicit and implicit text, stat-ID, group, generation, domain,
-  match-all, and explicit required-level criteria.
+  item class/base, explicit and implicit filters, and multi-modifier combination criteria
+  including whether explicit pools and/or base implicits are searched.
 - Render translated stat descriptions where ExileData provides the required data;
   unresolved translations and modifier IDs remain visible for diagnosis.
 - Discover tablet-like and Waystone-like candidates heuristically from the imported
@@ -47,7 +50,9 @@ also available.
 
 ## Scope and limitations
 
-This is currently a data browser and diagnostic foundation, not yet a complete in-game
-item-highlighting/profile engine. ExileData's exported data and joins determine what can
+This is currently a data browser and modifier-availability analysis foundation, not yet a
+complete in-game item-highlighting/profile engine. Combination search checks that distinct
+modifier definitions are present in the selected sources; it does not yet model affix-slot
+limits, spawn weights, level-specific availability, or mutual-exclusion rules. ExileData's exported data and joins determine what can
 be discovered; heuristic tablet/Waystone matching is intended to expose candidates and
 coverage gaps rather than assert game semantics.
