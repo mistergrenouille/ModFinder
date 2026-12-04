@@ -190,7 +190,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         Settings.CategoryStashTabKeys ??= new(StringComparer.Ordinal);
         Settings.CategoryStashTabIndices ??= new(StringComparer.Ordinal);
         availableStashTabs = Settings.CachedStashTabs
-            .Select(tab => new StashScanDiagnostic.StashTabInfo(tab.Index, tab.Type, tab.Name, false))
+            .Select(tab => new StashScanDiagnostic.StashTabInfo(tab.Index, tab.Type, tab.Name, false, tab.InventoryId))
             .OrderBy(tab => tab.Index)
             .ToList();
         InitializeReader();
@@ -588,7 +588,8 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 Key = BuildStashTabKey(name, type, tab.Index),
                 Index = tab.Index,
                 Name = name,
-                Type = type
+                Type = type,
+                InventoryId = tab.InventoryId >= 0 ? tab.InventoryId : previous?.InventoryId ?? -1
             });
         }
 
@@ -633,7 +634,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         var activeIndex = discovered.FirstOrDefault(tab => tab.IsActive)?.Index ?? -1;
         availableStashTabs = updated
             .Select(tab => new StashScanDiagnostic.StashTabInfo(
-                tab.Index, tab.Type, tab.Name, tab.Index == activeIndex))
+                tab.Index, tab.Type, tab.Name, tab.Index == activeIndex, tab.InventoryId))
             .OrderBy(tab => tab.Index)
             .ToList();
         SaveSettings();
@@ -690,7 +691,8 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 var key = BuildStashTabKey(tab.Name, tab.Type, tab.Index, duplicateOrdinal);
                 var selected = selectedKeys.Contains(key, StringComparer.Ordinal);
                 var displayName = string.IsNullOrWhiteSpace(tab.Name) ? $"Tab {tab.Index + 1}" : tab.Name;
-                var label = $"{displayName} ({tab.Type})##stash-tab-{tab.Index}";
+                var inventorySuffix = tab.InventoryId >= 0 ? $" · Inv {tab.InventoryId}" : string.Empty;
+                var label = $"{displayName} ({tab.Type}){inventorySuffix}##stash-tab-{tab.Index}";
                 if (ImGui.Checkbox(label, ref selected))
                 {
                     if (selected && !selectedKeys.Contains(key, StringComparer.Ordinal))
@@ -736,6 +738,11 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             var tabs = scanner.DiscoverTabs(root);
             var activeTab = tabs.FirstOrDefault(tab => tab.IsActive);
             var activeUiItemEntities = scanner.DiscoverActiveTabItemEntities(root, out var activeEntityTabIndex);
+            var activeInventoryId = scanner.DiscoverActiveTabInventoryId(
+                root,
+                Core.States.InGameStateObject.CurrentAreaInstance.Address,
+                out var correlatedTabIndex,
+                out var matchedEntityCount);
             var captureTime = DateTime.Now;
             var serverDiagnostic = scanner.RunServerTabNameDiagnostic(
                 Core.States.InGameStateObject.CurrentAreaInstance.Address,
@@ -746,6 +753,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             lines.Add($"Active UI tab index: {(activeTab == null ? -1 : activeTab.Index)}");
             lines.Add($"Active UI item-scan tab index: {activeEntityTabIndex}");
             lines.Add($"Active UI item entities found: {activeUiItemEntities.Count}");
+            lines.Add($"Correlated server inventory ID: {(activeInventoryId >= 0 && correlatedTabIndex == activeEntityTabIndex ? activeInventoryId : -1)} (matches {matchedEntityCount}/{activeUiItemEntities.Count})");
             lines.Add($"Active UI tab type: {activeTab?.Type ?? "Unknown"}");
             lines.Add($"UI tab children discovered: {tabs.Count}");
             foreach (var tab in tabs.OrderBy(tab => tab.Index))
@@ -770,6 +778,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 $"Active UI tab index: {(activeTab == null ? -1 : activeTab.Index)}",
                 $"Active UI item-scan tab index: {activeEntityTabIndex}",
                 $"Active UI item entities found: {activeUiItemEntities.Count}",
+                $"Correlated server inventory ID: {(activeInventoryId >= 0 && correlatedTabIndex == activeEntityTabIndex ? activeInventoryId : -1)} (matches {matchedEntityCount}/{activeUiItemEntities.Count})",
                 $"Active UI tab type: {activeTab?.Type ?? "Unknown"}",
                 $"UI tab children discovered: {tabs.Count}"
             };
@@ -802,7 +811,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             if (root == IntPtr.Zero)
             {
                 availableStashTabs = Settings.CachedStashTabs
-                    .Select(tab => new StashScanDiagnostic.StashTabInfo(tab.Index, tab.Type, tab.Name, false))
+                    .Select(tab => new StashScanDiagnostic.StashTabInfo(tab.Index, tab.Type, tab.Name, false, tab.InventoryId))
                     .OrderBy(tab => tab.Index)
                     .ToList();
                 cachedActiveStashTabIndex = -1;
@@ -816,6 +825,25 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             var discovered = scanner.DiscoverTabs(root);
             if (discovered.Count > 0)
             {
+                var activeInventoryId = scanner.DiscoverActiveTabInventoryId(
+                    root,
+                    Core.States.InGameStateObject.CurrentAreaInstance.Address,
+                    out var inventoryTabIndex,
+                    out var matchedEntityCount);
+                if (activeInventoryId >= 0)
+                {
+                    discovered = discovered
+                        .Select(tab => tab.IsActive && tab.Index == inventoryTabIndex
+                            ? tab with { InventoryId = activeInventoryId }
+                            : tab)
+                        .ToList();
+                    stashTabDiscoveryStatus = $"Active tab linked to server inventory {activeInventoryId} ({matchedEntityCount} item matches).";
+                }
+                else
+                {
+                    stashTabDiscoveryStatus = "Active tab found; server inventory link not yet conclusive.";
+                }
+
                 MergeDiscoveredStashTabs(discovered);
                 cachedActiveStashTabIndex = discovered.FirstOrDefault(tab => tab.IsActive)?.Index ?? -1;
             }
