@@ -44,4 +44,16 @@ public sealed class ModFinderSearchProfile
     public string CrossBaseGeneration { get; set; } = "All";
     public string CrossBaseDomain { get; set; } = "All";
     public bool CrossBaseIncludeDomainless { get; set; }
+
+    public string BuilderCategory { get; set; } = "Waystones";
+    public string BuilderBaseId { get; set; } = string.Empty;
+    public List<string> BuilderPrefixIds { get; set; } = [];
+    public List<string> BuilderSuffixIds { get; set; } = [];
+    public Dictionary<string, int> BuilderTargetValues { get; set; } = new(StringComparer.Ordinal);
+    public string BuilderMatchMode { get; set; } = "AND";
+    public int BuilderMinimumMatches { get; set; } = 1;
+    public int BuilderItemRarity { get; set; } = 100;
+    public int BuilderMonsterEffectiveness { get; set; } = 100;
+    public int BuilderWaystoneDropChance { get; set; } = 100;
+    public int BuilderPackSize { get; set; } = 100;
 }
