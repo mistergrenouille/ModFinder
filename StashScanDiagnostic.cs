@@ -436,7 +436,8 @@ internal sealed class StashScanDiagnostic
 
                 output.Add($"0x18-stride entries inspected: {maxTabRecordCandidates}");
                 output.Add($"Distinct plausible record pointers followed: {followed}");
-                output.Add($"Distinct readable names: {found.Count}");
+                output.Add($"Distinct records with readable string fields: {found.Count}");
+                var likelyLabels = new Dictionary<(int FieldOffset, string Text), List<int>>();
                 foreach (var entry in found.OrderBy(x => x.Offset))
                 {
                     output.Add($"TabRecords+0x{entry.Offset:X4} -> record 0x{entry.Record.ToInt64():X} -> \"{entry.Name}\"");
@@ -458,6 +459,13 @@ internal sealed class StashScanDiagnostic
                         var candidateText = TryReadRecordString(entry.Record, fieldOffset, out var candidateName);
                         if (candidateText.Length == 0) continue;
                         output.Add($"    +0x{fieldOffset:X2}: {candidateName} -> \"{candidateText}\"");
+                        if (IsLikelyDisplayLabel(candidateText))
+                        {
+                            var key = (fieldOffset, candidateText);
+                            if (!likelyLabels.TryGetValue(key, out var offsets))
+                                likelyLabels[key] = offsets = new List<int>();
+                            offsets.Add(entry.Offset);
+                        }
                     }
 
                     // Show neighboring 0x18-byte slots to help identify the actual
@@ -473,8 +481,16 @@ internal sealed class StashScanDiagnostic
                     }
                 }
 
+                output.Add("");
+                output.Add("Potential user-facing labels (heuristic only; not yet confirmed as stash-tab names):");
+                if (likelyLabels.Count == 0)
+                    output.Add("  None matched the display-label heuristic.");
+                else
+                    foreach (var label in likelyLabels.OrderBy(x => x.Key.FieldOffset).ThenBy(x => x.Key.Text, StringComparer.OrdinalIgnoreCase))
+                        output.Add($"  record+0x{label.Key.FieldOffset:X2} \"{label.Key.Text}\" at TabRecords offsets: {string.Join(", ", label.Value.Distinct().OrderBy(x => x).Select(x => $"+0x{x:X4}"))}");
+
                 if (found.Count == 0)
-                    output.Add("No names recognised. This does not prove the list is absent; the candidate block may be stale, the list may begin later, or the layout may differ.");
+                    output.Add("No records with readable strings were recognised. This does not prove the list is absent; the candidate block may be stale, the list may begin later, or the layout may differ.");
                 else
                     output.Add("IMPORTANT: These offsets are block-relative observations, not inventory indices. The list can include guild tabs; its true start, length and inventory-ID mapping remain unresolved.");
                 output.Add("");
@@ -853,6 +869,30 @@ internal sealed class StashScanDiagnostic
         if (value.Length == 0 || value.Length > 80 || value.Any(char.IsControl))
             return string.Empty;
         return value;
+    }
+
+    // A conservative text-shape heuristic helps separate human-facing labels
+    // (for example "Map roll", "Gems", "Shop") from internal resource names
+    // (for example "stash_control" or "WorldScreen"). It is diagnostic evidence,
+    // not proof that a string is a stash-tab label.
+    private static bool IsLikelyDisplayLabel(string value)
+    {
+        if (string.IsNullOrWhiteSpace(value) || value.Length > 40 ||
+            value.Any(char.IsControl) || value.Contains('_') ||
+            value.Contains('/') || value.Contains('\\'))
+            return false;
+
+        var words = value.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (words.Length == 0 || !words.Any(word => word.Any(char.IsLetter)))
+            return false;
+
+        // Prefer title-like words; reject camelCase/PascalCase resource identifiers.
+        return words.All(word =>
+        {
+            var letters = word.Where(char.IsLetter).ToArray();
+            return letters.Length > 0 && char.IsUpper(letters[0]) &&
+                letters.Skip(1).All(char.IsLower);
+        });
     }
 
     private string ReadStdWString(StdWString value)
