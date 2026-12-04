@@ -34,6 +34,13 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     private ExileDataSnapshot? exileDataSnapshot;
     private string exileDataStatus = "Not imported yet.";
 
+    // Mod browser selections and independent modifier filters.
+    private string selectedItemClassName = string.Empty;
+    private string selectedBaseId = string.Empty;
+    private string baseSearchText = string.Empty;
+    private string explicitModifierSearchText = string.Empty;
+    private string implicitModifierSearchText = string.Empty;
+
     public override string GetDescription() =>
         "Mod Finder diagnostic: inspect UI nodes and GameHelper runtime object wrappers.";
 
@@ -77,6 +84,8 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
 
         if (exileDataSnapshot != null)
         {
+            DrawModBrowser();
+
             var tabletMatches = exileDataSnapshot.Bases.Values.Count(b =>
                 b.ItemClassId.Contains("Tablet", StringComparison.OrdinalIgnoreCase) ||
                 b.ItemClassName.Contains("Tablet", StringComparison.OrdinalIgnoreCase) ||
@@ -210,6 +219,195 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         ImGui.EndChild();
     }
 
+
+    private void DrawModBrowser()
+    {
+        if (exileDataSnapshot == null)
+            return;
+
+        ImGui.Separator();
+        ImGui.TextUnformatted("Mod Finder — Item and modifier browser");
+        ImGui.TextWrapped("Choose an item category and base. Explicit modifier pools and base implicits are displayed separately.");
+
+        var categories = exileDataSnapshot.Bases.Values
+            .GroupBy(itemBase => itemBase.ItemClassName)
+            .OrderBy(group => group.Key, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        if (categories.Count == 0)
+        {
+            ImGui.TextUnformatted("No item bases are available in the imported dataset.");
+            return;
+        }
+
+        if (string.IsNullOrEmpty(selectedItemClassName) ||
+            categories.All(group => !string.Equals(group.Key, selectedItemClassName, StringComparison.Ordinal)))
+        {
+            selectedItemClassName = categories
+                .FirstOrDefault(group => group.Any(itemBase =>
+                    itemBase.ModifierPools.Count > 0 || itemBase.ImplicitModifierIds.Count > 0))
+                ?.Key ?? categories[0].Key;
+            selectedBaseId = string.Empty;
+        }
+
+        var selectedCategory = categories.First(group =>
+            string.Equals(group.Key, selectedItemClassName, StringComparison.Ordinal));
+
+        ImGui.SetNextItemWidth(360);
+        if (ImGui.BeginCombo("Item category", selectedItemClassName))
+        {
+            foreach (var category in categories)
+            {
+                var count = category.Count();
+                var label = $"{category.Key} ({count:N0})";
+                var isSelected = string.Equals(category.Key, selectedItemClassName, StringComparison.Ordinal);
+                if (ImGui.Selectable(label, isSelected))
+                {
+                    selectedItemClassName = category.Key;
+                    selectedBaseId = string.Empty;
+                    selectedCategory = category;
+                }
+
+                if (isSelected)
+                    ImGui.SetItemDefaultFocus();
+            }
+            ImGui.EndCombo();
+        }
+
+        ImGui.SetNextItemWidth(360);
+        ImGui.InputText("Find base", ref baseSearchText, 160);
+
+        var matchingBases = selectedCategory
+            .Where(itemBase => string.IsNullOrWhiteSpace(baseSearchText) ||
+                itemBase.Name.Contains(baseSearchText, StringComparison.OrdinalIgnoreCase) ||
+                itemBase.Id.Contains(baseSearchText, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(itemBase => itemBase.Name, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(itemBase => itemBase.Id, StringComparer.Ordinal)
+            .ToList();
+
+        var selectedBase = matchingBases.FirstOrDefault(itemBase =>
+            string.Equals(itemBase.Id, selectedBaseId, StringComparison.Ordinal));
+
+        if (selectedBase == null && matchingBases.Count > 0)
+        {
+            selectedBase = matchingBases[0];
+            selectedBaseId = selectedBase.Id;
+        }
+
+        var basePreview = selectedBase?.Name ?? (matchingBases.Count == 0 ? "No matching bases" : "Select a base");
+        ImGui.SetNextItemWidth(520);
+        if (ImGui.BeginCombo("Base item", basePreview, matchingBases.Count == 0 ? ImGuiComboFlags.Disabled : ImGuiComboFlags.None))
+        {
+            foreach (var itemBase in matchingBases)
+            {
+                var isSelected = string.Equals(itemBase.Id, selectedBaseId, StringComparison.Ordinal);
+                var label = $"{itemBase.Name}##{itemBase.Id}";
+                if (ImGui.Selectable(label, isSelected))
+                {
+                    selectedBaseId = itemBase.Id;
+                    selectedBase = itemBase;
+                }
+
+                if (isSelected)
+                    ImGui.SetItemDefaultFocus();
+            }
+            ImGui.EndCombo();
+        }
+
+        if (selectedBase == null)
+        {
+            ImGui.TextUnformatted("No bases match this search.");
+            return;
+        }
+
+        ImGui.TextWrapped($"Base ID: {selectedBase.Id} | Item class: {selectedBase.ItemClassId}");
+        ImGui.TextWrapped($"Tags: {string.Join(", ", selectedBase.Tags)}");
+        ImGui.Separator();
+
+        ImGui.TextUnformatted($"Explicit modifiers ({selectedBase.ModifierPools.Count:N0} pool entries)");
+        ImGui.SetNextItemWidth(420);
+        ImGui.InputText("Search explicit modifiers", ref explicitModifierSearchText, 200);
+
+        var explicitEntries = selectedBase.ModifierPools
+            .Select(pool =>
+            {
+                exileDataSnapshot.Modifiers.TryGetValue(pool.ModifierId, out var modifier);
+                return (Pool: pool, Modifier: modifier);
+            })
+            .Where(entry => string.IsNullOrWhiteSpace(explicitModifierSearchText) ||
+                entry.Pool.ModifierId.Contains(explicitModifierSearchText, StringComparison.OrdinalIgnoreCase) ||
+                entry.Pool.GroupPath.Contains(explicitModifierSearchText, StringComparison.OrdinalIgnoreCase) ||
+                (entry.Modifier != null && ModifierMatches(entry.Modifier, explicitModifierSearchText)))
+            .OrderBy(entry => entry.Pool.RequiredLevel)
+            .ThenBy(entry => entry.Modifier?.Name ?? entry.Pool.ModifierId, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        ImGui.Text($"Showing {explicitEntries.Count:N0} of {selectedBase.ModifierPools.Count:N0} entries.");
+        if (ImGui.BeginChild("ModFinderExplicitList", new Vector2(0, 260), ImGuiChildFlags.Borders))
+        {
+            foreach (var entry in explicitEntries)
+            {
+                if (entry.Modifier == null)
+                {
+                    ImGui.TextWrapped($"UNRESOLVED: {entry.Pool.ModifierId} | required level {entry.Pool.RequiredLevel} | {entry.Pool.GroupPath}");
+                    continue;
+                }
+
+                ImGui.TextWrapped($"{entry.Modifier.Name} | required level {entry.Pool.RequiredLevel} | {entry.Modifier.GenerationType} | {entry.Pool.GroupPath}");
+                foreach (var line in entry.Modifier.Text)
+                    ImGui.TextWrapped($"  {line}");
+            }
+        }
+        ImGui.EndChild();
+
+        ImGui.Separator();
+        ImGui.TextUnformatted($"Base implicits ({selectedBase.ImplicitModifierIds.Count:N0} references)");
+        ImGui.SetNextItemWidth(420);
+        ImGui.InputText("Search implicit modifiers", ref implicitModifierSearchText, 200);
+
+        var implicitEntries = selectedBase.ImplicitModifierIds
+            .Distinct(StringComparer.Ordinal)
+            .Select(id =>
+            {
+                exileDataSnapshot.Modifiers.TryGetValue(id, out var modifier);
+                return (Id: id, Modifier: modifier);
+            })
+            .Where(entry => string.IsNullOrWhiteSpace(implicitModifierSearchText) ||
+                entry.Id.Contains(implicitModifierSearchText, StringComparison.OrdinalIgnoreCase) ||
+                (entry.Modifier != null && ModifierMatches(entry.Modifier, implicitModifierSearchText)))
+            .ToList();
+
+        ImGui.Text($"Showing {implicitEntries.Count:N0} of {selectedBase.ImplicitModifierIds.Count:N0} references.");
+        if (ImGui.BeginChild("ModFinderImplicitList", new Vector2(0, 180), ImGuiChildFlags.Borders))
+        {
+            foreach (var entry in implicitEntries)
+            {
+                if (entry.Modifier == null)
+                {
+                    ImGui.TextWrapped($"UNRESOLVED: {entry.Id}");
+                    continue;
+                }
+
+                ImGui.TextWrapped($"{entry.Modifier.Name} | {entry.Modifier.GenerationType} | {entry.Modifier.Domain}");
+                foreach (var line in entry.Modifier.Text)
+                    ImGui.TextWrapped($"  {line}");
+            }
+        }
+        ImGui.EndChild();
+    }
+
+    private static bool ModifierMatches(ExileDataModifier modifier, string search)
+    {
+        if (string.IsNullOrWhiteSpace(search))
+            return true;
+
+        return modifier.Id.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+               modifier.Name.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+               modifier.GenerationType.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+               modifier.Domain.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+               modifier.Text.Any(line => line.Contains(search, StringComparison.OrdinalIgnoreCase)) ||
+               modifier.Tags.Any(tag => tag.Contains(search, StringComparison.OrdinalIgnoreCase));
+    }
 
     private void StartExileDataImport()
     {
