@@ -744,15 +744,35 @@ public sealed class ExileDataImporter
             {
                 if (idNode is JsonValue value &&
                     value.TryGetValue<string>(out var id) &&
-                    !string.IsNullOrWhiteSpace(id) &&
-                    !result.ContainsKey(id))
+                    !string.IsNullOrWhiteSpace(id))
                 {
-                    result[id] = (JsonObject)entry.DeepClone();
+                    // A stat ID can occur in more than one description table.
+                    // The generic table is loaded first, followed by specialised
+                    // map/tablet/monster/relic tables. Keep the latest usable
+                    // English entry so a generic placeholder cannot shadow the
+                    // dedicated item-class translation.
+                    if (!result.TryGetValue(id, out var existing) ||
+                        HasUsableEnglishTranslation(entry) ||
+                        !HasUsableEnglishTranslation(existing))
+                    {
+                        result[id] = (JsonObject)entry.DeepClone();
+                    }
                 }
             }
         }
 
         return result;
+    }
+
+    private static bool HasUsableEnglishTranslation(JsonObject entry)
+    {
+        if (entry["English"] is not JsonArray variants)
+            return false;
+
+        return variants.OfType<JsonObject>().Any(variant =>
+            variant["string"] is JsonValue value &&
+            value.TryGetValue<string>(out var text) &&
+            !string.IsNullOrWhiteSpace(text));
     }
 
     private static JsonObject ParseObject(byte[] bytes, string label)
