@@ -496,6 +496,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 var safeLabel = option.DisplayText.Replace("%", "%%", StringComparison.Ordinal);
                 ImGui.Selectable($"{safeLabel}##{label}-{option.ModifierId}", selected,
                     ImGuiSelectableFlags.SpanAvailWidth);
+                var clicked = ImGui.IsItemClicked();
                 if (option.Tier > 0)
                 {
                     var tierLabel = $"T{option.Tier}";
@@ -505,7 +506,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                         ImGui.GetWindowContentRegionMax().X - ImGui.CalcTextSize(tierLabel).X));
                     ImGui.TextDisabled(tierLabel);
                 }
-                if (ImGui.IsItemClicked())
+                if (clicked)
                 {
                     selectedId = option.ModifierId;
                     search = string.Empty;
