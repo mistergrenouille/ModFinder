@@ -267,7 +267,8 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     private void DrawSearchBuilderPreview()
     {
         ImGui.TextUnformatted("Search Builder");
-        ImGui.TextWrapped("Choose translated modifier effects and evaluate the selected criteria against the last captured inventory/stash item. A full stash-wide scan is not connected yet.");
+        ImGui.TextWrapped("Enable saved searches to combine their criteria. An item matching any enabled search qualifies.");
+        DrawSearchProfiles();
         if (exileDataSnapshot == null)
         {
             ImGui.TextUnformatted("Import ExileData before using the builder.");
@@ -280,27 +281,29 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
 
         ImGui.Separator();
         ImGui.TextUnformatted("1. Item type");
-        ImGui.SetNextItemWidth(260);
-        if (ImGui.BeginCombo("Category##builder", builderCategory))
+        if (ImGui.BeginTabBar("BuilderCategoryTabs"))
         {
             foreach (var category in categories)
             {
-                var selected = category == builderCategory;
-                if (ImGui.Selectable(category, selected))
+                if (ImGui.BeginTabItem(category))
                 {
-                    builderCategory = category;
-                    builderBaseId = string.Empty;
-                    builderSelectedPrefixIds.Clear();
-                    builderSelectedSuffixIds.Clear();
-                    builderSelectedPrefixId = string.Empty;
-                    builderSelectedSuffixId = string.Empty;
-                    builderSelectedImplicitIds.Clear();
-                    builderSelectedImplicitId = string.Empty;
-                    builderSelectedBaseIds.Clear();
+                    if (!string.Equals(builderCategory, category, StringComparison.Ordinal))
+                    {
+                        builderCategory = category;
+                        builderBaseId = string.Empty;
+                        builderSelectedPrefixIds.Clear();
+                        builderSelectedSuffixIds.Clear();
+                        builderSelectedPrefixId = string.Empty;
+                        builderSelectedSuffixId = string.Empty;
+                        builderSelectedImplicitIds.Clear();
+                        builderSelectedImplicitId = string.Empty;
+                        builderSelectedBaseIds.Clear();
+                        builderLastEvaluation = string.Empty;
+                    }
+                    ImGui.EndTabItem();
                 }
-                if (selected) ImGui.SetItemDefaultFocus();
             }
-            ImGui.EndCombo();
+            ImGui.EndTabBar();
         }
 
         // Several internal relic base records share one player-facing name.
@@ -417,25 +420,13 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
 
         ImGui.Separator();
         ImGui.TextUnformatted("6. Matching rules");
-        ImGui.SetNextItemWidth(220);
-        if (ImGui.BeginCombo("Modifier matching##builder", builderMatchMode))
-        {
-            foreach (var mode in new[] { "AND", "OR", "At least N modifiers" })
-            {
-                var selected = builderMatchMode == mode;
-                if (ImGui.Selectable(mode, selected)) builderMatchMode = mode;
-                if (selected) ImGui.SetItemDefaultFocus();
-            }
-            ImGui.EndCombo();
-        }
         var selectedCount = builderSelectedPrefixIds.Count + builderSelectedSuffixIds.Count;
-        if (builderMatchMode == "At least N modifiers" && selectedCount > 0)
-        {
-            var minimum = Math.Clamp(builderMinimumMatches, 1, selectedCount);
-            ImGui.SetNextItemWidth(240);
-            if (ImGui.SliderInt("Minimum matching modifiers##builder", ref minimum, 1, selectedCount))
-                builderMinimumMatches = minimum;
-        }
+        var minimum = Math.Clamp(builderMinimumMatches, 1, Math.Max(1, selectedCount));
+        ImGui.SetNextItemWidth(90);
+        if (ImGui.InputInt("Minimum matching modifiers##builder", ref minimum, 1, 1))
+            builderMinimumMatches = Math.Clamp(minimum, 1, Math.Max(1, selectedCount));
+        ImGui.SameLine();
+        ImGui.TextDisabled($"of {selectedCount} selected");
 
         ImGui.Separator();
         var capturedItem = GetHoveredItem();
@@ -798,13 +789,8 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             return new ModFinderModifierCriterion(id, thresholds);
         }).ToArray();
 
-        var mode = builderMatchMode switch
-        {
-            "OR" => ModFinderMatchMode.Any,
-            "At least N modifiers" => ModFinderMatchMode.AtLeast,
-            _ => ModFinderMatchMode.All
-        };
-        var matches = ModFinderMatcher.MatchesModifiers(observed, criteria, mode, builderMinimumMatches);
+        var matches = ModFinderMatcher.MatchesModifiers(
+            observed, criteria, ModFinderMatchMode.AtLeast, builderMinimumMatches);
         return matches
             ? $"MATCH: selected criteria satisfied by {baseComponent.BaseItemName}."
             : $"NO MATCH: selected criteria are not all satisfied by {baseComponent.BaseItemName}.";
@@ -1001,6 +987,8 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     private ModFinderSearchProfile CaptureSearchProfile(string name) => new()
     {
         Name = name.Trim(),
+        IsEnabled = Settings.SearchProfiles.FirstOrDefault(profile =>
+            string.Equals(profile.Name, name, StringComparison.OrdinalIgnoreCase))?.IsEnabled ?? false,
         ItemClassName = selectedItemClassName,
         BaseId = selectedBaseId,
         ExplicitText = explicitModifierSearchText,
@@ -1030,9 +1018,12 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         BuilderPrefixIds = builderSelectedPrefixIds.ToList(),
         BuilderSuffixIds = builderSelectedSuffixIds.ToList(),
         BuilderTargetValues = new Dictionary<string, double>(builderModifierTargetValues, StringComparer.Ordinal),
-        BuilderMatchMode = builderMatchMode,
+        BuilderMatchMode = "At least N modifiers",
         BuilderMinimumMatches = builderMinimumMatches,
-        
+        BuilderItemRarity = builderItemRarity,
+        BuilderPackSize = builderPackSize,
+        BuilderMonsterEffectiveness = builderMonsterEffectiveness,
+        BuilderWaystoneDropChance = builderWaystoneDropChance
     };
 
     private void ApplySearchProfile(ModFinderSearchProfile profile)
@@ -1071,8 +1062,12 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         if (profile.BuilderTargetValues != null)
             foreach (var pair in profile.BuilderTargetValues)
                 builderModifierTargetValues[pair.Key] = Math.Clamp(pair.Value, 0, 100);
-        builderMatchMode = profile.BuilderMatchMode ?? "AND";
+        builderMatchMode = "At least N modifiers";
         builderMinimumMatches = Math.Max(1, profile.BuilderMinimumMatches);
+        builderItemRarity = Math.Clamp(profile.BuilderItemRarity, 0, 300);
+        builderPackSize = Math.Clamp(profile.BuilderPackSize, 0, 300);
+        builderMonsterEffectiveness = Math.Clamp(profile.BuilderMonsterEffectiveness, 0, 300);
+        builderWaystoneDropChance = Math.Clamp(profile.BuilderWaystoneDropChance, 0, 300);
         combinationSearchHasRun = false;
         combinationSearchResults.Clear();
         explicitModifierPage = 0;
@@ -1082,8 +1077,24 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     private void DrawSearchProfiles()
     {
         ImGui.Separator();
-        ImGui.TextUnformatted("Saved search profiles");
-        ImGui.TextWrapped("Save the current base selection and explicit/implicit modifier criteria. Profiles are stored in ModFinder/config/settings.json.");
+        ImGui.TextUnformatted("Saved searches — enable any combination; matches use OR between searches.");
+        ImGui.TextWrapped("Each enabled search is evaluated independently. An item qualifies when it satisfies at least one enabled search.");
+        for (var index = 0; index < Settings.SearchProfiles.Count; index++)
+        {
+            var profile = Settings.SearchProfiles[index];
+            var enabled = profile.IsEnabled;
+            if (ImGui.Checkbox($"##profile-enabled-{index}", ref enabled))
+            {
+                profile.IsEnabled = enabled;
+                SaveSettings();
+            }
+            ImGui.SameLine();
+            if (ImGui.Selectable($"{profile.Name}  [{profile.BuilderCategory}]", index == selectedSearchProfileIndex))
+            {
+                selectedSearchProfileIndex = index;
+                searchProfileName = profile.Name;
+            }
+        }
         ImGui.SetNextItemWidth(260);
         ImGui.InputText("Profile name", ref searchProfileName, 100);
 
