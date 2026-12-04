@@ -1348,14 +1348,16 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         if (hovered.TryGetComponent<Mods>(out var modsComponent))
         {
             ImGui.Text($"Rarity: {modsComponent.Rarity}");
-            displayedGroups += DrawLiveModGroup("Implicit mods", modsComponent.ImplicitMods);
-            displayedGroups += DrawLiveModGroup("Explicit mods", modsComponent.ExplicitMods);
-            displayedGroups += DrawLiveModGroup("Enchant mods", modsComponent.EnchantMods);
-            displayedGroups += DrawLiveModGroup("Hellscape / Crucible mods", modsComponent.HellscapeMods);
+            // Read the complete runtime vectors once. The compact view uses translated
+            // descriptions only when ExileData's stat count exactly matches the vector.
+            var runtimeValuesByGroup = TryReadCompactRuntimeValues(modsComponent);
+            displayedGroups += DrawLiveModGroup("Implicit mods", modsComponent.ImplicitMods, runtimeValuesByGroup.Implicit);
+            displayedGroups += DrawLiveModGroup("Explicit mods", modsComponent.ExplicitMods, runtimeValuesByGroup.Explicit);
+            displayedGroups += DrawLiveModGroup("Enchant mods", modsComponent.EnchantMods, runtimeValuesByGroup.Enchant);
+            displayedGroups += DrawLiveModGroup("Hellscape / Crucible mods", modsComponent.HellscapeMods, runtimeValuesByGroup.Hellscape);
 
-            // GameHelper's public modifier tuples expose at most two values. Read the
-            // same component's underlying ModArrayStruct vectors for a diagnostic view
-            // of every stored value, without guessing how ExileData stat IDs map to them.
+            // Keep full vectors, stat definitions and aggregate Waystone totals in the
+            // expandable developer diagnostics section.
             DrawCompleteRuntimeModifierValues(modsComponent);
         }
 
@@ -1701,9 +1703,80 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         ImGui.TreePop();
     }
 
+    private sealed record CompactRuntimeValues(
+        Dictionary<string, int[]> Implicit,
+        Dictionary<string, int[]> Explicit,
+        Dictionary<string, int[]> Enchant,
+        Dictionary<string, int[]> Hellscape);
+
+    private CompactRuntimeValues TryReadCompactRuntimeValues(Mods modsComponent)
+    {
+        var empty = new CompactRuntimeValues(
+            new(StringComparer.Ordinal), new(StringComparer.Ordinal),
+            new(StringComparer.Ordinal), new(StringComparer.Ordinal));
+        try
+        {
+            if (handle == null)
+                InitializeReader();
+            if (handle == null)
+                return empty;
+
+            var data = ReadMemory<ModsOffsets>(modsComponent.Address);
+            return new CompactRuntimeValues(
+                ReadCompactRuntimeGroup(data.Details0.Mods.ImplicitMods, modsComponent.ImplicitMods),
+                ReadCompactRuntimeGroup(data.Details0.Mods.ExplicitMods, modsComponent.ExplicitMods),
+                ReadCompactRuntimeGroup(data.Details0.Mods.EnchantMods, modsComponent.EnchantMods),
+                ReadCompactRuntimeGroup(data.Details0.Mods.HellscapeMods, modsComponent.HellscapeMods,
+                    data.Details0.Mods.CrucibleMods));
+        }
+        catch
+        {
+            // The compact list falls back to GameHelper's public values; diagnostics
+            // below still report their own detailed read errors.
+            return empty;
+        }
+    }
+
+    private Dictionary<string, int[]> ReadCompactRuntimeGroup(
+        StdVector vector,
+        List<(string name, (float value0, float value1) values)> displayedMods,
+        StdVector additionalVector = default)
+    {
+        var result = new Dictionary<string, int[]>(StringComparer.Ordinal);
+        const int maxMods = 128;
+        const int maxValuesPerMod = 16;
+        var elementSize = System.Runtime.InteropServices.Marshal.SizeOf<ModArrayStruct>();
+        var additionalCount = additionalVector.TotalElements(elementSize);
+        var count = vector.TotalElements(elementSize) + additionalCount;
+        if (count <= 0 || count > maxMods)
+            return result;
+
+        var rawMods = ReadVector<ModArrayStruct>(vector)
+            .Concat(additionalCount > 0
+                ? ReadVector<ModArrayStruct>(additionalVector)
+                : Array.Empty<ModArrayStruct>())
+            .Where(mod => mod.ModsPtr != IntPtr.Zero)
+            .ToArray();
+        if (rawMods.Length != displayedMods.Count)
+            return result;
+
+        for (var index = 0; index < rawMods.Length; index++)
+        {
+            var valueCount = rawMods[index].Values.TotalElements(sizeof(int));
+            if (valueCount < 0 || valueCount > maxValuesPerMod)
+                continue;
+            var values = valueCount == 0 ? Array.Empty<int>() : ReadVector<int>(rawMods[index].Values);
+            if (values.Length == valueCount)
+                result[displayedMods[index].name] = values;
+        }
+
+        return result;
+    }
+
     private int DrawLiveModGroup(
         string label,
-        List<(string name, (float value0, float value1) values)> mods)
+        List<(string name, (float value0, float value1) values)> mods,
+        IReadOnlyDictionary<string, int[]>? runtimeValues = null)
     {
         if (mods == null || mods.Count == 0)
             return 0;
@@ -1712,8 +1785,33 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         {
             foreach (var (name, values) in mods)
             {
+                if (exileDataSnapshot != null &&
+                    runtimeValues != null &&
+                    runtimeValues.TryGetValue(name, out var fullValues) &&
+                    exileDataSnapshot.Modifiers.TryGetValue(name, out var modifier))
+                {
+                    var translatedLines = exileDataSnapshot.FormatModifierStats(modifier, fullValues);
+                    if (translatedLines.Count > 0 &&
+                        !translatedLines.Any(line => line.StartsWith("Runtime/stat count mismatch", StringComparison.Ordinal)))
+                    {
+                        foreach (var line in translatedLines)
+                        {
+                            ImGui.Bullet();
+                            ImGui.SameLine();
+                            ImGui.TextUnformatted(line);
+                        }
+                        continue;
+                    }
+                }
+
+                // Safe fallback when the raw vector or an exact ExileData mapping is
+                // unavailable. Do not infer hidden values from the two public floats.
                 var valueText = FormatLiveModValues(values);
-                ImGui.BulletText(string.IsNullOrWhiteSpace(valueText) ? name : $"{name} — {valueText}");
+                ImGui.Bullet();
+                ImGui.SameLine();
+                ImGui.TextUnformatted(string.IsNullOrWhiteSpace(valueText)
+                    ? name
+                    : $"{name} — {valueText}");
             }
 
             ImGui.TreePop();
