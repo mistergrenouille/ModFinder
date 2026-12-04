@@ -1108,6 +1108,16 @@ public sealed class ExileDataSnapshot
                 $"Map has {roll} additional random Modifiers",
             "map_ritual_additional_reward_rerolls" when roll.Length > 0 =>
                 $"Ritual Altars in Area allow {roll} additional Favour rerolls",
+            "map_expedition_first_X_unearth_runic_monsters_are_rare" when roll.Length > 0 =>
+                $"The first {roll} unearthed Runic Monsters will be Rare Monsters in Map",
+            "map_expedition_num_buried_strongboxes_+" when roll.Length > 0 =>
+                $"Expeditions contain {roll} buried Strongboxes in Map",
+            "map_expedition_num_frozen_bosses_+" when roll.Length > 0 =>
+                $"Expeditions contain {roll} additional Bosses encased in ice in Map",
+            "map_expedition_num_sentinels_+" when roll.Length > 0 =>
+                $"Expeditions contain {roll} Additional Verisium Sentries in Map",
+            "map_expedition_num_vaal_relics_+" when roll.Length > 0 =>
+                $"Expeditions contain {roll} Vaal Relics in Map",
             _ => string.Empty
         };
         return line.Length > 0;
