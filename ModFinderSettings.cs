@@ -8,6 +8,13 @@ using GameHelper.Plugin;
 public sealed class ModFinderSettings : IPSettings
 {
     public List<ModFinderSearchProfile> SearchProfiles { get; set; } = [];
+
+    /// <summary>
+    /// Selected stash-tab child indices per Search Builder category.
+    /// Empty/missing selections intentionally disable that category's live scan.
+    /// </summary>
+    public Dictionary<string, List<int>> CategoryStashTabIndices { get; set; } =
+        new(StringComparer.Ordinal);
 }
 
 /// <summary>
