@@ -26,7 +26,7 @@ public sealed class ExileDataImporter
     {
         // Store the dataset alongside the running GameHelper2 installation,
         // not in the user's Windows AppData profile. AppContext.BaseDirectory
-        // resolves to the GameHelper2 application folder at runtime.
+        // resolves-the GameHelper2 application folder at runtime.
         cacheRoot = cacheDirectory ??
             Path.Combine(
                 AppContext.BaseDirectory,
@@ -1192,7 +1192,7 @@ public sealed class ExileDataSnapshot
 
         if (formattedMin == null) return formattedMax ?? string.Empty;
         if (formattedMax == null || formattedMin == formattedMax) return formattedMin;
-        return $"{formattedMin} to {formattedMax}";
+        return $"{formattedMin}-{formattedMax}";
     }
 
     private (int? Precision, bool Fixed) GetHandlerPrecision(IReadOnlyList<string> handlerNames)
