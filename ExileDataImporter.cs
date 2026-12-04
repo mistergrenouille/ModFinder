@@ -582,16 +582,37 @@ public sealed class ExileDataImporter
                 .Where(candidate => !string.IsNullOrWhiteSpace(candidate))
                 .Distinct(StringComparer.Ordinal)
                 .ToArray();
-            var poolClassKey = classCandidates.FirstOrDefault(candidate =>
+
+            // ExileData's mods_by_base tag keys are comma-joined, but their
+            // ordering is not guaranteed to match base_items.tags. Prefer an
+            // exact key, then a set-equivalent key, before declaring the base
+            // to have no modifier pool.
+            static string NormalizeTagKey(string value) =>
+                string.Join(",", value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                    .Distinct(StringComparer.Ordinal)
+                    .OrderBy(tag => tag, StringComparer.Ordinal));
+
+            var normalizedBaseTagKey = NormalizeTagKey(tagKey);
+            var matchingClassCandidate = classCandidates.FirstOrDefault(candidate =>
                 poolsJson[candidate] is JsonObject candidatePools &&
-                candidatePools[tagKey] is JsonObject)
-                ?? classCandidates.FirstOrDefault(candidate => poolsJson[candidate] is JsonObject)
-                ?? className;
+                (candidatePools.ContainsKey(tagKey) ||
+                 candidatePools.Any(entry => NormalizeTagKey(entry.Key) == normalizedBaseTagKey)));
+
+            var poolClassKey = matchingClassCandidate ??
+                classCandidates.FirstOrDefault(candidate => poolsJson[candidate] is JsonObject) ??
+                className;
             var classPoolNode = poolsJson[poolClassKey] as JsonObject;
             var classKeyFound = classPoolNode != null;
-            var tagKeyFound = classPoolNode?[tagKey] is JsonObject;
-            poolsByClassAndTags.TryGetValue((poolClassKey, tagKey), out var matchingPools);
-            matchingPools ??= [];
+            var matchedTagEntry = classPoolNode?.FirstOrDefault(entry =>
+                string.Equals(entry.Key, tagKey, StringComparison.Ordinal) ||
+                string.Equals(NormalizeTagKey(entry.Key), normalizedBaseTagKey, StringComparison.Ordinal));
+            var tagKeyFound = matchedTagEntry?.Value is JsonObject;
+            ExileDataModifierPool[] matchingPools = [];
+            if (tagKeyFound)
+            {
+                poolsByClassAndTags.TryGetValue((poolClassKey, matchedTagEntry!.Value is JsonObject ? matchedTagEntry.Key : tagKey), out matchingPools);
+                matchingPools ??= [];
+            }
 
             var implicitIds = ReadImplicitModifierIds(raw["implicits"]);
 
