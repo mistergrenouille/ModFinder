@@ -478,7 +478,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     {
         // Snapshot the ref parameter before using it in LINQ lambdas.
         var selectedIdForAdd = selectedId;
-        ImGui.TextUnformatted($"{label} selector ({options.Count:N0} translated options)");
+        ImGui.TextUnformatted($"{label} selector ({options.Count:N0} options)");
         var current = options.FirstOrDefault(option => option.ModifierId == selectedIdForAdd);
         ImGui.SetNextItemWidth(520);
         // Bound the popup height so large Relic pools remain scrollable
