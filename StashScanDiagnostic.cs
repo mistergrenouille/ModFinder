@@ -31,7 +31,7 @@ internal sealed class StashScanDiagnostic
     public int NodesScanned { get; private set; }
     public string Status { get; private set; } = "Not run.";
 
-    public sealed record StashTabInfo(int Index, string Type, string Name, bool IsActive);
+    public sealed record StashTabInfo(int Index, string Type, string Name, bool IsActive, int InventoryId = -1);
 
     /// <summary>
     /// Enumerates stash-tab slots using the same UI paths and active-tab structure
@@ -274,6 +274,106 @@ internal sealed class StashScanDiagnostic
             catch { }
         }
         return result;
+    }
+
+    /// <summary>
+    /// Resolves the active UI tab to its server-side PlayerInventories ID by
+    /// matching every item entity in the active tab subtree against InventoryItem.Item.
+    /// Returns an ID only when one inventory contains every discovered UI entity
+    /// and no second inventory satisfies the same complete match.
+    /// </summary>
+    public int DiscoverActiveTabInventoryId(
+        IntPtr leftPanel,
+        IntPtr areaInstance,
+        out int activeIndex,
+        out int matchedEntityCount)
+    {
+        activeIndex = -1;
+        matchedEntityCount = 0;
+        var uiEntities = DiscoverActiveTabItemEntities(leftPanel, out activeIndex);
+        if (uiEntities.Count == 0 || !IsUserPointer(areaInstance))
+            return -1;
+
+        // GameHelper2's current 0.5.5 AreaInstance layout: inline PlayerInfo
+        // at +0x5B8, whose first qword is the outer ServerData pointer.
+        if (!TryReadMemory(areaInstance + 0x5B8, out IntPtr serverData) ||
+            !IsUserPointer(serverData) ||
+            !TryReadMemory(serverData + 0x48, out StdVector playerServerData))
+            return -1;
+
+        long vectorFirst = playerServerData.First.ToInt64();
+        long vectorLast = playerServerData.Last.ToInt64();
+        long vectorCapacity = playerServerData.End.ToInt64();
+        long vectorBytes = vectorLast - vectorFirst;
+        long vectorCapacityBytes = vectorCapacity - vectorFirst;
+        long vectorCount = vectorBytes >= 0 && vectorBytes % IntPtr.Size == 0
+            ? vectorBytes / IntPtr.Size : -1;
+        long vectorCapacityCount = vectorCapacityBytes >= 0 && vectorCapacityBytes % IntPtr.Size == 0
+            ? vectorCapacityBytes / IntPtr.Size : -1;
+        if (!IsUserPointer(playerServerData.First) || vectorLast < vectorFirst ||
+            vectorCapacity < vectorLast || vectorCount < 1 || vectorCount > 64 ||
+            vectorCapacityCount < vectorCount || vectorCapacityCount > 128 ||
+            !TryReadMemory(playerServerData.First, out IntPtr localServerData) ||
+            !IsUserPointer(localServerData))
+            return -1;
+
+        const int inventoriesOffset = 0x320;
+        const int entrySize = 0x18;
+        if (!TryReadMemory(localServerData + inventoriesOffset, out StdVector inventories))
+            return -1;
+
+        long first = inventories.First.ToInt64();
+        long last = inventories.Last.ToInt64();
+        long capacityEnd = inventories.End.ToInt64();
+        long bytes = last - first;
+        long capacityBytes = capacityEnd - first;
+        long count = bytes >= 0 && bytes % entrySize == 0 ? bytes / entrySize : -1;
+        long capacity = capacityBytes >= 0 && capacityBytes % entrySize == 0
+            ? capacityBytes / entrySize : -1;
+        if (!IsUserPointer(inventories.First) || last < first || capacityEnd < last ||
+            count < 1 || count > 256 || capacity < count || capacity > 256)
+            return -1;
+
+        var completeMatches = new List<(int Id, int Matches)>();
+        for (var i = 0; i < count; i++)
+        {
+            var entry = new IntPtr(first + i * entrySize);
+            if (!TryReadMemory(entry, out int id) ||
+                !TryReadMemory(entry + 0x08, out IntPtr inventory) ||
+                !IsUserPointer(inventory))
+                continue;
+
+            if (!TryReadMemory(inventory + 0x150, out int columns) ||
+                !TryReadMemory(inventory + 0x154, out int rows) ||
+                columns is < 1 or > 64 || rows is < 1 or > 64 ||
+                !TryReadMemory(inventory + 0x170, out IntPtr itemFirst) ||
+                !TryReadMemory(inventory + 0x178, out IntPtr itemLast))
+                continue;
+
+            long itemBytes = itemLast.ToInt64() - itemFirst.ToInt64();
+            if (!IsUserPointer(itemFirst) || itemBytes < 0 ||
+                itemBytes % IntPtr.Size != 0)
+                continue;
+
+            var cells = Math.Min(itemBytes / IntPtr.Size, 1024);
+            var matches = new HashSet<long>();
+            for (var cellIndex = 0; cellIndex < cells; cellIndex++)
+            {
+                var cellAddress = new IntPtr(itemFirst.ToInt64() + cellIndex * IntPtr.Size);
+                if (!TryReadMemory(cellAddress, out IntPtr cell) || !IsUserPointer(cell) ||
+                    !TryReadMemory(cell, out IntPtr entity) || !IsUserPointer(entity))
+                    continue;
+                var entityValue = entity.ToInt64();
+                if (uiEntities.Contains(entityValue))
+                    matches.Add(entityValue);
+            }
+
+            if (matches.Count == uiEntities.Count)
+                completeMatches.Add((id, matches.Count));
+        }
+
+        matchedEntityCount = uiEntities.Count;
+        return completeMatches.Count == 1 ? completeMatches[0].Id : -1;
     }
 
     public int DiscoverActiveTabIndex(IntPtr leftPanel)
@@ -526,7 +626,7 @@ internal sealed class StashScanDiagnostic
                 }
 
                 output.Add("Interpretation: a readable string at this field is a candidate record, not proof by itself. Confirmed names must be supplied by the user; no text-shape heuristic is used.");
-                output.Add("IMPORTANT: block-relative offsets are not inventory tab indices. Guild records may be present, and the mapping to PlayerInventories remains unresolved.");
+                output.Add("Inventory ID mapping is resolved separately by exact active-UI item-entity correlation when a unique complete match exists.");
                 output.Add("");
             }
 
