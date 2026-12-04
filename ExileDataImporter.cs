@@ -79,6 +79,97 @@ public sealed class ExileDataImporter
     }
 
     /// <summary>
+    /// Checks the published index first. If the newest dataset is already cached,
+    /// loads it without downloading; otherwise downloads and imports the newer patch.
+    /// If the network check fails, falls back to the newest complete local cache.
+    /// </summary>
+    public async Task<ExileDataSnapshot?> LoadLatestOrUpdateAsync(
+        IProgress<string>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            progress?.Report("Checking for a newer published ExileData dataset…");
+
+            using var response = await Http.GetAsync(
+                IndexUrl,
+                HttpCompletionOption.ResponseHeadersRead,
+                cancellationToken).ConfigureAwait(false);
+            response.EnsureSuccessStatusCode();
+
+            var json = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            var index = JsonNode.Parse(json) as JsonObject
+                ?? throw new InvalidDataException("ExileData index is not a JSON object.");
+            var game = index["games"]?[GameId] as JsonObject
+                ?? throw new InvalidDataException("ExileData index does not contain a PoE2 dataset.");
+            var latestVersion = ReadRequiredString(game, "latest");
+
+            var cachedPath = GetCompleteCachedDatasetPath(latestVersion);
+            if (cachedPath != null)
+            {
+                progress?.Report($"ExileData {latestVersion} is already cached; loading local files…");
+                return await LoadCachedDatasetAsync(latestVersion, cachedPath, progress, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+
+            progress?.Report($"A newer ExileData dataset is available ({latestVersion}); downloading it…");
+            return await ImportLatestAsync(progress, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            progress?.Report($"Could not check ExileData updates ({ex.Message}); trying the local cache…");
+            var cached = await LoadCachedLatestAsync(progress, cancellationToken).ConfigureAwait(false);
+            if (cached != null)
+                return cached;
+
+            throw;
+        }
+    }
+
+    private string? GetCompleteCachedDatasetPath(string version)
+    {
+        var path = Path.Combine(cacheRoot, version);
+        string[] required =
+        [
+            "base_items", "item_classes", "mods", "mods_by_base",
+            "stats", "tags", "tag_details"
+        ];
+
+        return required.All(name => File.Exists(Path.Combine(path, name + ".json")))
+            ? path
+            : null;
+    }
+
+    private async Task<ExileDataSnapshot> LoadCachedDatasetAsync(
+        string version,
+        string directory,
+        IProgress<string>? progress,
+        CancellationToken cancellationToken)
+    {
+        string[] required =
+        [
+            "base_items", "item_classes", "mods", "mods_by_base",
+            "stats", "tags", "tag_details"
+        ];
+
+        var files = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+        foreach (var name in required)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            files[name] = await File.ReadAllBytesAsync(
+                Path.Combine(directory, name + ".json"),
+                cancellationToken).ConfigureAwait(false);
+        }
+
+        progress?.Report($"Building the ExileData {version} index from cache…");
+        return BuildSnapshot(version, files);
+    }
+
+    /// <summary>
     /// Fetches the published index, downloads the latest PoE2 dataset archive,
     /// verifies its published SHA-256 and size, then loads the modifier-related files.
     /// </summary>
@@ -761,12 +852,59 @@ public sealed record ExileDataModifier(
     string Id,
     JsonObject Raw)
 {
-    public string Name => ReadString(Raw, "name") ?? Id;
+    public string Name
+    {
+        get
+        {
+            var name = ReadString(Raw, "name");
+            return string.IsNullOrWhiteSpace(name) ? Id : name;
+        }
+    }
     public string GenerationType => ReadString(Raw, "generation_type") ?? string.Empty;
     public string Domain => ReadString(Raw, "domain") ?? string.Empty;
     public int RequiredLevel => ReadInt(Raw, "required_level");
     public IReadOnlyList<string> Text => ReadArray(Raw["text"]);
     public IReadOnlyList<string> Tags => ReadArray(Raw["tags"]);
+    public IReadOnlyList<string> StatSummaries => ReadStatSummaries(Raw["stats"]);
+
+    private static IReadOnlyList<string> ReadStatSummaries(JsonNode? node)
+    {
+        if (node is not JsonArray array)
+            return [];
+
+        var result = new List<string>();
+        foreach (var entry in array)
+        {
+            if (entry is not JsonObject stat)
+                continue;
+
+            var id = ReadString(stat, "id");
+            if (string.IsNullOrWhiteSpace(id))
+                continue;
+
+            var min = ReadNumber(stat, "min");
+            var max = ReadNumber(stat, "max");
+            result.Add(min.HasValue && max.HasValue
+                ? $"{id} ({min.Value}–{max.Value})"
+                : id);
+        }
+
+        return result;
+    }
+
+    private static double? ReadNumber(JsonObject obj, string key)
+    {
+        if (obj[key] is not JsonValue value)
+            return null;
+
+        if (value.TryGetValue<double>(out var number))
+            return number;
+
+        if (value.TryGetValue<int>(out var integer))
+            return integer;
+
+        return null;
+    }
 
     private static string? ReadString(JsonObject obj, string key) =>
         obj[key] is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
