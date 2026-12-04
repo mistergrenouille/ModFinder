@@ -588,7 +588,15 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 return;
             }
 
-            var root = GetRoot();
+            var root = GetStashRoot();
+            if (root == IntPtr.Zero)
+            {
+                availableStashTabs = [];
+                cachedActiveStashTabIndex = -1;
+                stashTabDiscoveryStatus = "Stash is closed. Open the stash, then refresh.";
+                return;
+            }
+
             var scanner = new StashScanDiagnostic(handle);
             availableStashTabs = scanner.DiscoverTabs(root);
             cachedActiveStashTabIndex = availableStashTabs.FirstOrDefault(tab => tab.IsActive)?.Index ?? -1;
@@ -619,7 +627,13 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             if (handle == null)
                 return cachedActiveStashTabIndex = -1;
 
-            var root = GetRoot();
+            var root = GetStashRoot();
+            if (root == IntPtr.Zero)
+            {
+                cachedActiveStashTabIndex = -1;
+                return;
+            }
+
             var scanner = new StashScanDiagnostic(handle);
             var tabs = scanner.DiscoverTabs(root);
             if (tabs.Count > 0)
@@ -3453,6 +3467,21 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             handle = null;
             status = $"Reader initialization failed: {ex.GetType().Name}: {ex.Message}";
         }
+    }
+
+    // The stash UI is absent while the stash is closed. Treat that as a normal
+    // state for stash-tab discovery rather than surfacing GetRoot's diagnostic exception.
+    private IntPtr GetStashRoot()
+    {
+        var gameUi = Core.States.InGameStateObject.GameUi;
+        if (gameUi == null || gameUi.Address == IntPtr.Zero)
+            return IntPtr.Zero;
+
+        var leftPanel = gameUi.LeftPanel;
+        if (leftPanel == null || leftPanel.Address == IntPtr.Zero)
+            return IntPtr.Zero;
+
+        return leftPanel.Address;
     }
 
     private IntPtr GetRoot()
