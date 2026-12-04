@@ -917,10 +917,10 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             return new ModFinderModifierCriterion(id, thresholds);
         }).ToArray();
 
-        var minimum = Math.Clamp(profile.BuilderMinimumMatches, 1, criteria.Length);
+        var minimum = criteria.Length == 0 ? 1 : Math.Clamp(profile.BuilderMinimumMatches, 1, criteria.Length);
         return ModFinderMatcher.Matches(
             observed, criteria, ModFinderMatchMode.AtLeast, minimum,
-            includeImplicit: false, areaThresholds);
+            includeImplicit: false, areaThresholds: areaThresholds);
     }
 
     private string EvaluateBuilderItem(Entity itemEntity, ExileDataBase selectedBase)
@@ -1010,7 +1010,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
 
         var matches = ModFinderMatcher.Matches(
             observed, criteria, ModFinderMatchMode.AtLeast, builderMinimumMatches,
-            includeImplicit: true, areaThresholds);
+            includeImplicit: false, areaThresholds: areaThresholds);
         return matches
             ? $"MATCH: selected modifier and Waystone implicit criteria satisfied by {baseComponent.BaseItemName}."
             : $"NO MATCH: selected modifier or Waystone implicit criteria are not satisfied by {baseComponent.BaseItemName}.";
