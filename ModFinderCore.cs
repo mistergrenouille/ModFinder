@@ -85,8 +85,10 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
 
         if (exileDataSnapshot != null)
         {
-            DrawModBrowser();
-
+            // Temporary isolation switch: keep the dataset loaded, but skip the
+            // item browser while diagnosing the ImGui child-stack assertion.
+            // If the tab becomes stable with this disabled, the fault is in
+            // DrawModBrowser rather than the importer or diagnostic inspector.
             var tabletMatches = exileDataSnapshot.Bases.Values.Count(b =>
                 b.ItemClassId.Contains("Tablet", StringComparison.OrdinalIgnoreCase) ||
                 b.ItemClassName.Contains("Tablet", StringComparison.OrdinalIgnoreCase) ||
