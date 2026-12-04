@@ -82,6 +82,11 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     private string selectedBaseId = string.Empty;
     private string baseSearchText = string.Empty;
     private string explicitModifierSearchText = string.Empty;
+    private string explicitStatIdSearchText = string.Empty;
+    private string explicitGroupSearchText = string.Empty;
+    private bool requireAllStatIds = true;
+    private string comparisonBaseId = string.Empty;
+    private bool showBaseComparison;
     private string implicitModifierSearchText = string.Empty;
     private string explicitGenerationFilter = "All";
     private int explicitMinimumRequiredLevel;
@@ -408,11 +413,66 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
 
         ImGui.TextWrapped($"Base ID: {selectedBase.Id} | Item class: {selectedBase.ItemClassId}");
         ImGui.TextWrapped($"Tags: {string.Join(", ", selectedBase.Tags)}");
+
+        if (ImGui.CollapsingHeader("Compare with another base"))
+        {
+            var comparisonBases = selectedCategory
+                .Where(itemBase => !string.Equals(itemBase.Id, selectedBase.Id, StringComparison.Ordinal))
+                .OrderBy(itemBase => itemBase.Name, NaturalStringComparer.OrdinalIgnoreCase)
+                .ToList();
+            var comparisonBase = comparisonBases.FirstOrDefault(itemBase =>
+                string.Equals(itemBase.Id, comparisonBaseId, StringComparison.Ordinal));
+            if (comparisonBase == null && comparisonBases.Count > 0)
+            {
+                comparisonBase = comparisonBases[0];
+                comparisonBaseId = comparisonBase.Id;
+            }
+
+            ImGui.SetNextItemWidth(520);
+            if (ImGui.BeginCombo("Comparison base", comparisonBase?.Name ?? "No other bases"))
+            {
+                foreach (var candidate in comparisonBases)
+                {
+                    var selected = string.Equals(candidate.Id, comparisonBaseId, StringComparison.Ordinal);
+                    if (ImGui.Selectable($"{candidate.Name}##compare-{candidate.Id}", selected))
+                    {
+                        comparisonBaseId = candidate.Id;
+                        comparisonBase = candidate;
+                    }
+                    if (selected) ImGui.SetItemDefaultFocus();
+                }
+                ImGui.EndCombo();
+            }
+
+            if (comparisonBase != null)
+            {
+                var currentIds = selectedBase.ModifierPools.Select(pool => pool.ModifierId).ToHashSet(StringComparer.Ordinal);
+                var otherIds = comparisonBase.ModifierPools.Select(pool => pool.ModifierId).ToHashSet(StringComparer.Ordinal);
+                var shared = currentIds.Intersect(otherIds, StringComparer.Ordinal).OrderBy(id => id, StringComparer.Ordinal).ToList();
+                var currentOnly = currentIds.Except(otherIds, StringComparer.Ordinal).OrderBy(id => id, StringComparer.Ordinal).ToList();
+                var otherOnly = otherIds.Except(currentIds, StringComparer.Ordinal).OrderBy(id => id, StringComparer.Ordinal).ToList();
+                ImGui.Text($"Shared modifier IDs: {shared.Count:N0} | Only {selectedBase.Name}: {currentOnly.Count:N0} | Only {comparisonBase.Name}: {otherOnly.Count:N0}");
+                if (ImGui.TreeNode("Comparison details"))
+                {
+                    DrawModifierIdGroup("Shared", shared, exileDataSnapshot);
+                    DrawModifierIdGroup($"Only {selectedBase.Name}", currentOnly, exileDataSnapshot);
+                    DrawModifierIdGroup($"Only {comparisonBase.Name}", otherOnly, exileDataSnapshot);
+                    ImGui.TreePop();
+                }
+            }
+        }
+
         ImGui.Separator();
 
         ImGui.TextUnformatted($"Explicit modifiers ({selectedBase.ModifierPools.Count:N0} pool entries)");
         ImGui.SetNextItemWidth(420);
         ImGui.InputText("Search explicit modifiers", ref explicitModifierSearchText, 200);
+        ImGui.SetNextItemWidth(420);
+        ImGui.InputText("Stat IDs (; separated)", ref explicitStatIdSearchText, 300);
+        ImGui.SameLine();
+        ImGui.Checkbox("Match all", ref requireAllStatIds);
+        ImGui.SetNextItemWidth(420);
+        ImGui.InputText("Modifier group", ref explicitGroupSearchText, 160);
 
         ImGui.SetNextItemWidth(150);
         if (ImGui.BeginCombo("Generation type", explicitGenerationFilter))
@@ -448,6 +508,11 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                     entry.Pool.ModifierId.Contains(explicitModifierSearchText, StringComparison.OrdinalIgnoreCase) ||
                     entry.Pool.GroupPath.Contains(explicitModifierSearchText, StringComparison.OrdinalIgnoreCase) ||
                     (entry.Modifier != null && ModifierMatches(exileDataSnapshot, entry.Modifier, explicitModifierSearchText))) &&
+                (string.IsNullOrWhiteSpace(explicitGroupSearchText) ||
+                    entry.Pool.GroupPath.Contains(explicitGroupSearchText, StringComparison.OrdinalIgnoreCase) ||
+                    (entry.Modifier != null && entry.Modifier.Groups.Any(group => group.Contains(explicitGroupSearchText, StringComparison.OrdinalIgnoreCase)))) &&
+                (string.IsNullOrWhiteSpace(explicitStatIdSearchText) ||
+                    (entry.Modifier != null && ModifierMatchesStatIds(entry.Modifier, explicitStatIdSearchText, requireAllStatIds))) &&
                 (explicitGenerationFilter == "All" ||
                     (entry.Modifier != null && (explicitGenerationFilter == "Other"
                         ? !string.Equals(entry.Modifier.GenerationType, "prefix", StringComparison.OrdinalIgnoreCase) &&
@@ -572,6 +637,36 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         {
             ImGui.EndChild();
         }
+    }
+
+    private static bool ModifierMatchesStatIds(ExileDataModifier modifier, string query, bool requireAll)
+    {
+        var requestedIds = query.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(id => id.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        if (requestedIds.Length == 0)
+            return true;
+
+        var availableIds = modifier.StatIds;
+        return requireAll
+            ? requestedIds.All(requested => availableIds.Any(actual => actual.Contains(requested, StringComparison.OrdinalIgnoreCase)))
+            : requestedIds.Any(requested => availableIds.Any(actual => actual.Contains(requested, StringComparison.OrdinalIgnoreCase)));
+    }
+
+    private static void DrawModifierIdGroup(string label, IReadOnlyList<string> ids, ExileDataSnapshot snapshot)
+    {
+        if (!ImGui.TreeNode($"{label} ({ids.Count:N0})"))
+            return;
+
+        foreach (var id in ids)
+        {
+            if (snapshot.Modifiers.TryGetValue(id, out var modifier))
+                ImGui.TextWrapped($"{modifier.Name} | {id}");
+            else
+                ImGui.TextWrapped($"UNRESOLVED: {id}");
+        }
+        ImGui.TreePop();
     }
 
     private static void DrawRequiredLevelFilter(
