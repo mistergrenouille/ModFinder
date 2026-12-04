@@ -24,8 +24,8 @@ internal sealed class NaturalStringComparer : IComparer<string>
         if (x is null) return -1;
         if (y is null) return 1;
 
-        var left = Regex.Split(x, @"(\\d+)");
-        var right = Regex.Split(y, @"(\\d+)");
+        var left = Regex.Split(x, @"(\d+)");
+        var right = Regex.Split(y, @"(\d+)");
         var count = Math.Min(left.Length, right.Length);
 
         for (var i = 0; i < count; i++)
