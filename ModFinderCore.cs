@@ -213,12 +213,21 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         }
 
         ImGui.Separator();
-        if (ImGui.BeginChild("UINodeReport", new Vector2(0, 420), ImGuiChildFlags.Borders))
+        var UINodeReportVisible = ImGui.BeginChild("UINodeReport", new Vector2(0, 420), ImGuiChildFlags.Borders))
+        
+        try
         {
+            if (UINodeReportVisible)
+            {
             foreach (var line in report)
                 ImGui.TextUnformatted(line);
+        
+            }
         }
-        ImGui.EndChild();
+        finally
+        {
+            ImGui.EndChild();
+        }
     }
 
 
@@ -345,8 +354,12 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             .ToList();
 
         ImGui.Text($"Showing {explicitEntries.Count:N0} of {selectedBase.ModifierPools.Count:N0} entries.");
-        if (ImGui.BeginChild("ModFinderExplicitList", new Vector2(0, 260), ImGuiChildFlags.Borders))
+        var ModFinderExplicitListVisible = ImGui.BeginChild("ModFinderExplicitList", new Vector2(0, 260), ImGuiChildFlags.Borders))
+        
+        try
         {
+            if (ModFinderExplicitListVisible)
+            {
             foreach (var entry in explicitEntries)
             {
                 if (entry.Modifier == null)
@@ -372,8 +385,13 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                     ImGui.TextWrapped($"  Modifier ID: {entry.Modifier.Id} (no renderable stat data)");
                 }
             }
+        
+            }
         }
-        ImGui.EndChild();
+        finally
+        {
+            ImGui.EndChild();
+        }
 
         ImGui.Separator();
         ImGui.TextUnformatted($"Base implicits ({selectedBase.ImplicitModifierIds.Count:N0} references)");
@@ -393,8 +411,12 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             .ToList();
 
         ImGui.Text($"Showing {implicitEntries.Count:N0} of {selectedBase.ImplicitModifierIds.Count:N0} references.");
-        if (ImGui.BeginChild("ModFinderImplicitList", new Vector2(0, 180), ImGuiChildFlags.Borders))
+        var ModFinderImplicitListVisible = ImGui.BeginChild("ModFinderImplicitList", new Vector2(0, 180), ImGuiChildFlags.Borders))
+        
+        try
         {
+            if (ModFinderImplicitListVisible)
+            {
             foreach (var entry in implicitEntries)
             {
                 if (entry.Modifier == null)
@@ -420,8 +442,13 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                     ImGui.TextWrapped($"  Modifier ID: {entry.Modifier.Id} (no renderable stat data)");
                 }
             }
+        
+            }
         }
-        ImGui.EndChild();
+        finally
+        {
+            ImGui.EndChild();
+        }
     }
 
     private static bool ModifierMatches(ExileDataSnapshot snapshot, ExileDataModifier modifier, string search)
