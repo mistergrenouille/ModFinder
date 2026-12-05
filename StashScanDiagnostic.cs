@@ -468,7 +468,7 @@ internal sealed class StashScanDiagnostic
         [
             "Essence", "Currency", "Fragment", "Waystone", "Delirium", "Gem",
             "Flask", "Rune", "Charm", "Unique", "Map", "Quad", "Premium",
-            "Divination", "Expedition", "Breach", "Ritual", "Abyss", "Ultimatum"
+            "Divination", "Expedition", "Socketable", "Breach", "Ritual", "Abyss", "Ultimatum"
         ];
         return types.FirstOrDefault(type =>
             normalized.Contains(type, StringComparison.OrdinalIgnoreCase)) ?? string.Empty;
@@ -509,7 +509,7 @@ internal sealed class StashScanDiagnostic
             var slots = ReadVector<IntPtr>(ReadMemory<UiElementBaseOffset>(normalRoot).ChildrensPtr);
             if (slots.Length > 0 && slots.Length <= 500 &&
                 (slots.Any(slot => slot != IntPtr.Zero && FindItemAddress(slot) != IntPtr.Zero) ||
-                 slots.Length >= 60))
+                 false))
                 return "Normal/Quad";
         }
 
@@ -519,7 +519,7 @@ internal sealed class StashScanDiagnostic
             var slots = ReadVector<IntPtr>(ReadMemory<UiElementBaseOffset>(flatRoot).ChildrensPtr);
             if (slots.Length > 0 && slots.Length <= 500 &&
                 (slots.Any(slot => slot != IntPtr.Zero && FindItemAddress(slot) != IntPtr.Zero) ||
-                 slots.Length >= 60))
+                 false))
                 return "Normal/Quad";
         }
 
