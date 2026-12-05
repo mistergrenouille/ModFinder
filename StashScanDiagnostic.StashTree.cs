@@ -103,7 +103,11 @@ internal sealed partial class StashScanDiagnostic
         // A single large inventory view is intentionally left as the main tab.
         var candidates = nodes.Select((node, index) => (node, index))
             .Where(x => x.node.Depth > 0 &&
-                        x.node.ChildCount >= 8 &&
+                        // Map's real panel containers have six page children. Keep
+                        // the threshold inclusive of those wrappers; their page
+                        // children are leaves and therefore won't form a competing
+                        // repeated inventory-view group.
+                        x.node.ChildCount >= 6 &&
                         float.IsFinite(x.node.Width) && float.IsFinite(x.node.Height) &&
                         x.node.Width >= 160 && x.node.Height >= 100 &&
                         x.node.Width * x.node.Height >= 40000)
@@ -156,7 +160,13 @@ internal sealed partial class StashScanDiagnostic
                 {
                     var template = (string[])segments.Clone();
                     template[varying] = "{*}";
-                    var key = string.Join("/", template) + $"|depth:{candidate.node.Depth}|class:{candidate.node.Vtable:X}";
+                    // Include the complete structural fingerprint so unrelated
+                    // nodes that happen to share a path template cannot be merged.
+                    var widthBand = (int)Math.Round(candidate.node.Width / 8f);
+                    var heightBand = (int)Math.Round(candidate.node.Height / 8f);
+                    var key = string.Join("/", template) +
+                              $"|depth:{candidate.node.Depth}|class:{candidate.node.Vtable:X}" +
+                              $"|children:{candidate.node.ChildCount}|size:{widthBand}x{heightBand}";
                     if (!branchGroups.TryGetValue(key, out var members))
                         branchGroups[key] = members = [];
                     members.Add(candidate);
@@ -165,7 +175,10 @@ internal sealed partial class StashScanDiagnostic
 
             var repeatedBranches = branchGroups.Values
                 .Where(members => members.Select(x => x.node.Path).Distinct(StringComparer.Ordinal).Count() >= 4 &&
-                                  members.Select(x => x.node.Path.Split('/')[1..].FirstOrDefault()).Distinct().Count() >= 1)
+                                  members.Select(x => x.node.Path.Split('/'))
+                                      .Where(parts => parts.Length > 1)
+                                      .Select(parts => parts.Length)
+                                      .Distinct().Count() == 1)
                 .Select(members => members
                     .GroupBy(x => x.node.Path, StringComparer.Ordinal)
                     .Select(g => g.First())
