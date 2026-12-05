@@ -646,6 +646,7 @@ internal sealed partial class StashScanDiagnostic
         var inventoryEntities = ReadServerInventoryEntitySets(areaInstance, output);
         var inventoryPointerIds = ReadServerInventoryPointerIds(areaInstance, output);
         AppendReverseReferenceProbes(leftPanel, areaInstance, output);
+        AppendNestedTabControlProbe(entries, countEntries: (int)((entries.Last.ToInt64() - entries.First.ToInt64()) / entryStride), selectedIndex, output);
         var countEntries = (int)((entries.Last.ToInt64() - entries.First.ToInt64()) / entryStride);
         output.Add($"Catalogue entries: {countEntries}; selected index: {selectedIndex}");
         output.Add("Per-tab results:");
