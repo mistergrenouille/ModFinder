@@ -74,7 +74,7 @@ internal sealed partial class StashScanDiagnostic
     private List<ModFinderStashPanel> DiscoverChildPanels(IntPtr panel, string tabKey)
     {
         const int maxNodes = 3200, maxDepth = 28;
-        var nodes = new List<(IntPtr Address, string Path, int Parent, int Depth, int ChildCount, float Width, float Height)>();
+        var nodes = new List<(IntPtr Address, string Path, int Parent, int Depth, int ChildCount, float Width, float Height, long Vtable)>();
         var indices = new Dictionary<long, int>();
         var queue = new Queue<(IntPtr Address, string Path, int Parent, int Depth)>();
         queue.Enqueue((panel, "panel", -1, 0));
@@ -87,7 +87,7 @@ internal sealed partial class StashScanDiagnostic
                 var ui = ReadMemory<UiElementBaseOffset>(item.Address);
                 var children = ReadVector<IntPtr>(ui.ChildrensPtr);
                 var index = nodes.Count;
-                nodes.Add((item.Address, item.Path, item.Parent, item.Depth, children.Length, ui.UnscaledSize.X, ui.UnscaledSize.Y));
+                nodes.Add((item.Address, item.Path, item.Parent, item.Depth, children.Length, ui.UnscaledSize.X, ui.UnscaledSize.Y, ui.Vtable.ToInt64()));
                 indices[item.Address.ToInt64()] = index;
                 if (item.Depth >= maxDepth) continue;
                 for (var i = 0; i < children.Length; i++)
@@ -109,7 +109,7 @@ internal sealed partial class StashScanDiagnostic
                         x.node.Width * x.node.Height >= 40000)
             .ToArray();
 
-        var groups = new List<List<( (IntPtr Address, string Path, int Parent, int Depth, int ChildCount, float Width, float Height) node, int index)>>();
+        var groups = new List<List<( (IntPtr Address, string Path, int Parent, int Depth, int ChildCount, float Width, float Height, long Vtable) node, int index)>>();
         foreach (var parentGroup in candidates.GroupBy(x => x.node.Parent).Where(g => g.Key >= 0))
         {
             var remaining = parentGroup.OrderBy(x => x.node.Path, StringComparer.Ordinal).ToList();
@@ -150,7 +150,7 @@ internal sealed partial class StashScanDiagnostic
         {
             var candidate = selected[i];
             var entities = CollectDescendantItemEntities(candidate.index, nodes, cache);
-            var fingerprint = $"path:{candidate.node.Path}|size:{candidate.node.Width:0}x{candidate.node.Height:0}|slots:{candidate.node.ChildCount}";
+            // Paths and UI class fingerprints survive item-count and viewport-size changes.\n            // Runtime addresses are deliberately excluded from persisted identity.\n            var fingerprint = $"view:{candidate.node.Path}|class:{candidate.node.Vtable:X}";
             result.Add(new ModFinderStashPanel
             {
                 Key = $"{tabKey}/{fingerprint}", DisplayName = $"Panel {i + 1}",
@@ -164,7 +164,7 @@ internal sealed partial class StashScanDiagnostic
 
     private HashSet<long> CollectDescendantItemEntities(
         int rootIndex,
-        List<(IntPtr Address, string Path, int Parent, int Depth, int ChildCount, float Width, float Height)> nodes,
+        List<(IntPtr Address, string Path, int Parent, int Depth, int ChildCount, float Width, float Height, long Vtable)> nodes,
         Dictionary<long, IntPtr> cache)
     {
         var childrenByParent = new Dictionary<int, List<int>>();
