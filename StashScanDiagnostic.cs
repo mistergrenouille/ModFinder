@@ -265,7 +265,7 @@ internal sealed partial class StashScanDiagnostic
     public HashSet<long> DiscoverTabItemEntities(
         IntPtr leftPanel, int tabIndex, IReadOnlyCollection<string>? selectedPanelPaths = null)
     {
-        const int vectorOffset = 0x340, stride = 0x90;
+        const int vectorOffset = 0x340, selectedIndexOffset = 0x358, stride = 0x90;
         var result = new HashSet<long>();
         if (!IsUserPointer(leftPanel) || tabIndex < 0) return result;
 
@@ -286,7 +286,9 @@ internal sealed partial class StashScanDiagnostic
                     long bytes = last - first;
                     long count = bytes >= 0 && bytes % stride == 0 ? bytes / stride : -1;
                     if (IsUserPointer(candidate.First) && count is >= 1 and <= 400 &&
-                        end >= last && (end - first) % stride == 0)
+                        end >= last && (end - first) % stride == 0 &&
+                        TryReadMemory(address + selectedIndexOffset, out int selectedIndex) &&
+                        selectedIndex >= -1 && selectedIndex < count)
                     {
                         var validNames = 0;
                         for (var i = 0; i < Math.Min((int)count, 24); i++)
