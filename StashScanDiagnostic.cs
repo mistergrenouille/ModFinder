@@ -12,7 +12,7 @@ using System.Text;
 /// Diagnostic-only stash scanner adapted from the relevant scanning approach in StashUtility.
 /// It reads UI nodes and item entities but does not write to game memory or draw highlights.
 /// </summary>
-internal sealed class StashScanDiagnostic
+internal sealed partial class StashScanDiagnostic
 {
     private const int ScanStartOffset = 0x20;
     private const int ScanEndOffset = 0x600;
@@ -645,6 +645,7 @@ internal sealed class StashScanDiagnostic
 
         var inventoryEntities = ReadServerInventoryEntitySets(areaInstance, output);
         var inventoryPointerIds = ReadServerInventoryPointerIds(areaInstance, output);
+        AppendReverseReferenceProbes(leftPanel, areaInstance, output);
         var countEntries = (int)((entries.Last.ToInt64() - entries.First.ToInt64()) / entryStride);
         output.Add($"Catalogue entries: {countEntries}; selected index: {selectedIndex}");
         output.Add("Per-tab results:");
