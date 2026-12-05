@@ -263,7 +263,7 @@ internal sealed partial class StashScanDiagnostic
     /// can reference the same underlying inventory.
     /// </summary>
     public HashSet<long> DiscoverTabItemEntities(
-        IntPtr leftPanel, int tabIndex, IReadOnlyCollection<string>? selectedPanelPaths = null, out string scanDetail)
+        IntPtr leftPanel, int tabIndex, IReadOnlyCollection<string>? selectedPanelPaths, out string scanDetail)
     {
         const int vectorOffset = 0x340, selectedIndexOffset = 0x358, stride = 0x90;
         var result = new HashSet<long>();
