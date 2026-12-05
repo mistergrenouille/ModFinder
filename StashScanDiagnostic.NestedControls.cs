@@ -11,7 +11,8 @@ using GameOffsets.Objects.UiElement;
 internal sealed partial class StashScanDiagnostic
 {
     private sealed record NestedUiNode(IntPtr Address, string Path, int Depth,
-        int ChildCount, bool Visible, float Width, float Height, string StringId, string Label);
+        int ChildCount, bool Visible, float Width, float Height, IntPtr Vtable, uint Flags,
+        string StringId, string Label);
 
     private void AppendNestedTabControlProbe(
         StdVector entries, int countEntries, int selectedIndex, List<string> output)
@@ -71,7 +72,7 @@ internal sealed partial class StashScanDiagnostic
                         ? ReadStdWString(labelHeader).Trim()
                         : string.Empty;
                     branches.Add(new NestedUiNode(address, path, depth, childCount,
-                        IsElementVisible(address), ui.UnscaledSize.X, ui.UnscaledSize.Y,
+                        IsElementVisible(address), ui.UnscaledSize.X, ui.UnscaledSize.Y, ui.Vtable, ui.Flags,
                         ClipDiagnosticText(stringId, 72), ClipDiagnosticText(label, 48)));
                 }
 
@@ -122,6 +123,7 @@ internal sealed partial class StashScanDiagnostic
                         childDescriptions.Add(
                             $"0x{child.ToInt64():X}[{(IsElementVisible(child) ? "V" : "H")};" +
                             $"{childData.UnscaledSize.X:0.#}x{childData.UnscaledSize.Y:0.#};kids={childCount};" +
+                            $"vt=0x{childData.Vtable.ToInt64():X};flags=0x{childData.Flags:X8};" +
                             $"id={childId};text={childLabel}]");
                     }
                     catch { childDescriptions.Add($"0x{child.ToInt64():X}[read-error]"); }
@@ -131,6 +133,7 @@ internal sealed partial class StashScanDiagnostic
 
             output.Add($"    branch path={branch.Path} ptr=0x{branch.Address.ToInt64():X} depth={branch.Depth} " +
                 $"children={branch.ChildCount} visible={branch.Visible} size={branch.Width:0.#}x{branch.Height:0.#} " +
+                $"vtable=0x{branch.Vtable.ToInt64():X} flags=0x{branch.Flags:X8} " +
                 $"id=[{branch.StringId}] text=[{branch.Label}]");
             output.Add("      children: " + string.Join(" | ", childDescriptions));
         }
