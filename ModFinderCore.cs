@@ -890,6 +890,28 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 foreach (var tab in discoveredTree)
                     if (oldByIndex.TryGetValue(tab.Index, out var previous))
                         tab.InventoryId = previous.InventoryId;
+                // Preserve previously discovered descendants when the current UI snapshot is
+                // incomplete (for example, a premium tab has not instantiated every view yet).
+                // Merge by structural path; never persist runtime pointers.
+                var previousTree = Settings.CachedStashTabs ?? [];
+                foreach (var tab in discoveredTree)
+                {
+                    var previous = previousTree.FirstOrDefault(x => x.Index == tab.Index);
+                    if (previous == null || previous.Panels == null || previous.Panels.Count == 0)
+                        continue;
+                    var mergedPanels = new List<ModFinderStashPanel>(tab.Panels ?? []);
+                    foreach (var oldPanel in previous.Panels)
+                    {
+                        if (mergedPanels.Any(panel =>
+                                panel.StructuralPath == oldPanel.StructuralPath ||
+                                panel.Key == oldPanel.Key))
+                            continue;
+                        mergedPanels.Add(oldPanel);
+                    }
+                    tab.Panels = mergedPanels
+                        .OrderBy(panel => panel.StructuralPath, StringComparer.Ordinal)
+                        .ToList();
+                }
                 Settings.CachedStashTabs = discoveredTree;
                 availableStashTree = discoveredTree;
                 SaveSettings();
