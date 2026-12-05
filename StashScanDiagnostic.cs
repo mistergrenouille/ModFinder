@@ -490,30 +490,22 @@ internal sealed class StashScanDiagnostic
     /// StdVector and StdWString readers; only the STC-specific field offsets are
     /// external candidates and are deliberately isolated here.
     /// </summary>
-    public List<string> RunStashTabContainerDiagnostic(IntPtr leftPanel)
+    public List<string> RunStashTabContainerDiagnostic(IntPtr leftPanel, IntPtr areaInstance)
     {
+        const int entriesVectorOffset = 0x340;
+        const int selectedIndexOffset = 0x358;
         const int entryStride = 0x90;
         const int nameOffset = 0x00;
         const int inventoryPanelOffset = 0x80;
         const int tabButtonOffset = 0x88;
-        const int maxNodes = 5000;
-        const int maxDepth = 40;
-        const int minVectorOffset = 0x200;
-        const int maxVectorOffset = 0x600;
-        const int vectorOffsetStep = 0x08;
-        // A std::vector occupies three pointers (0x18 bytes). The selected
-        // index may be adjacent with small padding, so test a bounded set of
-        // aligned positions after each candidate vector rather than assuming
-        // one exact STC layout.
-        int[] selectedRelativeOffsets = { 0x18, 0x1C, 0x20, 0x24, 0x28, 0x2C, 0x30, 0x34, 0x38 };
         var output = new List<string>
         {
-            "ModFinder — Recursive Stash Tab Container (STC) Diagnostic",
+            "ModFinder — Stash Tab Catalogue / Inventory Correlation Diagnostic",
             $"Captured: {DateTime.Now:yyyy-MM-dd HH:mm:ss}",
-            "Search strategy: one bounded traversal of the LeftPanel subtree plus its ParentPtr ancestor chain.",
-            $"Candidate entry stride=0x{entryStride:X}, name +0x{nameOffset:X}, inventory panel +0x{inventoryPanelOffset:X}, tab button +0x{tabButtonOffset:X}.",
-            $"Each visited object is tested for vector headers at +0x{minVectorOffset:X}..+0x{maxVectorOffset:X} (step 0x{vectorOffsetStep:X}) and nearby selected-index fields.",
-            "These are discovery candidates only; a structurally plausible match is not confirmation.",
+            "Catalogue candidate confirmed structurally in live capture: vector +0x340, selected index +0x358, entry stride 0x90.",
+            "Entry fields: name +0x00, inventory panel +0x80, tab button +0x88.",
+            "The panel-to-server inventory link is tested by collecting item entity pointers under each panel and matching them against PlayerInventories.",
+            "Only unique complete entity matches are reported as confirmed; empty/unloaded panels remain unresolved.",
             ""
         };
         if (!IsUserPointer(leftPanel))
@@ -522,137 +514,188 @@ internal sealed class StashScanDiagnostic
             return output;
         }
 
-        var nodes = new Dictionary<long, (IntPtr Address, string Path, int Depth)>();
+        // Re-use the recursive hierarchy walk to find the owning catalogue.
         var queue = new Queue<(IntPtr Address, string Path, int Depth)>();
+        var visited = new HashSet<long>();
         queue.Enqueue((leftPanel, "LeftPanel", 0));
-        var truncated = false;
-
-        // Include ancestors because the stash-tab controller may own the tab
-        // catalogue while the supplied LeftPanel is only a child panel.
-        var ancestor = leftPanel;
-        var ancestorVisited = new HashSet<long> { leftPanel.ToInt64() };
-        for (var level = 1; level <= 32; level++)
-        {
-            if (!TryReadMemory(ancestor, out UiElementBaseOffset ancestorData))
-                break;
-            var parent = ancestorData.ParentPtr;
-            if (!IsUserPointer(parent) || !ancestorVisited.Add(parent.ToInt64()))
-                break;
-            ancestor = parent;
-            nodes[parent.ToInt64()] = (parent, $"Ancestor/{level}", -level);
-        }
-
-        while (queue.Count > 0)
+        IntPtr catalogue = IntPtr.Zero;
+        StdVector entries = default;
+        int selectedIndex = -1;
+        string cataloguePath = string.Empty;
+        while (queue.Count > 0 && visited.Count < 5000)
         {
             var (address, path, depth) = queue.Dequeue();
-            if (!IsUserPointer(address) || nodes.ContainsKey(address.ToInt64()))
+            if (!IsUserPointer(address) || !visited.Add(address.ToInt64()))
                 continue;
-            if (nodes.Count >= maxNodes)
-            {
-                truncated = true;
-                break;
-            }
-
-            nodes[address.ToInt64()] = (address, path, depth);
-            if (depth >= maxDepth)
-                continue;
-
             try
             {
-                var ui = ReadMemory<UiElementBaseOffset>(address);
-                var children = ReadVector<IntPtr>(ui.ChildrensPtr);
-                for (var i = 0; i < children.Length; i++)
-                    if (IsUserPointer(children[i]))
-                        queue.Enqueue((children[i], $"{path}/{i}", depth + 1));
+                if (TryReadMemory(address + entriesVectorOffset, out StdVector candidate))
+                {
+                    long first = candidate.First.ToInt64();
+                    long last = candidate.Last.ToInt64();
+                    long end = candidate.End.ToInt64();
+                    long bytes = last - first;
+                    long capacityBytes = end - first;
+                    long count = bytes >= 0 && bytes % entryStride == 0 ? bytes / entryStride : -1;
+                    long capacity = capacityBytes >= 0 && capacityBytes % entryStride == 0 ? capacityBytes / entryStride : -1;
+                    if (IsUserPointer(candidate.First) && last >= first && end >= last &&
+                        count >= 2 && count <= 400 && capacity >= count && capacity <= 400 &&
+                        TryReadMemory(address + selectedIndexOffset, out int selected) &&
+                        selected >= -1 && selected < count)
+                    {
+                        var names = 0;
+                        var panels = 0;
+                        var buttons = 0;
+                        for (var n = 0; n < Math.Min((int)count, 24); n++)
+                        {
+                            var entry = candidate.First + n * entryStride;
+                            if (TryReadMemory(entry + nameOffset, out StdWString nameHeader))
+                            {
+                                var name = ReadStdWString(nameHeader).Trim();
+                                if (!string.IsNullOrWhiteSpace(name) && name.Length <= 80 && !name.Any(char.IsControl))
+                                    names++;
+                            }
+                            if (TryReadMemory(entry + inventoryPanelOffset, out IntPtr panel) && IsUserPointer(panel)) panels++;
+                            if (TryReadMemory(entry + tabButtonOffset, out IntPtr button) && IsUserPointer(button)) buttons++;
+                        }
+                        if (names >= 12 && panels >= 12 && buttons >= 12)
+                        {
+                            catalogue = address;
+                            entries = candidate;
+                            selectedIndex = selected;
+                            cataloguePath = path;
+                            break;
+                        }
+                    }
+                }
+
+                if (depth < 40)
+                {
+                    var ui = ReadMemory<UiElementBaseOffset>(address);
+                    var children = ReadVector<IntPtr>(ui.ChildrensPtr);
+                    for (var n = 0; n < children.Length; n++)
+                        if (IsUserPointer(children[n]))
+                            queue.Enqueue((children[n], $"{path}/{n}", depth + 1));
+                }
             }
             catch { }
         }
 
-        var candidates = new List<(IntPtr Address, string Path, int Depth, int VectorOffset, int SelectedOffset, int Count, int Selected, StdVector Vector, int Score, int NameCount, int PanelCount, int ButtonCount)>();
-        var testedLayouts = 0;
-        foreach (var node in nodes.Values)
+        output.Add($"UI objects visited: {visited.Count}; catalogue={(catalogue == IntPtr.Zero ? "not found" : $"0x{catalogue.ToInt64():X}")}; path={cataloguePath}");
+        if (catalogue == IntPtr.Zero)
         {
-            for (var vectorOffset = minVectorOffset; vectorOffset <= maxVectorOffset; vectorOffset += vectorOffsetStep)
+            output.Add("No catalogue passed the exact +0x340/+0x358 layout and entry-field checks.");
+            return output;
+        }
+
+        var inventoryEntities = ReadServerInventoryEntitySets(areaInstance, output);
+        var countEntries = (int)((entries.Last.ToInt64() - entries.First.ToInt64()) / entryStride);
+        output.Add($"Catalogue entries: {countEntries}; selected index: {selectedIndex}");
+        output.Add("Per-tab results:");
+        var resolved = 0;
+        for (var i = 0; i < countEntries; i++)
+        {
+            var entry = entries.First + i * entryStride;
+            TryReadMemory(entry + nameOffset, out StdWString nameHeader);
+            var name = ReadStdWString(nameHeader).Trim();
+            TryReadMemory(entry + inventoryPanelOffset, out IntPtr panel);
+            TryReadMemory(entry + tabButtonOffset, out IntPtr button);
+            var entities = CollectPanelItemEntities(panel, 1600, 28);
+            var matches = new List<(int Id, int Count)>();
+            if (entities.Count > 0)
             {
-                if (!TryReadMemory(node.Address + vectorOffset, out StdVector vector))
-                    continue;
-
-                long first = vector.First.ToInt64();
-                long last = vector.Last.ToInt64();
-                long capacityEnd = vector.End.ToInt64();
-                long bytes = last - first;
-                long capacityBytes = capacityEnd - first;
-                long count = bytes >= 0 && bytes % entryStride == 0 ? bytes / entryStride : -1;
-                long capacity = capacityBytes >= 0 && capacityBytes % entryStride == 0 ? capacityBytes / entryStride : -1;
-                if (!IsUserPointer(vector.First) || last < first || capacityEnd < last ||
-                    count < 2 || count > 400 || capacity < count || capacity > 400)
-                    continue;
-
-                foreach (var selectedRelativeOffset in selectedRelativeOffsets)
+                foreach (var inventory in inventoryEntities)
                 {
-                    testedLayouts++;
-                    var selectedOffset = vectorOffset + selectedRelativeOffset;
-                    if (!TryReadMemory(node.Address + selectedOffset, out int selected) ||
-                        selected < -1 || selected >= count)
-                        continue;
-
-                    var nameCount = 0;
-                    var panelCount = 0;
-                    var buttonCount = 0;
-                    var inspected = Math.Min((int)count, 24);
-                    for (var i = 0; i < inspected; i++)
-                    {
-                        var entry = vector.First + i * entryStride;
-                        if (TryReadMemory(entry + nameOffset, out StdWString nameHeader))
-                        {
-                            var name = ReadStdWString(nameHeader).Trim();
-                            if (!string.IsNullOrWhiteSpace(name) && name.Length <= 80 && !name.Any(char.IsControl))
-                                nameCount++;
-                        }
-                        if (TryReadMemory(entry + inventoryPanelOffset, out IntPtr panel) && IsUserPointer(panel))
-                            panelCount++;
-                        if (TryReadMemory(entry + tabButtonOffset, out IntPtr button) && IsUserPointer(button))
-                            buttonCount++;
-                    }
-
-                    // Score corroborating fields, not just a plausible vector
-                    // header. Keep weak candidates in the report for diagnosis.
-                    var score = (nameCount * 3) + (panelCount * 2) + buttonCount +
-                        (selected >= 0 ? 2 : 0) + (count >= 2 ? 1 : 0);
-                    if (nameCount > 0 || panelCount > 0 || buttonCount > 0)
-                        candidates.Add((node.Address, node.Path, node.Depth, vectorOffset, selectedOffset,
-                            (int)count, selected, vector, score, nameCount, panelCount, buttonCount));
+                    var overlap = entities.Count(inventory.Value.Contains);
+                    if (overlap == entities.Count)
+                        matches.Add((inventory.Key, overlap));
                 }
             }
+            var inventoryText = matches.Count == 1 ? matches[0].Id.ToString() :
+                matches.Count > 1 ? "AMBIGUOUS:" + string.Join(",", matches.Select(x => x.Id)) : "unresolved";
+            if (matches.Count == 1) resolved++;
+            output.Add($"  Tab[{i}] selected={i == selectedIndex} name=[{name}] panel={(IsUserPointer(panel) ? $"0x{panel.ToInt64():X}" : "invalid")} button={(IsUserPointer(button) ? $"0x{button.ToInt64():X}" : "invalid")} uiItemEntities={entities.Count} inventoryId={inventoryText}");
         }
-
-        output.Add($"Unique UI/ancestor objects inspected: {nodes.Count} (limit {maxNodes}; traversal truncated={truncated})");
-        output.Add($"Candidate vector/index combinations tested: {testedLayouts}");
-        output.Add($"Candidates with at least one corroborating entry field: {candidates.Count}");
-
-        foreach (var candidate in candidates
-            .OrderByDescending(x => x.Score)
-            .ThenByDescending(x => x.Count)
-            .Take(40))
-        {
-            output.Add($"Candidate score={candidate.Score} object=0x{candidate.Address.ToInt64():X} path={candidate.Path} depth={candidate.Depth} vector=+0x{candidate.VectorOffset:X} selectedIndexField=+0x{candidate.SelectedOffset:X} entries={candidate.Count} selected={candidate.Selected}");
-            output.Add($"  Sampled first {Math.Min(candidate.Count, 24)} entries: readableNames={candidate.NameCount}, plausiblePanels={candidate.PanelCount}, plausibleButtons={candidate.ButtonCount}");
-            for (var i = 0; i < Math.Min(candidate.Count, 24); i++)
-            {
-                var entry = candidate.Vector.First + i * entryStride;
-                TryReadMemory(entry + nameOffset, out StdWString nameHeader);
-                var name = ReadStdWString(nameHeader).Trim();
-                TryReadMemory(entry + inventoryPanelOffset, out IntPtr panel);
-                TryReadMemory(entry + tabButtonOffset, out IntPtr button);
-                output.Add($"    Entry[{i}] selected={i == candidate.Selected} name=[{name}] panel={(IsUserPointer(panel) ? $"0x{panel.ToInt64():X}" : "invalid")} button={(IsUserPointer(button) ? $"0x{button.ToInt64():X}" : "invalid")}");
-            }
-        }
-
-        if (candidates.Count == 0)
-            output.Add("No candidate had both a plausible vector/index pair and corroborating entry fields. This does not disprove the STC; its object may not be a UiElementBase, the stride/fields may differ, or the candidate may sit outside this bounded hierarchy.");
-        else
-            output.Add("Candidate ranking is diagnostic only. Validate repeated names, selected-index behavior, and panel/button pointers before using any candidate in production.");
+        output.Add($"Unique complete tab-to-inventory links: {resolved}/{countEntries}");
+        output.Add("A panel with zero visible item entities may be empty, unloaded, or use a different subtree; it is not assigned an ID by guesswork.");
         return output;
+    }
+
+    private HashSet<long> CollectPanelItemEntities(IntPtr panel, int maxNodes, int maxDepth)
+    {
+        var result = new HashSet<long>();
+        if (!IsUserPointer(panel)) return result;
+        var queue = new Queue<(IntPtr Address, int Depth)>();
+        var visited = new HashSet<long>();
+        queue.Enqueue((panel, 0));
+        while (queue.Count > 0 && visited.Count < maxNodes)
+        {
+            var (address, depth) = queue.Dequeue();
+            if (!IsUserPointer(address) || !visited.Add(address.ToInt64())) continue;
+            try
+            {
+                var entity = FindItemAddress(address);
+                if (IsUserPointer(entity)) result.Add(entity.ToInt64());
+                if (depth >= maxDepth) continue;
+                var ui = ReadMemory<UiElementBaseOffset>(address);
+                foreach (var child in ReadVector<IntPtr>(ui.ChildrensPtr))
+                    if (IsUserPointer(child)) queue.Enqueue((child, depth + 1));
+            }
+            catch { }
+        }
+        return result;
+    }
+
+    private Dictionary<int, HashSet<long>> ReadServerInventoryEntitySets(IntPtr areaInstance, List<string> output)
+    {
+        var result = new Dictionary<int, HashSet<long>>();
+        if (!IsUserPointer(areaInstance) ||
+            !TryReadMemory(areaInstance + 0x5B8, out IntPtr serverData) ||
+            !IsUserPointer(serverData) ||
+            !TryReadMemory(serverData + 0x48, out StdVector playerData))
+        {
+            output.Add("Server inventory source: unavailable.");
+            return result;
+        }
+        long pFirst = playerData.First.ToInt64(), pLast = playerData.Last.ToInt64(), pEnd = playerData.End.ToInt64();
+        long pCount = pLast >= pFirst && (pLast - pFirst) % IntPtr.Size == 0 ? (pLast - pFirst) / IntPtr.Size : -1;
+        if (!IsUserPointer(playerData.First) || pEnd < pLast || pCount < 1 || pCount > 64 ||
+            !TryReadMemory(playerData.First, out IntPtr localData) || !IsUserPointer(localData) ||
+            !TryReadMemory(localData + 0x320, out StdVector inventories))
+        {
+            output.Add("Server inventory source: invalid PlayerServerData/PlayerInventories chain.");
+            return result;
+        }
+        long first = inventories.First.ToInt64(), last = inventories.Last.ToInt64(), end = inventories.End.ToInt64();
+        long count = last >= first && (last - first) % 0x18 == 0 ? (last - first) / 0x18 : -1;
+        if (!IsUserPointer(inventories.First) || end < last || count < 1 || count > 256)
+        {
+            output.Add("Server inventory source: invalid PlayerInventories vector.");
+            return result;
+        }
+        for (var i = 0; i < count; i++)
+        {
+            var item = new IntPtr(first + i * 0x18);
+            if (!TryReadMemory(item, out int id) ||
+                !TryReadMemory(item + 0x08, out IntPtr inventory) || !IsUserPointer(inventory) ||
+                !TryReadMemory(inventory + 0x170, out IntPtr itemFirst) ||
+                !TryReadMemory(inventory + 0x178, out IntPtr itemLast))
+                continue;
+            long bytes = itemLast.ToInt64() - itemFirst.ToInt64();
+            if (!IsUserPointer(itemFirst) || bytes < 0 || bytes % IntPtr.Size != 0 || bytes / IntPtr.Size > 1024)
+                continue;
+            var entities = new HashSet<long>();
+            for (var cellIndex = 0; cellIndex < bytes / IntPtr.Size; cellIndex++)
+            {
+                var cellAddress = new IntPtr(itemFirst.ToInt64() + cellIndex * IntPtr.Size);
+                if (TryReadMemory(cellAddress, out IntPtr cell) && IsUserPointer(cell) &&
+                    TryReadMemory(cell, out IntPtr entity) && IsUserPointer(entity))
+                    entities.Add(entity.ToInt64());
+            }
+            result[id] = entities;
+        }
+        output.Add($"Server inventories indexed for correlation: {result.Count}");
+        return result;
     }
 
     /// <summary>
