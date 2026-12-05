@@ -373,6 +373,17 @@ internal sealed partial class StashScanDiagnostic
                 catch { }
             }
         }
+        // The catalogue's per-tab root and the active-tab UI path are two
+        // independently discovered views of the same selected tab. The latter
+        // was already validated by the inventory-correlation diagnostics. Use it
+        // as a fallback only for the currently active tab if the catalogue tree
+        // yielded no item pointers.
+        if (result.Count == 0)
+        {
+            var activeItems = DiscoverActiveTabItemEntities(leftPanel, out var activeIndex);
+            if (activeIndex == tabIndex)
+                result.UnionWith(activeItems);
+        }
         return result;
     }
 
