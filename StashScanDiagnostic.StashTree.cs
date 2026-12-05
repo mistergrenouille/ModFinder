@@ -141,45 +141,40 @@ internal sealed partial class StashScanDiagnostic
 
         if (groups.Count == 0)
         {
-            // Some stash tabs expose one shared inventory grid and a row of
-            // selector buttons. Discover that repeated button group as the
-            // child-panel catalogue instead of incorrectly treating the one
-            // shared grid as the only panel.
+            // Some tabs expose one shared inventory view and a set of selector
+            // controls. Those controls are not necessarily siblings: the Relic
+            // tab, for example, places eight controls under one branch and the
+            // ninth under a separate branch. Group across the complete tab tree
+            // by the control's structural fingerprint instead of immediate parent.
             var selectorGroups = nodes.Select((node, index) => (node, index))
                 .Where(x => x.node.Depth > 0 &&
-                            x.node.ChildCount is >= 0 and <= 3 &&
+                            x.node.ChildCount is >= 1 and <= 3 &&
                             float.IsFinite(x.node.Width) && float.IsFinite(x.node.Height) &&
                             x.node.Width is >= 48 and <= 120 &&
                             x.node.Height is >= 48 and <= 120)
-                .GroupBy(x => x.node.Parent)
-                .Where(group => group.Key >= 0 && group.Count() >= 2)
-                .SelectMany(parentGroup =>
-                {
-                    var parent = nodes[parentGroup.Key];
-                    return parentGroup
-                        .GroupBy(x => (
-                            x.node.Vtable,
-                            x.node.ChildCount,
-                            WidthBand: (int)Math.Round(x.node.Width / 4f),
-                            HeightBand: (int)Math.Round(x.node.Height / 4f)))
-                        .Where(group =>
-                            group.Count() >= 2 &&
-                            parent.ChildCount == group.Count() &&
-                            parent.Height is >= 60 and <= 140 &&
-                            parent.Width >= group.Count() * 48f &&
-                            parent.Width <= group.Count() * 120f &&
-                            parent.Width / parent.Height >= 3f)
-                        .Select(group => group.OrderBy(x => x.node.Path, StringComparer.Ordinal).ToArray());
-                })
+                .GroupBy(x => (
+                    x.node.Vtable,
+                    x.node.ChildCount,
+                    WidthBand: (int)Math.Round(x.node.Width / 4f),
+                    HeightBand: (int)Math.Round(x.node.Height / 4f)))
+                .Where(group => group.Count() >= 2)
+                .Select(group => group.OrderBy(x => x.node.Path, StringComparer.Ordinal).ToArray())
                 .OrderByDescending(group => group.Length)
-                .FirstOrDefault();
+                .ThenBy(group => group[0].node.Vtable)
+                .ToArray();
 
-            if (selectorGroups is { Length: >= 2 })
+            // A repeated class/shape is only a candidate, not proof by itself.
+            // Accept the strongest group only when it is unambiguous in this tab
+            // tree; ties are safer to leave undiscovered than to map incorrectly.
+            var best = selectorGroups.FirstOrDefault();
+            var hasTie = best != null && selectorGroups.Length > 1 &&
+                         selectorGroups[1].Length == best.Length;
+            if (best is { Length: >= 2 } && !hasTie)
             {
-                var selectorPanels = new List<ModFinderStashPanel>(selectorGroups.Length);
-                for (var i = 0; i < selectorGroups.Length; i++)
+                var selectorPanels = new List<ModFinderStashPanel>(best.Length);
+                for (var i = 0; i < best.Length; i++)
                 {
-                    var selector = selectorGroups[i];
+                    var selector = best[i];
                     selectorPanels.Add(new ModFinderStashPanel
                     {
                         Key = $"{tabKey}/view:{selector.node.Path}|class:{selector.node.Vtable:X}",
