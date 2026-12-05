@@ -139,6 +139,65 @@ internal sealed partial class StashScanDiagnostic
             }
         }
 
+        if (groups.Count == 0)
+        {
+            // Some stash tabs expose one shared inventory grid and a row of
+            // selector buttons. Discover that repeated button group as the
+            // child-panel catalogue instead of incorrectly treating the one
+            // shared grid as the only panel.
+            var selectorGroups = nodes.Select((node, index) => (node, index))
+                .Where(x => x.node.Depth > 0 &&
+                            x.node.ChildCount is >= 0 and <= 3 &&
+                            float.IsFinite(x.node.Width) && float.IsFinite(x.node.Height) &&
+                            x.node.Width is >= 48 and <= 120 &&
+                            x.node.Height is >= 48 and <= 120)
+                .GroupBy(x => x.node.Parent)
+                .Where(group => group.Key >= 0 && group.Count() >= 2)
+                .SelectMany(parentGroup =>
+                {
+                    var parent = nodes[parentGroup.Key];
+                    return parentGroup
+                        .GroupBy(x => (
+                            x.node.Vtable,
+                            x.node.ChildCount,
+                            WidthBand: (int)Math.Round(x.node.Width / 4f),
+                            HeightBand: (int)Math.Round(x.node.Height / 4f)))
+                        .Where(group =>
+                            group.Count() >= 2 &&
+                            parent.ChildCount == group.Count() &&
+                            parent.Height is >= 60 and <= 140 &&
+                            parent.Width >= group.Count() * 48f &&
+                            parent.Width <= group.Count() * 120f &&
+                            parent.Width / parent.Height >= 3f)
+                        .Select(group => group.OrderBy(x => x.node.Path, StringComparer.Ordinal).ToArray());
+                })
+                .OrderByDescending(group => group.Length)
+                .FirstOrDefault();
+
+            if (selectorGroups is { Length: >= 2 })
+            {
+                var selectorPanels = new List<ModFinderStashPanel>(selectorGroups.Length);
+                for (var i = 0; i < selectorGroups.Length; i++)
+                {
+                    var selector = selectorGroups[i];
+                    selectorPanels.Add(new ModFinderStashPanel
+                    {
+                        Key = $"{tabKey}/view:{selector.node.Path}|class:{selector.node.Vtable:X}",
+                        DisplayName = $"Panel {i + 1}",
+                        StructuralPath = selector.node.Path,
+                        Width = selector.node.Width,
+                        Height = selector.node.Height,
+                        SlotCount = selector.node.ChildCount,
+                        // The button subtree is not the inventory. Its item count
+                        // is unknown here; the shared grid is correlated separately.
+                        ItemCount = -1
+                    });
+                }
+
+                return selectorPanels;
+            }
+        }
+
         if (groups.Count == 0) return [];
         var selected = groups.SelectMany(g => g)
             .DistinctBy(x => x.node.Address.ToInt64())
