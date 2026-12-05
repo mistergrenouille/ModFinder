@@ -180,11 +180,11 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     private string stashTabDiscoveryStatus = "Press Refresh to list stash tabs.";
 
     public override string GetDescription() =>
-        "Mod Finder diagnostic: inspect UI nodes and GameHelper runtime object wrappers.";
+        "Search item bases and modifiers using ExileData.";
 
     public override void OnEnable(bool isGameOpened)
     {
-        status = isGameOpened ? "Enabled; ready to inspect UI nodes." : "Enabled; waiting for game.";
+        status = isGameOpened ? "Enabled." : "Enabled; waiting for game.";
         LoadSettings();
         Settings.CachedStashTabs ??= [];
         Settings.CategoryStashTabKeys ??= new(StringComparer.Ordinal);
@@ -249,12 +249,6 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             if (ImGui.BeginTabItem("Search Builder"))
             {
                 DrawSearchBuilderPreview();
-                ImGui.EndTabItem();
-            }
-
-            if (ImGui.BeginTabItem("Live Item Inspector"))
-            {
-                DrawHoveredItemInspector();
                 ImGui.EndTabItem();
             }
 
@@ -656,9 +650,6 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
 
         if (ImGui.Button($"Refresh stash tabs##{category}"))
             RefreshAvailableStashTabs();
-        ImGui.SameLine();
-        if (ImGui.Button($"Export stash UI diagnostic##{category}"))
-            ExportStashUiDiagnostic();
         ImGui.SameLine();
         ImGui.TextDisabled(stashTabDiscoveryStatus);
 
