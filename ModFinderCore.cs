@@ -1456,7 +1456,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 if (!hasParent && (paths == null || paths.Length == 0)) continue;
                 var found = scanner.DiscoverTabItemEntities(root, tabGroup.Key.Index, paths, out var scanDetail);
                 allAddresses.UnionWith(found);
-                stashSearchStatus = scanDetail;
+                stashSearchStatus = $"source={string.Join(" | ", tabGroup)}; {scanDetail}";
                 sourceCount++;
             }
 
