@@ -128,9 +128,17 @@ internal sealed class StashScanDiagnostic
             if (name.Length > 80 || name.Any(char.IsControl))
                 name = string.Empty;
 
-            // The catalogue's display label is authoritative. Type detection
-            // remains a hint only; unknown/abbreviated labels are not discarded.
-            var type = TypeFromText(name);
+            // Prefer the tab panel's own structure/type hints. Display labels
+            // are frequently abbreviated or custom-renamed (for example "Cur",
+            // "Mp", or "Skt"), so text matching is only a fallback.
+            var type = string.Empty;
+            if (TryReadMemory(entry + 0x80, out IntPtr panel) && IsUserPointer(panel))
+            {
+                try { type = DetectTabType(panel); }
+                catch { type = string.Empty; }
+            }
+            if (string.IsNullOrWhiteSpace(type))
+                type = TypeFromText(name);
             if (string.IsNullOrWhiteSpace(type))
                 type = "Unknown";
             result.Add(new StashTabInfo(i, type, name, i == selectedIndex));
