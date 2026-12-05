@@ -151,7 +151,8 @@ internal sealed partial class StashScanDiagnostic
             var candidate = selected[i];
             var entities = CollectDescendantItemEntities(candidate.index, nodes, cache);
             // Paths and UI class fingerprints survive item-count and viewport-size changes.
-            // Runtime addresses are deliberately excluded from persisted identity.\n            var fingerprint = $"view:{candidate.node.Path}|class:{candidate.node.Vtable:X}";
+            // Runtime addresses are deliberately excluded from persisted identity.
+            var fingerprint = $"view:{candidate.node.Path}|class:{candidate.node.Vtable:X}";
             result.Add(new ModFinderStashPanel
             {
                 Key = $"{tabKey}/{fingerprint}", DisplayName = $"Panel {i + 1}",
