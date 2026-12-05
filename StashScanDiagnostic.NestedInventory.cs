@@ -10,6 +10,8 @@ using GameOffsets.Objects.UiElement;
 internal sealed partial class StashScanDiagnostic
 {
     private sealed record NestedReferenceTarget(int InventoryId, string Kind);
+    private sealed record ServerItemLocation(int InventoryId, int ListIndex, int X, int Y, IntPtr Cell);
+
 
     private sealed class PremiumPanelNode
     {
@@ -41,6 +43,7 @@ internal sealed partial class StashScanDiagnostic
         // Do not discard those inventories merely because they are not a normal
         // rectangular stash grid.
         var serverEntitySets = ReadServerInventoryEntitySets(areaInstance, output);
+        var serverItemLocations = ReadServerInventoryItemLocations(areaInstance, output);
         var itemEntityCache = new Dictionary<long, IntPtr>();
 
         var targets = new Dictionary<long, NestedReferenceTarget>();
@@ -65,7 +68,17 @@ internal sealed partial class StashScanDiagnostic
 
             var name = ReadStdWString(nameHeader).Trim();
             var nodes = BuildPremiumPanelSnapshot(panel, targets, out var truncated);
-            AppendPremiumGridSnapshot(tabIndex, name, nodes, serverEntitySets, itemEntityCache, output);
+            if (string.Equals(name, "Skt", StringComparison.OrdinalIgnoreCase))
+            {
+                var parentEntities = CollectSnapshotItemEntities(0, nodes, itemEntityCache);
+                var parentMatches = serverEntitySets
+                    .Select(x => (Id: x.Key, Matches: parentEntities.Count(x.Value.Contains), ServerItems: x.Value.Count))
+                    .Where(x => x.Matches > 0)
+                    .OrderByDescending(x => x.Matches)
+                    .ThenBy(x => x.Id);
+                output.Add($"PARENT TAB ITEM AGGREGATE: Tab[{tabIndex}] [{name}] uiItemEntities={parentEntities.Count} inventoryOverlaps=[{string.Join(" | ", parentMatches.Select(x => $"id={x.Id}:{x.Matches}/{parentEntities.Count} (serverItems={x.ServerItems})"))}]");
+            }
+            AppendPremiumGridSnapshot(tabIndex, name, nodes, serverEntitySets, serverItemLocations, itemEntityCache, output);
 
             var tabHits = new Dictionary<int, Dictionary<int, HashSet<string>>>();
             foreach (var node in nodes)
@@ -188,6 +201,7 @@ internal sealed partial class StashScanDiagnostic
     private void AppendPremiumGridSnapshot(
         int tabIndex, string tabName, List<PremiumPanelNode> nodes,
         Dictionary<int, HashSet<long>> serverEntitySets,
+        Dictionary<long, List<ServerItemLocation>> serverItemLocations,
         Dictionary<long, IntPtr> itemEntityCache, List<string> output)
     {
         var indexByAddress = nodes.Select((node, index) => (node.Address, index))
@@ -236,6 +250,23 @@ internal sealed partial class StashScanDiagnostic
                 : string.Join(" | ", gridMatches.Take(8).Select(x =>
                     $"id={x.Id}:{x.Matches}/{gridEntities.Count} (serverItems={x.ServerItems})"));
             output.Add($"GRID ITEM ENTITY CORRELATION: path={gridNode.Path} visible={IsElementVisible(gridNode.Address)} uiItemEntities={gridEntities.Count} inventoryOverlaps=[{gridMatchText}]");
+            var locatedEntities = gridEntities
+                .Where(entity => serverItemLocations.ContainsKey(entity))
+                .SelectMany(entity => serverItemLocations[entity].Select(location => (Entity: entity, Location: location)))
+                .OrderBy(x => x.Location.InventoryId)
+                .ThenBy(x => x.Location.ListIndex)
+                .ToList();
+            if (locatedEntities.Count > 0)
+            {
+                output.Add($"  SERVER ITEM LOCATIONS: mapped={locatedEntities.Select(x => x.Entity).Distinct().Count()}/{gridEntities.Count}");
+                foreach (var itemLocation in locatedEntities)
+                {
+                    var location = itemLocation.Location;
+                    output.Add($"    entity=0x{itemLocation.Entity:X} inventory={location.InventoryId} listIndex={location.ListIndex} cell=0x{location.Cell.ToInt64():X} grid=({location.X},{location.Y})");
+                }
+            }
+            else if (gridEntities.Count > 0)
+                output.Add("  SERVER ITEM LOCATIONS: no entity-to-cell records matched.");
 
             for (var pair = 0; pair * 2 < children.Length; pair++)
             {
@@ -267,6 +298,80 @@ internal sealed partial class StashScanDiagnostic
         }
 
         output.Add($"PREMIUM GRID DISCOVERY: Tab[{tabIndex}] [{tabName}] gridsFound={grids.Count}, snapshotNodes={nodes.Count}");
+    }
+
+    /// <summary>
+    /// Retains each server item entity's actual InventoryItem cell and grid coordinates,
+    /// including inventories whose dimensions are not conventional stash-grid sizes.
+    /// </summary>
+    private Dictionary<long, List<ServerItemLocation>> ReadServerInventoryItemLocations(
+        IntPtr areaInstance, List<string> output)
+    {
+        var result = new Dictionary<long, List<ServerItemLocation>>();
+        if (!IsUserPointer(areaInstance) ||
+            !TryReadMemory(areaInstance + 0x5B8, out IntPtr serverData) || !IsUserPointer(serverData) ||
+            !TryReadMemory(serverData + 0x48, out StdVector playerData))
+        {
+            output.Add("Server item locations: unavailable (AreaInstance/ServerData chain).");
+            return result;
+        }
+
+        long pFirst = playerData.First.ToInt64(), pLast = playerData.Last.ToInt64(), pEnd = playerData.End.ToInt64();
+        long pCount = pLast >= pFirst && (pLast - pFirst) % IntPtr.Size == 0
+            ? (pLast - pFirst) / IntPtr.Size : -1;
+        if (!IsUserPointer(playerData.First) || pEnd < pLast || pCount < 1 || pCount > 64 ||
+            !TryReadMemory(playerData.First, out IntPtr localData) || !IsUserPointer(localData) ||
+            !TryReadMemory(localData + 0x320, out StdVector inventories))
+        {
+            output.Add("Server item locations: invalid PlayerServerData/PlayerInventories chain.");
+            return result;
+        }
+
+        long first = inventories.First.ToInt64(), last = inventories.Last.ToInt64(), end = inventories.End.ToInt64();
+        long count = last >= first && (last - first) % 0x18 == 0 ? (last - first) / 0x18 : -1;
+        if (!IsUserPointer(inventories.First) || end < last || count < 1 || count > 256)
+        {
+            output.Add("Server item locations: invalid PlayerInventories vector.");
+            return result;
+        }
+
+        var indexedInventories = 0;
+        for (var i = 0; i < count; i++)
+        {
+            var entry = new IntPtr(first + i * 0x18);
+            if (!TryReadMemory(entry, out int id) ||
+                !TryReadMemory(entry + 0x08, out IntPtr inventory) || !IsUserPointer(inventory) ||
+                !TryReadMemory(inventory + 0x170, out IntPtr itemFirst) ||
+                !TryReadMemory(inventory + 0x178, out IntPtr itemLast))
+                continue;
+
+            long bytes = itemLast.ToInt64() - itemFirst.ToInt64();
+            if (!IsUserPointer(itemFirst) || bytes < 0 || bytes % IntPtr.Size != 0 || bytes / IntPtr.Size > 1024)
+                continue;
+
+            TryReadMemory(inventory + 0x150, out int columns);
+            TryReadMemory(inventory + 0x154, out int rows);
+            indexedInventories++;
+            for (var slot = 0; slot < bytes / IntPtr.Size; slot++)
+            {
+                var cellAddress = new IntPtr(itemFirst.ToInt64() + slot * IntPtr.Size);
+                if (!TryReadMemory(cellAddress, out IntPtr cell) || !IsUserPointer(cell) ||
+                    !TryReadMemory(cell, out IntPtr entity) || !IsUserPointer(entity))
+                    continue;
+                TryReadMemory(cell + 0x08, out int x);
+                TryReadMemory(cell + 0x0C, out int y);
+                var entityAddress = entity.ToInt64();
+                if (!result.TryGetValue(entityAddress, out var locations))
+                    result[entityAddress] = locations = new List<ServerItemLocation>();
+                locations.Add(new ServerItemLocation(id, slot, x, y, cell));
+            }
+
+            if (id == 149)
+                output.Add($"SERVER INVENTORY LOCATION INDEX: id={id} dimensions={columns}x{rows} listEntries={bytes / IntPtr.Size} populatedEntities={result.Count(x => x.Value.Any(location => location.InventoryId == id))}");
+        }
+
+        output.Add($"Server item locations indexed: inventories={indexedInventories}, uniqueEntities={result.Count}");
+        return result;
     }
 
     private HashSet<long> CollectSnapshotItemEntities(
