@@ -389,7 +389,7 @@ internal sealed partial class StashScanDiagnostic
             if (activeIndex == tabIndex)
                 result.UnionWith(activeItems);
         }
-        scanDetail = $"catalogue={tabCount} tabs; tabRoot=ok; paths={selectedPanelPaths?.Count ?? 0}/{pathsResolved}; roots={roots.Count}; tabRootFallback={usedTabRootFallback}; treeItems={result.Count - (activeIndex == tabIndex ? activeItems.Count : 0)}; activeIndex={activeIndex}; activeItems={activeItems.Count}";
+        scanDetail = $"requestedIndex={tabIndex}; catalogue={tabCount} tabs; tabRoot=ok; paths={selectedPanelPaths?.Count ?? 0}/{pathsResolved}; roots={roots.Count}; tabRootFallback={usedTabRootFallback}; treeItems={result.Count - (activeIndex == tabIndex ? activeItems.Count : 0)}; activeIndex={activeIndex}; activeItems={activeItems.Count}";
         return result;
     }
 
