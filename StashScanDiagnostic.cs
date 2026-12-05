@@ -492,20 +492,28 @@ internal sealed class StashScanDiagnostic
     /// </summary>
     public List<string> RunStashTabContainerDiagnostic(IntPtr leftPanel)
     {
-        const int entriesOffset = 0x358;
-        const int selectedIndexOffset = 0x370;
         const int entryStride = 0x90;
         const int nameOffset = 0x00;
         const int inventoryPanelOffset = 0x80;
         const int tabButtonOffset = 0x88;
         const int maxNodes = 5000;
+        const int maxDepth = 40;
+        const int minVectorOffset = 0x200;
+        const int maxVectorOffset = 0x600;
+        const int vectorOffsetStep = 0x08;
+        // A std::vector occupies three pointers (0x18 bytes). The selected
+        // index may be adjacent with small padding, so test a bounded set of
+        // aligned positions after each candidate vector rather than assuming
+        // one exact STC layout.
+        int[] selectedRelativeOffsets = { 0x18, 0x1C, 0x20, 0x24, 0x28, 0x2C, 0x30, 0x34, 0x38 };
         var output = new List<string>
         {
-            "ModFinder — Stash Tab Container (STC) Diagnostic",
+            "ModFinder — Recursive Stash Tab Container (STC) Diagnostic",
             $"Captured: {DateTime.Now:yyyy-MM-dd HH:mm:ss}",
-            "Candidate layout from imkk000/poe2-offsets/stash.go; NOT yet validated for this client.",
-            $"Candidate fields: entries vector +0x{entriesOffset:X}, selected index +0x{selectedIndexOffset:X}, entry stride 0x{entryStride:X}, name +0x{nameOffset:X}, inventory panel +0x{inventoryPanelOffset:X}, tab button +0x{tabButtonOffset:X}.",
-            "GH2 provides UI traversal, StdVector and StdWString reading; these STC offsets are isolated candidate offsets.",
+            "Search strategy: one bounded traversal of the LeftPanel subtree plus its ParentPtr ancestor chain.",
+            $"Candidate entry stride=0x{entryStride:X}, name +0x{nameOffset:X}, inventory panel +0x{inventoryPanelOffset:X}, tab button +0x{tabButtonOffset:X}.",
+            $"Each visited object is tested for vector headers at +0x{minVectorOffset:X}..+0x{maxVectorOffset:X} (step 0x{vectorOffsetStep:X}) and nearby selected-index fields.",
+            "These are discovery candidates only; a structurally plausible match is not confirmation.",
             ""
         };
         if (!IsUserPointer(leftPanel))
@@ -514,70 +522,136 @@ internal sealed class StashScanDiagnostic
             return output;
         }
 
-        var queue = new Queue<(IntPtr Address, int Depth)>();
-        var visited = new HashSet<long>();
-        queue.Enqueue((leftPanel, 0));
-        var candidates = new List<(IntPtr Address, int Count, int Selected, StdVector Vector)>();
-        while (queue.Count > 0 && visited.Count < maxNodes)
+        var nodes = new Dictionary<long, (IntPtr Address, string Path, int Depth)>();
+        var queue = new Queue<(IntPtr Address, string Path, int Depth)>();
+        queue.Enqueue((leftPanel, "LeftPanel", 0));
+        var truncated = false;
+
+        // Include ancestors because the stash-tab controller may own the tab
+        // catalogue while the supplied LeftPanel is only a child panel.
+        var ancestor = leftPanel;
+        var ancestorVisited = new HashSet<long> { leftPanel.ToInt64() };
+        for (var level = 1; level <= 32; level++)
         {
-            var (address, depth) = queue.Dequeue();
-            if (!IsUserPointer(address) || !visited.Add(address.ToInt64()))
+            if (!TryReadMemory(ancestor, out UiElementBaseOffset ancestorData))
+                break;
+            var parent = ancestorData.ParentPtr;
+            if (!IsUserPointer(parent) || !ancestorVisited.Add(parent.ToInt64()))
+                break;
+            ancestor = parent;
+            nodes[parent.ToInt64()] = (parent, $"Ancestor/{level}", -level);
+        }
+
+        while (queue.Count > 0)
+        {
+            var (address, path, depth) = queue.Dequeue();
+            if (!IsUserPointer(address) || nodes.ContainsKey(address.ToInt64()))
                 continue;
+            if (nodes.Count >= maxNodes)
+            {
+                truncated = true;
+                break;
+            }
+
+            nodes[address.ToInt64()] = (address, path, depth);
+            if (depth >= maxDepth)
+                continue;
+
             try
             {
-                if (TryReadMemory(address + entriesOffset, out StdVector vector))
-                {
-                    long first = vector.First.ToInt64();
-                    long last = vector.Last.ToInt64();
-                    long end = vector.End.ToInt64();
-                    long bytes = last - first;
-                    long capacityBytes = end - first;
-                    long count = bytes >= 0 && bytes % entryStride == 0 ? bytes / entryStride : -1;
-                    long capacity = capacityBytes >= 0 && capacityBytes % entryStride == 0 ? capacityBytes / entryStride : -1;
-                    if (IsUserPointer(vector.First) && last >= first && end >= last &&
-                        count >= 1 && count <= 400 && capacity >= count && capacity <= 400)
-                    {
-                        if (TryReadMemory(address + selectedIndexOffset, out int selected) &&
-                            selected >= -1 && selected < count)
-                            candidates.Add((address, (int)count, selected, vector));
-                    }
-                }
-
                 var ui = ReadMemory<UiElementBaseOffset>(address);
-                if (depth < 32)
-                    foreach (var child in ReadVector<IntPtr>(ui.ChildrensPtr))
-                        if (child != IntPtr.Zero)
-                            queue.Enqueue((child, depth + 1));
+                var children = ReadVector<IntPtr>(ui.ChildrensPtr);
+                for (var i = 0; i < children.Length; i++)
+                    if (IsUserPointer(children[i]))
+                        queue.Enqueue((children[i], $"{path}/{i}", depth + 1));
             }
             catch { }
         }
 
-        output.Add($"UI nodes visited: {visited.Count} (limit {maxNodes})");
-        output.Add($"Structurally plausible STC candidates: {candidates.Count}");
-        foreach (var candidate in candidates.OrderByDescending(x => x.Count))
+        var candidates = new List<(IntPtr Address, string Path, int Depth, int VectorOffset, int SelectedOffset, int Count, int Selected, StdVector Vector, int Score, int NameCount, int PanelCount, int ButtonCount)>();
+        var testedLayouts = 0;
+        foreach (var node in nodes.Values)
         {
-            output.Add($"Candidate STC: 0x{candidate.Address.ToInt64():X}, entries={candidate.Count}, selectedIndex={candidate.Selected}");
-            var validNames = 0;
-            for (var i = 0; i < candidate.Count; i++)
+            for (var vectorOffset = minVectorOffset; vectorOffset <= maxVectorOffset; vectorOffset += vectorOffsetStep)
+            {
+                if (!TryReadMemory(node.Address + vectorOffset, out StdVector vector))
+                    continue;
+
+                long first = vector.First.ToInt64();
+                long last = vector.Last.ToInt64();
+                long capacityEnd = vector.End.ToInt64();
+                long bytes = last - first;
+                long capacityBytes = capacityEnd - first;
+                long count = bytes >= 0 && bytes % entryStride == 0 ? bytes / entryStride : -1;
+                long capacity = capacityBytes >= 0 && capacityBytes % entryStride == 0 ? capacityBytes / entryStride : -1;
+                if (!IsUserPointer(vector.First) || last < first || capacityEnd < last ||
+                    count < 2 || count > 400 || capacity < count || capacity > 400)
+                    continue;
+
+                foreach (var selectedRelativeOffset in selectedRelativeOffsets)
+                {
+                    testedLayouts++;
+                    var selectedOffset = vectorOffset + selectedRelativeOffset;
+                    if (!TryReadMemory(node.Address + selectedOffset, out int selected) ||
+                        selected < -1 || selected >= count)
+                        continue;
+
+                    var nameCount = 0;
+                    var panelCount = 0;
+                    var buttonCount = 0;
+                    var inspected = Math.Min((int)count, 24);
+                    for (var i = 0; i < inspected; i++)
+                    {
+                        var entry = vector.First + i * entryStride;
+                        if (TryReadMemory(entry + nameOffset, out StdWString nameHeader))
+                        {
+                            var name = ReadStdWString(nameHeader).Trim();
+                            if (!string.IsNullOrWhiteSpace(name) && name.Length <= 80 && !name.Any(char.IsControl))
+                                nameCount++;
+                        }
+                        if (TryReadMemory(entry + inventoryPanelOffset, out IntPtr panel) && IsUserPointer(panel))
+                            panelCount++;
+                        if (TryReadMemory(entry + tabButtonOffset, out IntPtr button) && IsUserPointer(button))
+                            buttonCount++;
+                    }
+
+                    // Score corroborating fields, not just a plausible vector
+                    // header. Keep weak candidates in the report for diagnosis.
+                    var score = (nameCount * 3) + (panelCount * 2) + buttonCount +
+                        (selected >= 0 ? 2 : 0) + (count >= 2 ? 1 : 0);
+                    if (nameCount > 0 || panelCount > 0 || buttonCount > 0)
+                        candidates.Add((node.Address, node.Path, node.Depth, vectorOffset, selectedOffset,
+                            (int)count, selected, vector, score, nameCount, panelCount, buttonCount));
+                }
+            }
+        }
+
+        output.Add($"Unique UI/ancestor objects inspected: {nodes.Count} (limit {maxNodes}; traversal truncated={truncated})");
+        output.Add($"Candidate vector/index combinations tested: {testedLayouts}");
+        output.Add($"Candidates with at least one corroborating entry field: {candidates.Count}");
+
+        foreach (var candidate in candidates
+            .OrderByDescending(x => x.Score)
+            .ThenByDescending(x => x.Count)
+            .Take(40))
+        {
+            output.Add($"Candidate score={candidate.Score} object=0x{candidate.Address.ToInt64():X} path={candidate.Path} depth={candidate.Depth} vector=+0x{candidate.VectorOffset:X} selectedIndexField=+0x{candidate.SelectedOffset:X} entries={candidate.Count} selected={candidate.Selected}");
+            output.Add($"  Sampled first {Math.Min(candidate.Count, 24)} entries: readableNames={candidate.NameCount}, plausiblePanels={candidate.PanelCount}, plausibleButtons={candidate.ButtonCount}");
+            for (var i = 0; i < Math.Min(candidate.Count, 24); i++)
             {
                 var entry = candidate.Vector.First + i * entryStride;
-                var name = TryReadMemory(entry + nameOffset, out StdWString nameHeader)
-                    ? ReadStdWString(nameHeader).Trim()
-                    : string.Empty;
-                var panelOk = TryReadMemory(entry + inventoryPanelOffset, out IntPtr panel);
-                var buttonOk = TryReadMemory(entry + tabButtonOffset, out IntPtr button);
-                bool nameLooksReadable = !string.IsNullOrWhiteSpace(name) &&
-                    name.Length <= 80 && !name.Any(char.IsControl);
-                if (nameLooksReadable) validNames++;
-                output.Add($"  Entry[{i}] selected={i == candidate.Selected} name=[{name}] nameHeader={nameHeader} panel={(panelOk ? $"0x{panel.ToInt64():X}" : "unreadable")} panelPlausible={(panelOk && IsUserPointer(panel))} button={(buttonOk ? $"0x{button.ToInt64():X}" : "unreadable")} buttonPlausible={(buttonOk && IsUserPointer(button))}");
+                TryReadMemory(entry + nameOffset, out StdWString nameHeader);
+                var name = ReadStdWString(nameHeader).Trim();
+                TryReadMemory(entry + inventoryPanelOffset, out IntPtr panel);
+                TryReadMemory(entry + tabButtonOffset, out IntPtr button);
+                output.Add($"    Entry[{i}] selected={i == candidate.Selected} name=[{name}] panel={(IsUserPointer(panel) ? $"0x{panel.ToInt64():X}" : "invalid")} button={(IsUserPointer(button) ? $"0x{button.ToInt64():X}" : "invalid")}");
             }
-            output.Add($"  Readable names: {validNames}/{candidate.Count}");
         }
 
         if (candidates.Count == 0)
-            output.Add("No candidate passed vector and selected-index validation. This does not prove the STC is absent; the root path, ancestor relationship or offsets may differ.");
+            output.Add("No candidate had both a plausible vector/index pair and corroborating entry fields. This does not disprove the STC; its object may not be a UiElementBase, the stride/fields may differ, or the candidate may sit outside this bounded hierarchy.");
         else
-            output.Add("IMPORTANT: structural plausibility is not confirmation. Compare names, selected index and panel pointers against the live stash UI before integrating this layout.");
+            output.Add("Candidate ranking is diagnostic only. Validate repeated names, selected-index behavior, and panel/button pointers before using any candidate in production.");
         return output;
     }
 
