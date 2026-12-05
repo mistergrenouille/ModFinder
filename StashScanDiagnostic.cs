@@ -636,6 +636,7 @@ internal sealed class StashScanDiagnostic
         }
 
         var inventoryEntities = ReadServerInventoryEntitySets(areaInstance, output);
+        var inventoryPointerIds = ReadServerInventoryPointerIds(areaInstance, output);
         var countEntries = (int)((entries.Last.ToInt64() - entries.First.ToInt64()) / entryStride);
         output.Add($"Catalogue entries: {countEntries}; selected index: {selectedIndex}");
         output.Add("Per-tab results:");
@@ -648,9 +649,22 @@ internal sealed class StashScanDiagnostic
             TryReadMemory(entry + inventoryPanelOffset, out IntPtr panel);
             TryReadMemory(entry + tabButtonOffset, out IntPtr button);
             var entities = CollectPanelItemEntities(panel, 1600, 28);
+            var viewContainers = CollectPanelInventoryViewContainers(panel, 1600, 28);
+            var viewLinks = viewContainers.Keys
+                .Where(pointer => inventoryPointerIds.ContainsKey(pointer))
+                .Select(pointer => (Pointer: pointer, Id: inventoryPointerIds[pointer], Views: viewContainers[pointer].Count))
+                .ToList();
             var matches = new List<(int Id, int Count)>();
-            if (entities.Count > 0)
+            if (viewLinks.Count == 1)
             {
+                // InventoryItemView.ContainerBacklink (+0x758) is the direct
+                // InventoryStruct pointer. This is stronger than matching item
+                // entities and also works when the tab panel itself is inactive.
+                matches.Add((viewLinks[0].Id, viewLinks[0].Views));
+            }
+            else if (viewLinks.Count == 0 && entities.Count > 0)
+            {
+                // Keep the older exact entity-set correlation as a fallback.
                 foreach (var inventory in inventoryEntities)
                 {
                     var overlap = entities.Count(inventory.Value.Contains);
@@ -661,7 +675,9 @@ internal sealed class StashScanDiagnostic
             var inventoryText = matches.Count == 1 ? matches[0].Id.ToString() :
                 matches.Count > 1 ? "AMBIGUOUS:" + string.Join(",", matches.Select(x => x.Id)) : "unresolved";
             if (matches.Count == 1) resolved++;
-            output.Add($"  Tab[{i}] selected={i == selectedIndex} name=[{name}] panel={(IsUserPointer(panel) ? $"0x{panel.ToInt64():X}" : "invalid")} button={(IsUserPointer(button) ? $"0x{button.ToInt64():X}" : "invalid")} uiItemEntities={entities.Count} inventoryId={inventoryText}");
+            var viewText = viewContainers.Count == 0 ? "none" :
+                string.Join(",", viewContainers.Select(x => $"0x{x.Key:X}:{x.Value.Count}"));
+            output.Add($"  Tab[{i}] selected={i == selectedIndex} name=[{name}] panel={(IsUserPointer(panel) ? $"0x{panel.ToInt64():X}" : "invalid")} button={(IsUserPointer(button) ? $"0x{button.ToInt64():X}" : "invalid")} uiItemEntities={entities.Count} uiItemViews={viewContainers.Sum(x => x.Value.Count)} viewContainers=[{viewText}] inventoryId={inventoryText}");
         }
         output.Add($"Unique complete tab-to-inventory links: {resolved}/{countEntries}");
         output.Add("A panel with zero visible item entities may be empty, unloaded, or use a different subtree; it is not assigned an ID by guesswork.");
@@ -742,6 +758,129 @@ internal sealed class StashScanDiagnostic
             result[id] = entities;
         }
         output.Add($"Server inventories indexed for correlation: {result.Count}");
+        return result;
+    }
+
+    /// <summary>
+    /// Maps server inventory object addresses to their game inventory IDs.
+    /// The ID is not a UI tab index; the pointer map is used to validate the
+    /// InventoryItemView.ContainerBacklink relationship.
+    /// </summary>
+    private Dictionary<long, int> ReadServerInventoryPointerIds(IntPtr areaInstance, List<string> output)
+    {
+        var result = new Dictionary<long, int>();
+        if (!IsUserPointer(areaInstance) ||
+            !TryReadMemory(areaInstance + 0x5B8, out IntPtr serverData) ||
+            !IsUserPointer(serverData) ||
+            !TryReadMemory(serverData + 0x48, out StdVector playerData))
+        {
+            output.Add("Inventory pointer index: unavailable (AreaInstance/ServerData chain).");
+            return result;
+        }
+
+        long pFirst = playerData.First.ToInt64();
+        long pLast = playerData.Last.ToInt64();
+        long pEnd = playerData.End.ToInt64();
+        long pCount = pLast >= pFirst && (pLast - pFirst) % IntPtr.Size == 0
+            ? (pLast - pFirst) / IntPtr.Size : -1;
+        if (!IsUserPointer(playerData.First) || pEnd < pLast ||
+            pCount < 1 || pCount > 64 ||
+            !TryReadMemory(playerData.First, out IntPtr localData) ||
+            !IsUserPointer(localData) ||
+            !TryReadMemory(localData + 0x320, out StdVector inventories))
+        {
+            output.Add("Inventory pointer index: invalid PlayerServerData/PlayerInventories chain.");
+            return result;
+        }
+
+        long first = inventories.First.ToInt64();
+        long last = inventories.Last.ToInt64();
+        long end = inventories.End.ToInt64();
+        long count = last >= first && (last - first) % 0x18 == 0
+            ? (last - first) / 0x18 : -1;
+        if (!IsUserPointer(inventories.First) || end < last || count < 1 || count > 256)
+        {
+            output.Add("Inventory pointer index: invalid PlayerInventories vector.");
+            return result;
+        }
+
+        for (var i = 0; i < count; i++)
+        {
+            var entry = new IntPtr(first + i * 0x18);
+            if (!TryReadMemory(entry, out int id) ||
+                !TryReadMemory(entry + 0x08, out IntPtr inventory) ||
+                !IsUserPointer(inventory))
+                continue;
+            result[inventory.ToInt64()] = id;
+        }
+
+        output.Add($"Inventory pointer index: {result.Count} inventory addresses indexed.");
+        return result;
+    }
+
+    /// <summary>
+    /// Finds InventoryItemView-like nodes under a stash panel using the
+    /// independently documented Self, ContainerBacklink (+0x758), and item-ID
+    /// (+0x760) fields. A candidate is retained only when its backlink points
+    /// to a plausible InventoryStruct (grid dimensions and item-list vector).
+    /// No visibility test is applied, so hidden descendants are included.
+    /// </summary>
+    private Dictionary<long, HashSet<uint>> CollectPanelInventoryViewContainers(
+        IntPtr panel, int maxNodes, int maxDepth)
+    {
+        var result = new Dictionary<long, HashSet<uint>>();
+        if (!IsUserPointer(panel))
+            return result;
+
+        var queue = new Queue<(IntPtr Address, int Depth)>();
+        var visited = new HashSet<long>();
+        queue.Enqueue((panel, 0));
+
+        while (queue.Count > 0 && visited.Count < maxNodes)
+        {
+            var (address, depth) = queue.Dequeue();
+            if (!IsUserPointer(address) || !visited.Add(address.ToInt64()))
+                continue;
+
+            try
+            {
+                var ui = ReadMemory<UiElementBaseOffset>(address);
+                if (ui.Self == address &&
+                    TryReadMemory(address + 0x758, out IntPtr container) &&
+                    IsUserPointer(container) &&
+                    TryReadMemory(address + 0x760, out uint itemId) &&
+                    TryReadMemory(container + 0x150, out int columns) &&
+                    TryReadMemory(container + 0x154, out int rows) &&
+                    columns is >= 1 and <= 64 && rows is >= 1 and <= 64 &&
+                    TryReadMemory(container + 0x170, out IntPtr itemFirst) &&
+                    TryReadMemory(container + 0x178, out IntPtr itemLast))
+                {
+                    long first = itemFirst.ToInt64();
+                    long last = itemLast.ToInt64();
+                    long bytes = last - first;
+                    bool validList = (itemFirst == IntPtr.Zero && itemLast == IntPtr.Zero) ||
+                        (IsUserPointer(itemFirst) && last >= first &&
+                         bytes % IntPtr.Size == 0 && bytes / IntPtr.Size <= 1024);
+                    if (validList)
+                    {
+                        if (!result.TryGetValue(container.ToInt64(), out var ids))
+                        {
+                            ids = new HashSet<uint>();
+                            result[container.ToInt64()] = ids;
+                        }
+                        ids.Add(itemId);
+                    }
+                }
+
+                if (depth >= maxDepth)
+                    continue;
+                foreach (var child in ReadVector<IntPtr>(ui.ChildrensPtr))
+                    if (IsUserPointer(child))
+                        queue.Enqueue((child, depth + 1));
+            }
+            catch { }
+        }
+
         return result;
     }
 
