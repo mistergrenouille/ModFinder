@@ -1454,8 +1454,9 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                     .Distinct(StringComparer.Ordinal)
                     .ToArray();
                 if (!hasParent && (paths == null || paths.Length == 0)) continue;
-                var found = scanner.DiscoverTabItemEntities(root, tabGroup.Key.Index, paths);
+                var found = scanner.DiscoverTabItemEntities(root, tabGroup.Key.Index, paths, out var scanDetail);
                 allAddresses.UnionWith(found);
+                stashSearchStatus = scanDetail;
                 sourceCount++;
             }
 
@@ -1494,7 +1495,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
 
             foreach (var result in matched.Values.OrderBy(x => x.BaseName, StringComparer.OrdinalIgnoreCase))
                 stashSearchResults.Add($"{result.BaseName} — {string.Join(", ", result.Profiles.Distinct(StringComparer.Ordinal))}");
-            stashSearchStatus = $"Found {allAddresses.Count} UI item pointer(s); {evaluated} valid, {invalidEntities} invalid. Scanned {sourceCount} selected source group(s); {matched.Count} match(es) across {profiles.Length} enabled profile(s).";
+            stashSearchStatus = $"Found {allAddresses.Count} UI item pointer(s); {evaluated} valid, {invalidEntities} invalid. Scanned {sourceCount} selected source group(s); {matched.Count} match(es) across {profiles.Length} enabled profile(s). " + stashSearchStatus;
         }
         catch (Exception ex)
         {
