@@ -928,25 +928,28 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                         .Where(key => !string.IsNullOrWhiteSpace(key))
                         .ToHashSet(StringComparer.Ordinal);
 
-                    // Merge only if at least one structural identity overlaps.
-                    // With no overlap, the old collection is stale or belongs to a
-                    // different UI branch; keeping it would create duplicate panels.
-                    if (currentIds.Overlaps(previousIds))
+                    // A non-empty live discovery is authoritative. Never append cached
+                    // candidates: old selector/page controls can share paths with the
+                    // current collection and would otherwise survive as phantom panels.
+                    // Only the empty-snapshot case above retains the last known tree.
+                    tab.Panels = currentPanels
+                        .OrderBy(panel => panel.DisplayName, NaturalStringComparer.Ordinal)
+                        .ToList();
+                }
+                // Remove persisted child selections for panels no longer present in
+                // the authoritative live tree. Main-tab selections remain untouched.
+                foreach (var tab in discoveredTree.Where(tab => tab.Panels.Count > 0))
+                {
+                    var validPanelKeys = tab.Panels.Select(panel => panel.Key).ToHashSet(StringComparer.Ordinal);
+                    foreach (var category in Settings.CategoryStashSourceKeys.Keys.ToArray())
                     {
-                        var mergedPanels = new List<ModFinderStashPanel>(currentPanels);
-                        foreach (var oldPanel in previous.Panels)
-                        {
-                            var identity = PanelIdentity(oldPanel);
-                            if (string.IsNullOrWhiteSpace(identity) || currentIds.Contains(identity))
-                                continue;
-                            mergedPanels.Add(oldPanel);
-                        }
-
-                        tab.Panels = mergedPanels
-                            .OrderBy(panel => panel.StructuralPath, StringComparer.Ordinal)
-                            .ToList();
+                        var keys = Settings.CategoryStashSourceKeys[category] ?? [];
+                        keys.RemoveAll(key =>
+                            key.StartsWith(tab.Key + "/", StringComparison.Ordinal) &&
+                            !validPanelKeys.Contains(key));
                     }
                 }
+
                 Settings.CachedStashTabs = discoveredTree;
                 availableStashTree = discoveredTree;
                 SaveSettings();
