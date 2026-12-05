@@ -680,11 +680,15 @@ internal sealed class StashScanDiagnostic
                         matches.Add((inventory.Key, overlap));
                 }
             }
-            var inventoryText = matches.Count == 1 ? matches[0].Id.ToString() :
-                matches.Count > 1 ? "AMBIGUOUS:" + string.Join(",", matches.Select(x => x.Id)) : "unresolved";
+            var inventoryText = viewLinks.Count > 1
+                ? "AMBIGUOUS-VIEW-CONTAINERS:" + string.Join(",", viewLinks.Select(x => x.Id))
+                : matches.Count == 1 ? matches[0].Id.ToString()
+                : matches.Count > 1 ? "AMBIGUOUS:" + string.Join(",", matches.Select(x => x.Id))
+                : "unresolved";
             if (matches.Count == 1) resolved++;
             var viewText = viewContainers.Count == 0 ? "none" :
-                string.Join(",", viewContainers.Select(x => $"0x{x.Key:X}:{x.Value.Count}"));
+                string.Join(",", viewContainers.Select(x =>
+                    $"0x{x.Key:X}:{x.Value.Count}=>{(inventoryPointerIds.TryGetValue(x.Key, out var id) ? id.ToString() : "not-in-server-vector")}"));
             output.Add($"  Tab[{i}] selected={i == selectedIndex} name=[{name}] panel={(IsUserPointer(panel) ? $"0x{panel.ToInt64():X}" : "invalid")} button={(IsUserPointer(button) ? $"0x{button.ToInt64():X}" : "invalid")} uiItemEntities={entities.Count} uiItemViews={viewContainers.Sum(x => x.Value.Count)} viewContainers=[{viewText}] inventoryId={inventoryText}");
         }
         output.Add($"Unique complete tab-to-inventory links: {resolved}/{countEntries}");
