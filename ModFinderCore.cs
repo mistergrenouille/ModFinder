@@ -176,7 +176,9 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     private List<StashScanDiagnostic.StashTabInfo> availableStashTabs = [];
     private int cachedActiveStashTabIndex = -1;
     private DateTime nextActiveStashTabPollUtc = DateTime.MinValue;
-    private string stashTabDiscoveryStatus = "Press Refresh to list stash tabs.";
+    private string stashTabDiscoveryStatus = "Open the stash to discover its structure.";
+    private IntPtr lastObservedStashRoot = IntPtr.Zero;
+    private List<ModFinderStashTab> availableStashTree = [];
 
     public override string GetDescription() =>
         "Search item bases and modifiers using ExileData.";
@@ -187,6 +189,14 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         LoadSettings();
         Settings.CachedStashTabs ??= [];
         Settings.CategoryStashTabKeys ??= new(StringComparer.Ordinal);
+        Settings.CategoryStashSourceKeys ??= new(StringComparer.Ordinal);
+        availableStashTree = Settings.CachedStashTabs ?? [];
+        foreach (var category in Settings.CategoryStashSourceKeys.Keys)
+        {
+            if (!Settings.CategoryStashTabKeys.TryGetValue(category, out var tabKeys) || tabKeys == null)
+                Settings.CategoryStashTabKeys[category] = tabKeys = [];
+            SyncSelectedMainTabs(category, Settings.CategoryStashSourceKeys[category], tabKeys);
+        }
         Settings.CategoryStashTabIndices ??= new(StringComparer.Ordinal);
         availableStashTabs = Settings.CachedStashTabs
             .Select(tab => new StashScanDiagnostic.StashTabInfo(tab.Index, tab.Type, tab.Name, false, tab.InventoryId))
@@ -576,13 +586,15 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 ? previous.Type
                 : discoveredType;
 
+            var treeEntry = (Settings.CachedStashTabs ?? []).FirstOrDefault(x => x.Index == tab.Index);
             updated.Add(new ModFinderStashTab
             {
                 Key = BuildStashTabKey(name, type, tab.Index),
                 Index = tab.Index,
                 Name = name,
                 Type = type,
-                InventoryId = tab.InventoryId >= 0 ? tab.InventoryId : previous?.InventoryId ?? -1
+                InventoryId = tab.InventoryId >= 0 ? tab.InventoryId : previous?.InventoryId ?? -1,
+                Panels = treeEntry?.Panels ?? previous?.Panels ?? []
             });
         }
 
@@ -624,6 +636,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         Settings.CategoryStashTabIndices.Clear();
 
         Settings.CachedStashTabs = updated;
+        availableStashTree = updated;
         var activeIndex = discovered.FirstOrDefault(tab => tab.IsActive)?.Index ?? -1;
         availableStashTabs = updated
             .Select(tab => new StashScanDiagnostic.StashTabInfo(
@@ -636,72 +649,121 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     private void DrawCategoryStashTabSelector(string category)
     {
         ImGui.Separator();
-        ImGui.TextUnformatted("Stash tabs");
+        ImGui.TextUnformatted("Stash sources");
+        TryAutoDiscoverStashTree();
+        if (!Settings.CategoryStashSourceKeys.TryGetValue(category, out var sourceKeys) || sourceKeys == null)
+            Settings.CategoryStashSourceKeys[category] = sourceKeys = [];
+        if (!Settings.CategoryStashTabKeys.TryGetValue(category, out var selectedTabKeys) || selectedTabKeys == null)
+            Settings.CategoryStashTabKeys[category] = selectedTabKeys = [];
 
-        if (!Settings.CategoryStashTabKeys.TryGetValue(category, out var selectedKeys) || selectedKeys == null)
-        {
-            selectedKeys = [];
-            Settings.CategoryStashTabKeys[category] = selectedKeys;
-        }
-
-        if (ImGui.Button($"Refresh stash tabs##{category}"))
-            RefreshAvailableStashTabs();
+        if (ImGui.Button($"Refresh stash structure##{category}")) RefreshAvailableStashTabs();
         ImGui.SameLine();
-        if (ImGui.Button($"Export stash UI diagnostic##{category}"))
-            ExportStashUiDiagnostic();
+        if (ImGui.Button($"Export stash UI diagnostic##{category}")) ExportStashUiDiagnostic();
         ImGui.SameLine();
         ImGui.TextDisabled(stashTabDiscoveryStatus);
-
-        if (availableStashTabs.Count == 0)
+        if (availableStashTree.Count == 0)
         {
-            ImGui.TextDisabled("No saved stash-tab list yet. Open the stash once and refresh to build it.");
+            ImGui.TextDisabled("Open the stash to discover its main tabs and nested panels.");
             return;
         }
 
-        var selectedTabs = availableStashTabs
-            .Where(tab => selectedKeys.Contains(BuildStashTabKey(tab.Name, tab.Type, tab.Index,
-                availableStashTabs.Where(other => other.Index < tab.Index &&
-                    string.Equals(other.Name, tab.Name, StringComparison.OrdinalIgnoreCase) &&
-                    string.Equals(other.Type, tab.Type, StringComparison.OrdinalIgnoreCase)).Count())))
-            .ToArray();
-        var summary = selectedTabs.Length == 0
-            ? "Select stash tabs..."
-            : string.Join(", ", selectedTabs.Select(tab => $"{(string.IsNullOrWhiteSpace(tab.Name) ? $"Tab {tab.Index + 1}" : tab.Name)} ({tab.Type})"));
-
-        ImGui.SetNextItemWidth(520);
-        if (ImGui.BeginCombo($"Tabs linked to {category}##{category}", summary, ImGuiComboFlags.HeightLarge))
+        foreach (var tab in availableStashTree.OrderBy(x => x.Index))
         {
-            foreach (var tab in availableStashTabs.OrderBy(tab => tab.Index))
+            var tabKey = tab.Key;
+            var panels = tab.Panels ?? [];
+            var childKeys = panels.Select(x => x.Key).ToArray();
+            var allChildrenSelected = childKeys.Length > 0 &&
+                childKeys.All(key => sourceKeys.Contains(key, StringComparer.Ordinal));
+            var parentSelected = sourceKeys.Contains(tabKey, StringComparer.Ordinal) || allChildrenSelected;
+
+            if (panels.Count == 0)
             {
-                var duplicateOrdinal = availableStashTabs
-                    .Where(other => other.Index < tab.Index &&
-                        string.Equals(other.Name, tab.Name, StringComparison.OrdinalIgnoreCase) &&
-                        string.Equals(other.Type, tab.Type, StringComparison.OrdinalIgnoreCase))
-                    .Count();
-                var key = BuildStashTabKey(tab.Name, tab.Type, tab.Index, duplicateOrdinal);
-                var selected = selectedKeys.Contains(key, StringComparer.Ordinal);
-                var displayName = string.IsNullOrWhiteSpace(tab.Name) ? $"Tab {tab.Index + 1}" : tab.Name;
-                var inventorySuffix = tab.InventoryId >= 0 ? $" · Inv {tab.InventoryId}" : string.Empty;
-                var label = $"{displayName} ({tab.Type}){inventorySuffix}##stash-tab-{tab.Index}";
-                if (ImGui.Checkbox(label, ref selected))
+                if (ImGui.Checkbox($"{tab.Name}##stash-source-{tab.Index}", ref parentSelected))
                 {
-                    if (selected && !selectedKeys.Contains(key, StringComparer.Ordinal))
-                        selectedKeys.Add(key);
-                    else if (!selected)
-                        selectedKeys.Remove(key);
+                    sourceKeys.RemoveAll(key => key == tabKey);
+                    if (parentSelected) sourceKeys.Add(tabKey);
+                    SyncSelectedMainTabs(category, sourceKeys, selectedTabKeys);
                     SaveSettings();
                 }
-                if (tab.IsActive)
-                {
-                    ImGui.SameLine();
-                    ImGui.TextColored(new Vector4(0.35f, 0.9f, 0.45f, 1f), "ACTIVE");
-                }
+                continue;
             }
-            ImGui.EndCombo();
-        }
 
-        if (selectedKeys.Count == 0)
-            ImGui.TextColored(new Vector4(1f, 0.75f, 0.25f, 1f), "No tabs selected — this category is disabled for live evaluation.");
+            if (ImGui.Checkbox($"##stash-parent-check-{tab.Index}", ref parentSelected))
+            {
+                sourceKeys.RemoveAll(key => key == tabKey || childKeys.Contains(key, StringComparer.Ordinal));
+                if (parentSelected) sourceKeys.Add(tabKey);
+                SyncSelectedMainTabs(category, sourceKeys, selectedTabKeys);
+                SaveSettings();
+            }
+            ImGui.SameLine();
+            if (!ImGui.TreeNodeEx($"{tab.Name}##stash-tree-{tab.Index}", ImGuiTreeNodeFlags.SpanAvailWidth))
+                continue;
+
+            foreach (var panel in panels)
+            {
+                var selected = sourceKeys.Contains(tabKey, StringComparer.Ordinal) ||
+                               sourceKeys.Contains(panel.Key, StringComparer.Ordinal);
+                ImGui.PushID(panel.Key);
+                if (ImGui.Checkbox($"{panel.DisplayName} ({panel.ItemCount} items)", ref selected))
+                {
+                    if (sourceKeys.Contains(tabKey, StringComparer.Ordinal))
+                    {
+                        sourceKeys.RemoveAll(key => key == tabKey);
+                        foreach (var sibling in panels.Where(x => x.Key != panel.Key))
+                            if (!sourceKeys.Contains(sibling.Key, StringComparer.Ordinal)) sourceKeys.Add(sibling.Key);
+                    }
+                    else if (selected)
+                    {
+                        if (!sourceKeys.Contains(panel.Key, StringComparer.Ordinal)) sourceKeys.Add(panel.Key);
+                    }
+                    else sourceKeys.RemoveAll(key => key == panel.Key);
+
+                    if (panels.All(x => sourceKeys.Contains(x.Key, StringComparer.Ordinal)))
+                    {
+                        sourceKeys.RemoveAll(key => childKeys.Contains(key, StringComparer.Ordinal));
+                        if (!sourceKeys.Contains(tabKey, StringComparer.Ordinal)) sourceKeys.Add(tabKey);
+                    }
+                    SyncSelectedMainTabs(category, sourceKeys, selectedTabKeys);
+                    SaveSettings();
+                }
+                ImGui.PopID();
+            }
+            ImGui.TreePop();
+        }
+        if (sourceKeys.Count == 0)
+            ImGui.TextColored(new Vector4(1f, 0.75f, 0.25f, 1f), $"No stash sources selected for {category}.");
+    }
+
+    private static void SyncSelectedMainTabs(string category, List<string> sourceKeys, List<string> selectedTabKeys)
+    {
+        selectedTabKeys.Clear();
+        foreach (var key in sourceKeys)
+        {
+            var slash = key.IndexOf("/path:", StringComparison.Ordinal);
+            var mainKey = slash >= 0 ? key[..slash] : key;
+            if (!selectedTabKeys.Contains(mainKey, StringComparer.Ordinal)) selectedTabKeys.Add(mainKey);
+        }
+    }
+
+    private void TryAutoDiscoverStashTree()
+    {
+        try
+        {
+            if (handle == null) InitializeReader();
+            if (handle == null) return;
+            var root = GetStashRoot();
+            if (root == IntPtr.Zero)
+            {
+                lastObservedStashRoot = IntPtr.Zero;
+                return;
+            }
+            if (root != lastObservedStashRoot || availableStashTree.Count == 0)
+            {
+                lastObservedStashRoot = root;
+                RefreshAvailableStashTabs();
+            }
+        }
+        catch { }
     }
 
     private void ExportStashUiDiagnostic()
@@ -819,6 +881,17 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             }
 
             var scanner = new StashScanDiagnostic(handle);
+            var discoveredTree = scanner.DiscoverStashTree(root);
+            if (discoveredTree.Count > 0)
+            {
+                var oldByIndex = (Settings.CachedStashTabs ?? []).ToDictionary(x => x.Index, x => x);
+                foreach (var tab in discoveredTree)
+                    if (oldByIndex.TryGetValue(tab.Index, out var previous))
+                        tab.InventoryId = previous.InventoryId;
+                Settings.CachedStashTabs = discoveredTree;
+                availableStashTree = discoveredTree;
+                SaveSettings();
+            }
             var discovered = scanner.DiscoverTabs(root);
             if (discovered.Count > 0)
             {

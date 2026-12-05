@@ -18,6 +18,7 @@ public sealed class ModFinderSettings : IPSettings
 
     /// <summary>Last discovered stash-tab catalogue, retained while the stash UI is closed.</summary>
     public List<ModFinderStashTab> CachedStashTabs { get; set; } = [];
+    public Dictionary<string, List<string>> CategoryStashSourceKeys { get; set; } = new(StringComparer.Ordinal);
 
     /// <summary>Stable tab keys selected for each Search Builder category.</summary>
     public Dictionary<string, List<string>> CategoryStashTabKeys { get; set; } =
@@ -85,4 +86,16 @@ public sealed class ModFinderStashTab
     public string Type { get; set; } = "Unknown";
     /// <summary>Server-side PlayerInventories ID, learned by exact active-tab item correlation.</summary>
     public int InventoryId { get; set; } = -1;
+    public List<ModFinderStashPanel> Panels { get; set; } = [];
+}
+
+public sealed class ModFinderStashPanel
+{
+    public string Key { get; set; } = string.Empty;
+    public string DisplayName { get; set; } = string.Empty;
+    public string StructuralPath { get; set; } = string.Empty;
+    public float Width { get; set; }
+    public float Height { get; set; }
+    public int SlotCount { get; set; }
+    public int ItemCount { get; set; }
 }
