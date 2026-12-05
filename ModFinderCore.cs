@@ -744,6 +744,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 out var correlatedTabIndex,
                 out var matchedEntityCount);
             var captureTime = DateTime.Now;
+            var stcDiagnostic = scanner.RunStashTabContainerDiagnostic(root);
             var serverDiagnostic = scanner.RunServerTabNameDiagnostic(
                 Core.States.InGameStateObject.CurrentAreaInstance.Address,
                 activeUiItemEntities);
@@ -758,6 +759,8 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             lines.Add($"UI tab children discovered: {tabs.Count}");
             foreach (var tab in tabs.OrderBy(tab => tab.Index))
                 lines.Add($"  UI tab[{tab.Index}] active={tab.IsActive} type={tab.Type} name=[{tab.Name}]");
+            lines.Add("");
+            lines.AddRange(stcDiagnostic);
             lines.Add("");
             lines.AddRange(serverDiagnostic);
 
@@ -784,6 +787,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             };
             foreach (var tab in tabs.OrderBy(tab => tab.Index))
                 correlationLines.Add($"  UI tab[{tab.Index}] active={tab.IsActive} type={tab.Type} name=[{tab.Name}]");
+            correlationLines.AddRange(stcDiagnostic);
             correlationLines.AddRange(serverDiagnostic);
             File.AppendAllLines(correlationPath, correlationLines, Encoding.UTF8);
 

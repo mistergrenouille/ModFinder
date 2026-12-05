@@ -484,6 +484,103 @@ internal sealed class StashScanDiagnostic
         readStdWStringMethod = method ?? throw new MissingMethodException("GameHelper memory reader has no ReadStdWString method.");
     }
 
+
+    /// <summary>
+    /// Diagnostic probe for the independent STC layout. GH2 supplies the UI tree,
+    /// StdVector and StdWString readers; only the STC-specific field offsets are
+    /// external candidates and are deliberately isolated here.
+    /// </summary>
+    public List<string> RunStashTabContainerDiagnostic(IntPtr leftPanel)
+    {
+        const int entriesOffset = 0x358;
+        const int selectedIndexOffset = 0x370;
+        const int entryStride = 0x90;
+        const int nameOffset = 0x00;
+        const int inventoryPanelOffset = 0x80;
+        const int tabButtonOffset = 0x88;
+        const int maxNodes = 5000;
+        var output = new List<string>
+        {
+            "ModFinder — Stash Tab Container (STC) Diagnostic",
+            $"Captured: {DateTime.Now:yyyy-MM-dd HH:mm:ss}",
+            "Candidate layout from imkk000/poe2-offsets/stash.go; NOT yet validated for this client.",
+            $"Candidate fields: entries vector +0x{entriesOffset:X}, selected index +0x{selectedIndexOffset:X}, entry stride 0x{entryStride:X}, name +0x{nameOffset:X}, inventory panel +0x{inventoryPanelOffset:X}, tab button +0x{tabButtonOffset:X}.",
+            "GH2 provides UI traversal, StdVector and StdWString reading; these STC offsets are isolated candidate offsets.",
+            ""
+        };
+        if (!IsUserPointer(leftPanel))
+        {
+            output.Add("ERROR: LeftPanel pointer is invalid.");
+            return output;
+        }
+
+        var queue = new Queue<(IntPtr Address, int Depth)>();
+        var visited = new HashSet<long>();
+        queue.Enqueue((leftPanel, 0));
+        var candidates = new List<(IntPtr Address, int Count, int Selected, StdVector Vector)>();
+        while (queue.Count > 0 && visited.Count < maxNodes)
+        {
+            var (address, depth) = queue.Dequeue();
+            if (!IsUserPointer(address) || !visited.Add(address.ToInt64()))
+                continue;
+            try
+            {
+                if (TryReadMemory(address + entriesOffset, out StdVector vector))
+                {
+                    long first = vector.First.ToInt64();
+                    long last = vector.Last.ToInt64();
+                    long end = vector.End.ToInt64();
+                    long bytes = last - first;
+                    long capacityBytes = end - first;
+                    long count = bytes >= 0 && bytes % entryStride == 0 ? bytes / entryStride : -1;
+                    long capacity = capacityBytes >= 0 && capacityBytes % entryStride == 0 ? capacityBytes / entryStride : -1;
+                    if (IsUserPointer(vector.First) && last >= first && end >= last &&
+                        count >= 1 && count <= 400 && capacity >= count && capacity <= 400)
+                    {
+                        if (TryReadMemory(address + selectedIndexOffset, out int selected) &&
+                            selected >= -1 && selected < count)
+                            candidates.Add((address, (int)count, selected, vector));
+                    }
+                }
+
+                var ui = ReadMemory<UiElementBaseOffset>(address);
+                if (depth < 32)
+                    foreach (var child in ReadVector<IntPtr>(ui.ChildrensPtr))
+                        if (child != IntPtr.Zero)
+                            queue.Enqueue((child, depth + 1));
+            }
+            catch { }
+        }
+
+        output.Add($"UI nodes visited: {visited.Count} (limit {maxNodes})");
+        output.Add($"Structurally plausible STC candidates: {candidates.Count}");
+        foreach (var candidate in candidates.OrderByDescending(x => x.Count))
+        {
+            output.Add($"Candidate STC: 0x{candidate.Address.ToInt64():X}, entries={candidate.Count}, selectedIndex={candidate.Selected}");
+            var validNames = 0;
+            for (var i = 0; i < candidate.Count; i++)
+            {
+                var entry = candidate.Vector.First + i * entryStride;
+                var name = TryReadMemory(entry + nameOffset, out StdWString nameHeader)
+                    ? ReadStdWString(nameHeader).Trim()
+                    : string.Empty;
+                var panelOk = TryReadMemory(entry + inventoryPanelOffset, out IntPtr panel);
+                var buttonOk = TryReadMemory(entry + tabButtonOffset, out IntPtr button);
+                bool nameLooksReadable = !string.IsNullOrWhiteSpace(name) &&
+                    name.Length <= 80 && !name.Any(char.IsControl);
+                if (nameLooksReadable) validNames++;
+                output.Add($"  Entry[{i}] selected={i == candidate.Selected} name=[{name}] nameHeader={nameHeader} panel={(panelOk ? $"0x{panel.ToInt64():X}" : "unreadable")} panelPlausible={(panelOk && IsUserPointer(panel))} button={(buttonOk ? $"0x{button.ToInt64():X}" : "unreadable")} buttonPlausible={(buttonOk && IsUserPointer(button))}");
+            }
+            output.Add($"  Readable names: {validNames}/{candidate.Count}");
+        }
+
+        if (candidates.Count == 0)
+            output.Add("No candidate passed vector and selected-index validation. This does not prove the STC is absent; the root path, ancestor relationship or offsets may differ.");
+        else
+            output.Add("IMPORTANT: structural plausibility is not confirmation. Compare names, selected index and panel pointers against the live stash UI before integrating this layout.");
+        return output;
+    }
+
     /// <summary>
     /// Reads the server-side stash-tab name records independently of the UI tree.
     /// The two candidate LocalPlayerStruct offsets are deliberately tested because
