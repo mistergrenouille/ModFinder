@@ -48,6 +48,7 @@ internal sealed partial class StashScanDiagnostic
                 continue;
 
             var name = ReadStdWString(nameHeader).Trim();
+            AppendPremiumGridSlotStructure(tabIndex, name, panel, targets, output);
             var tabHits = new Dictionary<int, Dictionary<int, HashSet<string>>>();
             var queue = new Queue<(IntPtr Address, string Path, int Depth, int OwnerBranch)>();
             var visited = new HashSet<long>();
@@ -119,4 +120,120 @@ internal sealed partial class StashScanDiagnostic
 
         output.Add("A branch is a candidate sub-inventory owner only when its exact references are unique and repeatable; selector-to-branch pairing still requires a structural or state link.");
     }
+    /// <summary>
+    /// Dumps large square direct panel branches as candidate premium grids.
+    /// Both members of each observed two-node slot pattern are inspected;
+    /// neither member is presumed to own the item.
+    /// </summary>
+    private void AppendPremiumGridSlotStructure(
+        int tabIndex, string tabName, IntPtr panel,
+        Dictionary<long, NestedReferenceTarget> targets, List<string> output)
+    {
+        try
+        {
+            var panelData = ReadMemory<UiElementBaseOffset>(panel);
+            var panelChildren = ReadVector<IntPtr>(panelData.ChildrensPtr);
+            for (var branchIndex = 0; branchIndex < panelChildren.Length; branchIndex++)
+            {
+                var gridAddress = panelChildren[branchIndex];
+                if (!IsUserPointer(gridAddress)) continue;
+
+                UiElementBaseOffset grid;
+                IntPtr[] children;
+                try
+                {
+                    grid = ReadMemory<UiElementBaseOffset>(gridAddress);
+                    children = ReadVector<IntPtr>(grid.ChildrensPtr);
+                }
+                catch { continue; }
+
+                if (children.Length < 16 || grid.UnscaledSize.X < 700 || grid.UnscaledSize.Y < 700)
+                    continue;
+
+                output.Add("");
+                output.Add($"PREMIUM GRID SLOT STRUCTURE: Tab[{tabIndex}] [{tabName}] panel/0/{branchIndex}");
+                output.Add($"  grid=0x{gridAddress.ToInt64():X} size={grid.UnscaledSize.X:0.#}x{grid.UnscaledSize.Y:0.#} visible={IsElementVisible(gridAddress)} directChildren={children.Length} completePairs={children.Length / 2} trailingChildren={children.Length % 2}");
+                output.Add("  Pairing is positional only; both UI nodes and their descendants are inspected independently.");
+
+                for (var pairIndex = 0; pairIndex * 2 < children.Length; pairIndex++)
+                {
+                    var firstIndex = pairIndex * 2;
+                    var secondIndex = firstIndex + 1;
+                    output.Add($"  SLOT-CANDIDATE[{pairIndex}] childIndices={firstIndex},{(secondIndex < children.Length ? secondIndex.ToString() : "none")}");
+                    AppendPremiumSlotNodeProbe("A", children[firstIndex], targets, output);
+                    if (secondIndex < children.Length)
+                        AppendPremiumSlotNodeProbe("B", children[secondIndex], targets, output);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            output.Add($"PREMIUM GRID SLOT STRUCTURE: Tab[{tabIndex}] failed: {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    private void AppendPremiumSlotNodeProbe(
+        string label, IntPtr nodeAddress,
+        Dictionary<long, NestedReferenceTarget> targets, List<string> output)
+    {
+        if (!IsUserPointer(nodeAddress))
+        {
+            output.Add($"    {label}: invalid");
+            return;
+        }
+
+        try
+        {
+            var node = ReadMemory<UiElementBaseOffset>(nodeAddress);
+            var children = ReadVector<IntPtr>(node.ChildrensPtr);
+            var hits = new HashSet<string>(StringComparer.Ordinal);
+            var queue = new Queue<(IntPtr Address, int Depth)>();
+            var visited = new HashSet<long>();
+            queue.Enqueue((nodeAddress, 0));
+
+            while (queue.Count > 0 && visited.Count < 12)
+            {
+                var (address, depth) = queue.Dequeue();
+                if (!IsUserPointer(address) || !visited.Add(address.ToInt64())) continue;
+
+                for (var offset = 0x20; offset <= 0x600; offset += IntPtr.Size)
+                {
+                    if (TryReadMemory(address + offset, out IntPtr value) &&
+                        targets.TryGetValue(value.ToInt64(), out var target))
+                        hits.Add($"id={target.InventoryId}:{target.Kind}@+0x{offset:X}");
+                }
+
+                if (depth >= 2) continue;
+                try
+                {
+                    var data = ReadMemory<UiElementBaseOffset>(address);
+                    foreach (var child in ReadVector<IntPtr>(data.ChildrensPtr).Take(8))
+                        if (IsUserPointer(child)) queue.Enqueue((child, depth + 1));
+                }
+                catch { }
+            }
+
+            output.Add($"    {label}: ptr=0x{nodeAddress.ToInt64():X} size={node.UnscaledSize.X:0.#}x{node.UnscaledSize.Y:0.#} visible={IsElementVisible(nodeAddress)} flags=0x{node.Flags:X8} children={children.Length} descendantsInspected={visited.Count} exactRefs={(hits.Count == 0 ? "none" : string.Join(",", hits.OrderBy(x => x, StringComparer.Ordinal)))}");
+            for (var i = 0; i < Math.Min(children.Length, 8); i++)
+            {
+                var child = children[i];
+                if (!IsUserPointer(child))
+                {
+                    output.Add($"      child[{i}]=invalid");
+                    continue;
+                }
+                try
+                {
+                    var childData = ReadMemory<UiElementBaseOffset>(child);
+                    output.Add($"      child[{i}]=0x{child.ToInt64():X} size={childData.UnscaledSize.X:0.#}x{childData.UnscaledSize.Y:0.#} visible={IsElementVisible(child)} grandchildren={ReadVector<IntPtr>(childData.ChildrensPtr).Length}");
+                }
+                catch { output.Add($"      child[{i}]=0x{child.ToInt64():X} read-error"); }
+            }
+        }
+        catch (Exception ex)
+        {
+            output.Add($"    {label}: ptr=0x{nodeAddress.ToInt64():X} read-error={ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
 }
