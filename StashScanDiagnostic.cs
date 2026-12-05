@@ -263,11 +263,12 @@ internal sealed partial class StashScanDiagnostic
     /// can reference the same underlying inventory.
     /// </summary>
     public HashSet<long> DiscoverTabItemEntities(
-        IntPtr leftPanel, int tabIndex, IReadOnlyCollection<string>? selectedPanelPaths = null)
+        IntPtr leftPanel, int tabIndex, IReadOnlyCollection<string>? selectedPanelPaths = null, out string scanDetail)
     {
         const int vectorOffset = 0x340, selectedIndexOffset = 0x358, stride = 0x90;
         var result = new HashSet<long>();
-        if (!IsUserPointer(leftPanel) || tabIndex < 0) return result;
+        scanDetail = "start";
+        if (!IsUserPointer(leftPanel) || tabIndex < 0) { scanDetail = "invalid root or tab index"; return result; }
 
         var queue = new Queue<(IntPtr Address, int Depth)>();
         var visited = new HashSet<long>();
@@ -308,15 +309,16 @@ internal sealed partial class StashScanDiagnostic
             }
             catch { }
         }
-        if (!found) return result;
+        if (!found) { scanDetail = $"catalogue not found; visited {visited.Count} nodes"; return result; }
 
         var tabCount = (int)((entries.Last.ToInt64() - entries.First.ToInt64()) / stride);
-        if (tabIndex >= tabCount) return result;
+        if (tabIndex >= tabCount) { scanDetail = $"catalogue found ({tabCount} tabs), requested index out of range"; return result; }
         var entry = entries.First + tabIndex * stride;
         if (!TryReadMemory(entry + 0x80, out IntPtr tabRoot) || !IsUserPointer(tabRoot))
-            return result;
+        { scanDetail = $"catalogue found ({tabCount} tabs), tab root invalid"; return result; }
 
         var roots = new List<IntPtr>();
+        var pathsResolved = 0;
         if (selectedPanelPaths == null || selectedPanelPaths.Count == 0)
         {
             roots.Add(tabRoot);
@@ -331,7 +333,7 @@ internal sealed partial class StashScanDiagnostic
                 var (address, path, depth) = pathQueue.Dequeue();
                 if (!IsUserPointer(address) || !pathVisited.Add(address.ToInt64())) continue;
                 if (selectedPanelPaths.Contains(path, StringComparer.Ordinal))
-                    roots.Add(address);
+                { roots.Add(address); pathsResolved++; }
                 if (depth >= 28) continue;
                 try
                 {
@@ -349,7 +351,8 @@ internal sealed partial class StashScanDiagnostic
         // rebuilds a tab's UI tree. Do not silently report an empty scan: if none
         // of the saved paths resolved, scan the tab root and let the caller's
         // address de-duplication keep overlapping panel views safe.
-        if (roots.Count == 0)
+        var usedTabRootFallback = roots.Count == 0;
+        if (usedTabRootFallback)
             roots.Add(tabRoot);
 
         foreach (var root in roots)
@@ -378,12 +381,15 @@ internal sealed partial class StashScanDiagnostic
         // was already validated by the inventory-correlation diagnostics. Use it
         // as a fallback only for the currently active tab if the catalogue tree
         // yielded no item pointers.
+        var activeItems = new HashSet<long>();
+        var activeIndex = -1;
         if (result.Count == 0)
         {
-            var activeItems = DiscoverActiveTabItemEntities(leftPanel, out var activeIndex);
+            activeItems = DiscoverActiveTabItemEntities(leftPanel, out activeIndex);
             if (activeIndex == tabIndex)
                 result.UnionWith(activeItems);
         }
+        scanDetail = $"catalogue={tabCount} tabs; tabRoot=ok; paths={selectedPanelPaths?.Count ?? 0}/{pathsResolved}; roots={roots.Count}; tabRootFallback={usedTabRootFallback}; treeItems={result.Count - (activeIndex == tabIndex ? activeItems.Count : 0)}; activeIndex={activeIndex}; activeItems={activeItems.Count}";
         return result;
     }
 
