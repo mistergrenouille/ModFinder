@@ -40,55 +40,102 @@ internal sealed class StashScanDiagnostic
     /// </summary>
     public List<StashTabInfo> DiscoverTabs(IntPtr leftPanel)
     {
-        var candidatePaths = new[]
-        {
-            new[] { 3, 0, 0, 0, 2 },       // Current StashUtility single-player path
-            new[] { 2, 0, 0, 0, 1, 1 },    // Existing ModFinder diagnostic path
-            new[] { 2, 0, 0, 0, 0, 1, 1 }  // Fragment stash layout
-        };
+        // The live STC catalogue is the authoritative source for tab order and
+        // display names. GameHelper's generic tab-child tree does not expose them.
+        const int entriesVectorOffset = 0x340;
+        const int selectedIndexOffset = 0x358;
+        const int entryStride = 0x90;
+        const int nameOffset = 0x00;
 
-        IntPtr container = IntPtr.Zero;
-        foreach (var path in candidatePaths)
+        var result = new List<StashTabInfo>();
+        if (!IsUserPointer(leftPanel))
+            return result;
+
+        var queue = new Queue<(IntPtr Address, int Depth)>();
+        var visited = new HashSet<long>();
+        queue.Enqueue((leftPanel, 0));
+        IntPtr catalogue = IntPtr.Zero;
+        StdVector entries = default;
+        var selectedIndex = -1;
+
+        while (queue.Count > 0 && visited.Count < 5000)
         {
+            var (address, depth) = queue.Dequeue();
+            if (!IsUserPointer(address) || !visited.Add(address.ToInt64()))
+                continue;
+
             try
             {
-                var candidate = ResolvePath(leftPanel, path);
-                if (candidate != IntPtr.Zero && IsElementVisible(candidate))
+                if (TryReadMemory(address + entriesVectorOffset, out StdVector candidate))
                 {
-                    container = candidate;
-                    break;
+                    long first = candidate.First.ToInt64();
+                    long last = candidate.Last.ToInt64();
+                    long capacityEnd = candidate.End.ToInt64();
+                    long bytes = last - first;
+                    long capacityBytes = capacityEnd - first;
+                    long count = bytes >= 0 && bytes % entryStride == 0 ? bytes / entryStride : -1;
+                    long capacity = capacityBytes >= 0 && capacityBytes % entryStride == 0
+                        ? capacityBytes / entryStride : -1;
+
+                    if (IsUserPointer(candidate.First) && last >= first && capacityEnd >= last &&
+                        count is >= 1 and <= 400 && capacity >= count && capacity <= 400 &&
+                        TryReadMemory(address + selectedIndexOffset, out int selected) &&
+                        selected >= -1 && selected < count)
+                    {
+                        var validEntries = 0;
+                        for (var i = 0; i < Math.Min((int)count, 24); i++)
+                        {
+                            var entry = candidate.First + i * entryStride;
+                            if (TryReadMemory(entry + nameOffset, out StdWString header))
+                            {
+                                var name = ReadStdWString(header).Trim();
+                                if (name.Length > 0 && name.Length <= 80 && !name.Any(char.IsControl))
+                                    validEntries++;
+                            }
+                        }
+
+                        if (validEntries >= Math.Min(2, (int)count))
+                        {
+                            catalogue = address;
+                            entries = candidate;
+                            selectedIndex = selected;
+                            break;
+                        }
+                    }
                 }
+
+                if (depth >= 40)
+                    continue;
+                var ui = ReadMemory<UiElementBaseOffset>(address);
+                foreach (var child in ReadVector<IntPtr>(ui.ChildrensPtr))
+                    if (IsUserPointer(child))
+                        queue.Enqueue((child, depth + 1));
             }
             catch { }
         }
 
-        if (container == IntPtr.Zero)
-            return new List<StashTabInfo>();
+        if (catalogue == IntPtr.Zero)
+            return result;
 
-        var containerData = ReadMemory<UiElementBaseOffset>(container);
-        var tabs = ReadVector<IntPtr>(containerData.ChildrensPtr);
-        // Inactive tab content trees are not reliable classification targets:
-        // their hidden child vectors can retain stale layouts from another tab.
-        // Only classify the currently visible tab; other tabs remain explicitly
-        // Unknown until the user activates them and refreshes the catalogue.
-        var activeIndex = -1;
-        for (var i = 0; i < tabs.Length; i++)
+        var entryCount = (int)((entries.Last.ToInt64() - entries.First.ToInt64()) / entryStride);
+        for (var i = 0; i < entryCount; i++)
         {
-            if (tabs[i] != IntPtr.Zero && IsElementVisible(tabs[i]))
-            {
-                activeIndex = i;
-                break;
-            }
+            var entry = entries.First + i * entryStride;
+            if (!TryReadMemory(entry + nameOffset, out StdWString header))
+                continue;
+
+            var name = ReadStdWString(header).Trim();
+            if (name.Length > 80 || name.Any(char.IsControl))
+                name = string.Empty;
+
+            // The catalogue's display label is authoritative. Type detection
+            // remains a hint only; unknown/abbreviated labels are not discarded.
+            var type = TypeFromText(name);
+            if (string.IsNullOrWhiteSpace(type))
+                type = "Unknown";
+            result.Add(new StashTabInfo(i, type, name, i == selectedIndex));
         }
 
-        var result = new List<StashTabInfo>();
-        for (var i = 0; i < tabs.Length; i++)
-        {
-            if (tabs[i] == IntPtr.Zero) continue;
-            var type = i == activeIndex ? DetectTabType(tabs[i]) : "Unknown";
-            var name = ReadTabName(tabs[i]);
-            result.Add(new StashTabInfo(i, type, name, i == activeIndex));
-        }
         return result;
     }
 
