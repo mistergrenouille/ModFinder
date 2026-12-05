@@ -345,6 +345,13 @@ internal sealed partial class StashScanDiagnostic
             }
         }
 
+        // A selected structural path can become stale when the game lazily
+        // rebuilds a tab's UI tree. Do not silently report an empty scan: if none
+        // of the saved paths resolved, scan the tab root and let the caller's
+        // address de-duplication keep overlapping panel views safe.
+        if (roots.Count == 0)
+            roots.Add(tabRoot);
+
         foreach (var root in roots)
         {
             var itemQueue = new Queue<(IntPtr Address, int Depth)>();
