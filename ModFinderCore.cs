@@ -1438,7 +1438,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             var sourceCount = 0;
             foreach (var tabGroup in selectedSources.GroupBy(key =>
             {
-                var slash = key.IndexOf('/', StringComparison.Ordinal);
+                var slash = key.IndexOf('/');
                 var mainKey = slash >= 0 ? key[..slash] : key;
                 return (Key: mainKey, Index: int.TryParse(mainKey.StartsWith("index:", StringComparison.Ordinal)
                     ? mainKey[6..] : string.Empty, out var index) ? index : -1);
