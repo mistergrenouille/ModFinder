@@ -35,6 +35,14 @@ internal sealed partial class StashScanDiagnostic
             return;
         }
 
+        // Keep a second, deliberately less restrictive entity index. Some stash
+        // inventories (notably Socketable) expose non-grid dimensions such as
+        // 232x1, but their item-list vector can still identify their contents.
+        // Do not discard those inventories merely because they are not a normal
+        // rectangular stash grid.
+        var serverEntitySets = ReadServerInventoryEntitySets(areaInstance, output);
+        var itemEntityCache = new Dictionary<long, IntPtr>();
+
         var targets = new Dictionary<long, NestedReferenceTarget>();
         foreach (var inventory in inventories)
         {
@@ -57,7 +65,7 @@ internal sealed partial class StashScanDiagnostic
 
             var name = ReadStdWString(nameHeader).Trim();
             var nodes = BuildPremiumPanelSnapshot(panel, targets, out var truncated);
-            AppendPremiumGridSnapshot(tabIndex, name, nodes, output);
+            AppendPremiumGridSnapshot(tabIndex, name, nodes, serverEntitySets, itemEntityCache, output);
 
             var tabHits = new Dictionary<int, Dictionary<int, HashSet<string>>>();
             foreach (var node in nodes)
@@ -178,7 +186,9 @@ internal sealed partial class StashScanDiagnostic
     }
 
     private void AppendPremiumGridSnapshot(
-        int tabIndex, string tabName, List<PremiumPanelNode> nodes, List<string> output)
+        int tabIndex, string tabName, List<PremiumPanelNode> nodes,
+        Dictionary<int, HashSet<long>> serverEntitySets,
+        Dictionary<long, IntPtr> itemEntityCache, List<string> output)
     {
         var indexByAddress = nodes.Select((node, index) => (node.Address, index))
             .ToDictionary(x => x.Address.ToInt64(), x => x.index);
@@ -213,6 +223,20 @@ internal sealed partial class StashScanDiagnostic
             }
             output.Add("  Slot nodes are resolved from the shared panel snapshot; exact references are shown for each node and its first two descendant levels.");
 
+            var gridIndex = indexByAddress[gridNode.Address.ToInt64()];
+            var gridEntities = CollectSnapshotItemEntities(gridIndex, nodes, itemEntityCache);
+            var gridMatches = serverEntitySets
+                .Select(x => (Id: x.Key, Matches: gridEntities.Count(x.Value.Contains), ServerItems: x.Value.Count))
+                .Where(x => x.Matches > 0)
+                .OrderByDescending(x => x.Matches)
+                .ThenBy(x => x.Id)
+                .ToList();
+            var gridMatchText = gridMatches.Count == 0
+                ? "none"
+                : string.Join(" | ", gridMatches.Take(8).Select(x =>
+                    $"id={x.Id}:{x.Matches}/{gridEntities.Count} (serverItems={x.ServerItems})"));
+            output.Add($"GRID ITEM ENTITY CORRELATION: path={gridNode.Path} visible={IsElementVisible(gridNode.Address)} uiItemEntities={gridEntities.Count} inventoryOverlaps=[{gridMatchText}]");
+
             for (var pair = 0; pair * 2 < children.Length; pair++)
             {
                 var first = pair * 2;
@@ -221,10 +245,60 @@ internal sealed partial class StashScanDiagnostic
                 AppendSnapshotSlotNode("A", children[first], indexByAddress, nodes, output);
                 if (second < children.Length)
                     AppendSnapshotSlotNode("B", children[second], indexByAddress, nodes, output);
+
+                var pairEntities = new HashSet<long>();
+                if (indexByAddress.TryGetValue(children[first].ToInt64(), out var firstIndex))
+                    pairEntities.UnionWith(CollectSnapshotItemEntities(firstIndex, nodes, itemEntityCache));
+                if (second < children.Length &&
+                    indexByAddress.TryGetValue(children[second].ToInt64(), out var secondIndex))
+                    pairEntities.UnionWith(CollectSnapshotItemEntities(secondIndex, nodes, itemEntityCache));
+                if (pairEntities.Count > 0)
+                {
+                    var pairMatches = serverEntitySets
+                        .Select(x => (Id: x.Key, Matches: pairEntities.Count(x.Value.Contains)))
+                        .Where(x => x.Matches > 0)
+                        .OrderByDescending(x => x.Matches)
+                        .ThenBy(x => x.Id)
+                        .Take(4)
+                        .Select(x => $"id={x.Id}:{x.Matches}/{pairEntities.Count}");
+                    output.Add($"    SLOT-ITEM-ENTITY CORRELATION[{pair}]: uiEntities={pairEntities.Count} inventoryOverlaps=[{string.Join(" | ", pairMatches)}]");
+                }
             }
         }
 
         output.Add($"PREMIUM GRID DISCOVERY: Tab[{tabIndex}] [{tabName}] gridsFound={grids.Count}, snapshotNodes={nodes.Count}");
+    }
+
+    private HashSet<long> CollectSnapshotItemEntities(
+        int rootIndex, List<PremiumPanelNode> nodes, Dictionary<long, IntPtr> itemEntityCache)
+    {
+        var entities = new HashSet<long>();
+        var queue = new Queue<int>();
+        var visited = new HashSet<int>();
+        queue.Enqueue(rootIndex);
+
+        while (queue.Count > 0)
+        {
+            var index = queue.Dequeue();
+            if (index < 0 || index >= nodes.Count || !visited.Add(index))
+                continue;
+
+            var node = nodes[index];
+            var address = node.Address.ToInt64();
+            if (!itemEntityCache.TryGetValue(address, out var entity))
+            {
+                entity = FindItemAddress(node.Address);
+                itemEntityCache[address] = entity;
+            }
+
+            if (IsUserPointer(entity))
+                entities.Add(entity.ToInt64());
+
+            foreach (var childIndex in node.Children)
+                queue.Enqueue(childIndex);
+        }
+
+        return entities;
     }
 
     private static void AppendSnapshotSlotNode(
