@@ -125,46 +125,73 @@ internal sealed partial class StashScanDiagnostic
     /// Both members of each observed two-node slot pattern are inspected;
     /// neither member is presumed to own the item.
     /// </summary>
+    /// <summary>
+    /// Finds large premium-grid containers anywhere below a catalogue panel.
+    /// Premium tabs commonly wrap their grid views in an additional content
+    /// root (panel/0), so inspecting only the panel's direct children misses
+    /// the actual grids. Discovery is structural and bounded; no tab family,
+    /// selector count, or fixed nesting path is assumed.
+    /// </summary>
     private void AppendPremiumGridSlotStructure(
         int tabIndex, string tabName, IntPtr panel,
         Dictionary<long, NestedReferenceTarget> targets, List<string> output)
     {
+        const int maxNodes = 2400;
+        const int maxDepth = 16;
         try
         {
-            var panelData = ReadMemory<UiElementBaseOffset>(panel);
-            var panelChildren = ReadVector<IntPtr>(panelData.ChildrensPtr);
-            for (var branchIndex = 0; branchIndex < panelChildren.Length; branchIndex++)
-            {
-                var gridAddress = panelChildren[branchIndex];
-                if (!IsUserPointer(gridAddress)) continue;
+            var queue = new Queue<(IntPtr Address, string Path, int Depth)>();
+            var visited = new HashSet<long>();
+            queue.Enqueue((panel, "panel", 0));
+            var gridCount = 0;
 
-                UiElementBaseOffset grid;
+            while (queue.Count > 0 && visited.Count < maxNodes)
+            {
+                var (address, path, depth) = queue.Dequeue();
+                if (!IsUserPointer(address) || !visited.Add(address.ToInt64()))
+                    continue;
+
+                UiElementBaseOffset node;
                 IntPtr[] children;
                 try
                 {
-                    grid = ReadMemory<UiElementBaseOffset>(gridAddress);
-                    children = ReadVector<IntPtr>(grid.ChildrensPtr);
+                    node = ReadMemory<UiElementBaseOffset>(address);
+                    children = ReadVector<IntPtr>(node.ChildrensPtr);
                 }
                 catch { continue; }
 
-                if (children.Length < 16 || grid.UnscaledSize.X < 700 || grid.UnscaledSize.Y < 700)
-                    continue;
-
-                output.Add("");
-                output.Add($"PREMIUM GRID SLOT STRUCTURE: Tab[{tabIndex}] [{tabName}] panel/0/{branchIndex}");
-                output.Add($"  grid=0x{gridAddress.ToInt64():X} size={grid.UnscaledSize.X:0.#}x{grid.UnscaledSize.Y:0.#} visible={IsElementVisible(gridAddress)} directChildren={children.Length} completePairs={children.Length / 2} trailingChildren={children.Length % 2}");
-                output.Add("  Pairing is positional only; both UI nodes and their descendants are inspected independently.");
-
-                for (var pairIndex = 0; pairIndex * 2 < children.Length; pairIndex++)
+                // Premium stash grids are large square containers with many
+                // direct children. Their location in the panel tree varies.
+                if (children.Length >= 16 &&
+                    node.UnscaledSize.X >= 700 &&
+                    node.UnscaledSize.Y >= 700 &&
+                    Math.Abs(node.UnscaledSize.X - node.UnscaledSize.Y) <= 8)
                 {
-                    var firstIndex = pairIndex * 2;
-                    var secondIndex = firstIndex + 1;
-                    output.Add($"  SLOT-CANDIDATE[{pairIndex}] childIndices={firstIndex},{(secondIndex < children.Length ? secondIndex.ToString() : "none")}");
-                    AppendPremiumSlotNodeProbe("A", children[firstIndex], targets, output);
-                    if (secondIndex < children.Length)
-                        AppendPremiumSlotNodeProbe("B", children[secondIndex], targets, output);
+                    gridCount++;
+                    output.Add("");
+                    output.Add($"PREMIUM GRID SLOT STRUCTURE: Tab[{tabIndex}] [{tabName}] {path}");
+                    output.Add($"  grid=0x{address.ToInt64():X} size={node.UnscaledSize.X:0.#}x{node.UnscaledSize.Y:0.#} visible={IsElementVisible(address)} directChildren={children.Length} completePairs={children.Length / 2} trailingChildren={children.Length % 2}");
+                    output.Add("  Pairing is positional only; both UI nodes and their descendants are inspected independently.");
+
+                    for (var pairIndex = 0; pairIndex * 2 < children.Length; pairIndex++)
+                    {
+                        var firstIndex = pairIndex * 2;
+                        var secondIndex = firstIndex + 1;
+                        output.Add($"  SLOT-CANDIDATE[{pairIndex}] childIndices={firstIndex},{(secondIndex < children.Length ? secondIndex.ToString() : "none")}");
+                        AppendPremiumSlotNodeProbe("A", children[firstIndex], targets, output);
+                        if (secondIndex < children.Length)
+                            AppendPremiumSlotNodeProbe("B", children[secondIndex], targets, output);
+                    }
                 }
+
+                if (depth >= maxDepth)
+                    continue;
+                for (var i = 0; i < children.Length; i++)
+                    if (IsUserPointer(children[i]))
+                        queue.Enqueue((children[i], $"{path}/{i}", depth + 1));
             }
+
+            output.Add($"PREMIUM GRID DISCOVERY: Tab[{tabIndex}] [{tabName}] gridsFound={gridCount}, nodesVisited={visited.Count}, truncated={(queue.Count > 0)}");
         }
         catch (Exception ex)
         {
