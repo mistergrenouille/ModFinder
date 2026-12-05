@@ -933,7 +933,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                     // current collection and would otherwise survive as phantom panels.
                     // Only the empty-snapshot case above retains the last known tree.
                     tab.Panels = currentPanels
-                        .OrderBy(panel => panel.DisplayName, NaturalStringComparer.Ordinal)
+                        .OrderBy(panel => panel.DisplayName, NaturalStringComparer.OrdinalIgnoreCase)
                         .ToList();
                 }
                 // Remove persisted child selections for panels no longer present in
