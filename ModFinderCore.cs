@@ -250,21 +250,9 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
 
         if (ImGui.BeginTabBar("ModFinderMainTabs"))
         {
-            if (ImGui.BeginTabItem("Item & Modifier Search"))
-            {
-                DrawModBrowser();
-                ImGui.EndTabItem();
-            }
-
             if (ImGui.BeginTabItem("Search Builder"))
             {
                 DrawSearchBuilderPreview();
-                ImGui.EndTabItem();
-            }
-
-            if (ImGui.BeginTabItem("Data"))
-            {
-                DrawDataManagementPanel();
                 ImGui.EndTabItem();
             }
 
