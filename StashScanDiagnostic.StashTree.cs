@@ -141,6 +141,55 @@ internal sealed partial class StashScanDiagnostic
 
         if (groups.Count == 0)
         {
+            // Some stash families host each panel view inside a separate wrapper
+            // branch. In that layout the 16 panel roots are structurally equivalent
+            // but do not share the same immediate parent, so sibling grouping misses
+            // them. Group substantial views by a path template that varies at exactly
+            // one child-index segment (for example panel/0/1/{0..15}/0/1).
+            // Prefer the shallowest repeated view collection; deeper repeated
+            // collections are commonly pagination content inside a panel.
+            var branchGroups = new Dictionary<string, List<( (IntPtr Address, string Path, int Parent, int Depth, int ChildCount, float Width, float Height, long Vtable) node, int index)>>();
+            foreach (var candidate in candidates)
+            {
+                var segments = candidate.node.Path.Split('/');
+                for (var varying = 1; varying < segments.Length; varying++)
+                {
+                    var template = (string[])segments.Clone();
+                    template[varying] = "{*}";
+                    var key = string.Join("/", template) + $"|depth:{candidate.node.Depth}|class:{candidate.node.Vtable:X}";
+                    if (!branchGroups.TryGetValue(key, out var members))
+                        branchGroups[key] = members = [];
+                    members.Add(candidate);
+                }
+            }
+
+            var repeatedBranches = branchGroups.Values
+                .Where(members => members.Select(x => x.node.Path).Distinct(StringComparer.Ordinal).Count() >= 4 &&
+                                  members.Select(x => x.node.Path.Split('/')[1..].FirstOrDefault()).Distinct().Count() >= 1)
+                .Select(members => members
+                    .GroupBy(x => x.node.Path, StringComparer.Ordinal)
+                    .Select(g => g.First())
+                    .OrderBy(x => x.node.Path, StringComparer.Ordinal)
+                    .ToList())
+                .Where(members => members.Count >= 4)
+                .OrderBy(members => members[0].node.Depth)
+                .ThenByDescending(members => members.Count)
+                .ToArray();
+
+            if (repeatedBranches.Length > 0)
+            {
+                var shallowestDepth = repeatedBranches[0][0].node.Depth;
+                var outermost = repeatedBranches
+                    .Where(members => members[0].node.Depth == shallowestDepth)
+                    .OrderByDescending(members => members.Count)
+                    .First();
+                if (outermost.Count >= 4)
+                    groups.Add(outermost);
+            }
+        }
+
+        if (groups.Count == 0)
+        {
             // Some tabs expose one shared inventory view and a set of selector
             // controls. Those controls are not necessarily siblings: the Relic
             // tab, for example, places eight controls under one branch and the
