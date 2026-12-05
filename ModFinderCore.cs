@@ -1461,6 +1461,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
 
             var matched = new Dictionary<long, (string BaseName, List<string> Profiles)>();
             var evaluated = 0;
+            var invalidEntities = 0;
             foreach (var addressValue in allAddresses)
             {
                 var address = new IntPtr(addressValue);
@@ -1472,7 +1473,11 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                         new object[] { address }, null) as Item;
                 }
                 catch { continue; }
-                if (item == null || !item.IsValid) continue;
+                if (item == null || !item.IsValid)
+                {
+                    invalidEntities++;
+                    continue;
+                }
                 evaluated++;
                 var baseName = item.TryGetComponent<Base>(out var baseComponent)
                     ? (baseComponent.BaseItemName ?? baseComponent.InternalName ?? item.Path)
@@ -1489,7 +1494,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
 
             foreach (var result in matched.Values.OrderBy(x => x.BaseName, StringComparer.OrdinalIgnoreCase))
                 stashSearchResults.Add($"{result.BaseName} — {string.Join(", ", result.Profiles.Distinct(StringComparer.Ordinal))}");
-            stashSearchStatus = $"Scanned {evaluated} valid items from {sourceCount} selected source group(s); {matched.Count} item(s) matched {profiles.Length} enabled profile(s).";
+            stashSearchStatus = $"Found {allAddresses.Count} UI item pointer(s); {evaluated} valid, {invalidEntities} invalid. Scanned {sourceCount} selected source group(s); {matched.Count} match(es) across {profiles.Length} enabled profile(s).";
         }
         catch (Exception ex)
         {
