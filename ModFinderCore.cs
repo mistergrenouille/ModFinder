@@ -657,7 +657,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         }
 
         var selectedTabCount = selectedTabKeys.Count;
-        var selectedPanelCount = sourceKeys.Count(key => key.Contains("/path:", StringComparison.Ordinal));
+        var selectedPanelCount = sourceKeys.Count(key => key.Contains("/path:", StringComparison.Ordinal) || key.Contains("/view:", StringComparison.Ordinal));
         var summary = selectedTabCount == 0
             ? "No sources selected"
             : selectedPanelCount == 0
@@ -703,7 +703,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                     var selected = sourceKeys.Contains(tabKey, StringComparer.Ordinal) ||
                                    sourceKeys.Contains(panel.Key, StringComparer.Ordinal);
                     ImGui.PushID(panel.Key);
-                    if (ImGui.Checkbox($"{panel.DisplayName} ({panel.ItemCount} items)", ref selected))
+                    if (ImGui.Checkbox(panel.ItemCount >= 0 ? $"{panel.DisplayName} ({panel.ItemCount} items)" : panel.DisplayName, ref selected))
                     {
                         if (sourceKeys.Contains(tabKey, StringComparer.Ordinal))
                         {
@@ -740,7 +740,9 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         selectedTabKeys.Clear();
         foreach (var key in sourceKeys)
         {
-            var slash = key.IndexOf("/path:", StringComparison.Ordinal);
+            var pathSlash = key.IndexOf("/path:", StringComparison.Ordinal);
+            var viewSlash = key.IndexOf("/view:", StringComparison.Ordinal);
+            var slash = pathSlash >= 0 ? pathSlash : viewSlash;
             var mainKey = slash >= 0 ? key[..slash] : key;
             if (!selectedTabKeys.Contains(mainKey, StringComparer.Ordinal)) selectedTabKeys.Add(mainKey);
         }
