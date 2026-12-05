@@ -1251,6 +1251,89 @@ internal sealed partial class StashScanDiagnostic
             }
         }
 
+        // Capture raw button-object state for repeated, structurally consistent
+        // sibling controls. The normal tree dump exposes flags and dimensions,
+        // but selected state may live in fields owned by the concrete button class.
+        var selectorCandidates = new List<(IntPtr Address, string Path, string ParentPath, int ChildCount, float Width, float Height, long Vtable, uint Flags)>();
+        var childCountsByPath = new Dictionary<string, int>(StringComparer.Ordinal);
+        // Re-walk only the already discovered UI graph; this remains a read-only probe.
+        var probeQueue = new Queue<(IntPtr Address, string Path, int Depth)>();
+        var probeVisited = new HashSet<long>();
+        probeQueue.Enqueue((leftPanel, "LeftPanel", 0));
+        while (probeQueue.Count > 0 && probeVisited.Count < maxNodes)
+        {
+            var (address, path, depth) = probeQueue.Dequeue();
+            if (!IsUserPointer(address) || !probeVisited.Add(address.ToInt64())) continue;
+            try
+            {
+                var data = ReadMemory<UiElementBaseOffset>(address);
+                var children = ReadVector<IntPtr>(data.ChildrensPtr);
+                childCountsByPath[path] = children.Length;
+                if (depth > 0 &&
+                    data.UnscaledSize.X is >= 48 and <= 120 &&
+                    data.UnscaledSize.Y is >= 48 and <= 120 &&
+                    children.Length <= 3)
+                {
+                    var slash = path.LastIndexOf('/');
+                    var parentPath = slash >= 0 ? path[..slash] : string.Empty;
+                    selectorCandidates.Add((address, path, parentPath, children.Length,
+                        data.UnscaledSize.X, data.UnscaledSize.Y, data.Vtable.ToInt64(), data.Flags));
+                }
+                if (depth >= maxDepth) continue;
+                for (var childIndex = 0; childIndex < children.Length; childIndex++)
+                    if (IsUserPointer(children[childIndex]))
+                        probeQueue.Enqueue((children[childIndex], $"{path}/{childIndex}", depth + 1));
+            }
+            catch { }
+        }
+
+        var selectorGroups = selectorCandidates
+            .GroupBy(x => (x.ParentPath, x.Vtable, x.ChildCount,
+                WidthBand: (int)Math.Round(x.Width / 4f),
+                HeightBand: (int)Math.Round(x.Height / 4f)))
+            .Where(group =>
+            {
+                if (group.Count() < 2 || !childCountsByPath.TryGetValue(group.Key.ParentPath, out var parentChildren) ||
+                    parentChildren != group.Count()) return false;
+                var parentAddress = probeVisited.Count > 0
+                    ? selectorCandidates.FirstOrDefault(x => x.Path == group.Key.ParentPath).Address
+                    : IntPtr.Zero;
+                if (!IsUserPointer(parentAddress))
+                {
+                    // Parent itself may not be a selector candidate; resolve it from
+                    // the UI path using the same read-only traversal.
+                    return group.First().Width >= 48 && group.First().Height >= 48;
+                }
+                var parentData = ReadMemory<UiElementBaseOffset>(parentAddress);
+                return parentData.UnscaledSize.Y is >= 60 and <= 140 &&
+                       parentData.UnscaledSize.X >= group.Count() * 48f &&
+                       parentData.UnscaledSize.X <= group.Count() * 120f &&
+                       parentData.UnscaledSize.X / parentData.UnscaledSize.Y >= 3f;
+            })
+            .OrderByDescending(group => group.Count())
+            .ToArray();
+
+        if (selectorGroups.Length > 0)
+        {
+            output.Add("");
+            output.Add("=== REPEATED SELECTOR BUTTON RAW-STATE PROBE ===");
+            output.Add("Read-only qword snapshots of repeated sibling button candidates; compare the same paths across selector changes.");
+            foreach (var group in selectorGroups)
+            {
+                output.Add($"Selector group parent={group.Key.ParentPath} controls={group.Count()} vtable=0x{group.Key.Vtable:X} childCount={group.Key.ChildCount}");
+                var buttonIndex = 0;
+                foreach (var button in group.OrderBy(x => x.Path, StringComparer.Ordinal))
+                {
+                    output.Add($"  Button[{buttonIndex++}] path={button.Path} addr=0x{button.Address.ToInt64():X} flags=0x{button.Flags:X8} size={button.Width:0.##}x{button.Height:0.##}");
+                    for (var offset = 0; offset < 0x180; offset += 8)
+                    {
+                        if (TryReadMemory(button.Address + offset, out ulong value))
+                            output.Add($"    +0x{offset:X3}=0x{value:X16}");
+                    }
+                }
+            }
+        }
+
         output.Insert(4, $"Nodes scanned: {scanned}; unique addresses: {visited.Count}; queue remaining: {queue.Count}.");
         output.Add("");
         output.Add("END OF CAPTURE");
