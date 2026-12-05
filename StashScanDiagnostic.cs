@@ -341,10 +341,12 @@ internal sealed partial class StashScanDiagnostic
         IntPtr leftPanel,
         IntPtr areaInstance,
         out int activeIndex,
-        out int matchedEntityCount)
+        out int matchedEntityCount,
+        out int completeMatchCount)
     {
         activeIndex = -1;
         matchedEntityCount = 0;
+        completeMatchCount = 0;
         var uiEntities = DiscoverActiveTabItemEntities(leftPanel, out activeIndex);
         if (uiEntities.Count == 0 || !IsUserPointer(areaInstance))
             return -1;
@@ -390,6 +392,7 @@ internal sealed partial class StashScanDiagnostic
             return -1;
 
         var completeMatches = new List<(int Id, int Matches)>();
+        var bestMatchCount = 0;
         for (var i = 0; i < count; i++)
         {
             var entry = new IntPtr(first + i * entrySize);
@@ -423,11 +426,13 @@ internal sealed partial class StashScanDiagnostic
                     matches.Add(entityValue);
             }
 
+            bestMatchCount = Math.Max(bestMatchCount, matches.Count);
             if (matches.Count == uiEntities.Count)
                 completeMatches.Add((id, matches.Count));
         }
 
-        matchedEntityCount = uiEntities.Count;
+        matchedEntityCount = bestMatchCount;
+        completeMatchCount = completeMatches.Count;
         return completeMatches.Count == 1 ? completeMatches[0].Id : -1;
     }
 
