@@ -179,6 +179,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     private string stashTabDiscoveryStatus = "Open the stash to discover its structure.";
     private IntPtr lastObservedStashRoot = IntPtr.Zero;
     private List<ModFinderStashTab> availableStashTree = [];
+    private int lastDiscoveredActiveTabIndex = -1;
 
     public override string GetDescription() =>
         "Search item bases and modifiers using ExileData.";
@@ -667,68 +668,80 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             return;
         }
 
-        foreach (var tab in availableStashTree.OrderBy(x => x.Index))
-        {
-            var tabKey = tab.Key;
-            var panels = tab.Panels ?? [];
-            var childKeys = panels.Select(x => x.Key).ToArray();
-            var allChildrenSelected = childKeys.Length > 0 &&
-                childKeys.All(key => sourceKeys.Contains(key, StringComparer.Ordinal));
-            var parentSelected = sourceKeys.Contains(tabKey, StringComparer.Ordinal) || allChildrenSelected;
+        var selectedTabCount = selectedTabKeys.Count;
+        var selectedPanelCount = sourceKeys.Count(key => key.Contains("/path:", StringComparison.Ordinal));
+        var summary = selectedTabCount == 0
+            ? "No sources selected"
+            : selectedPanelCount == 0
+                ? $"{selectedTabCount} tab(s) selected"
+                : $"{selectedTabCount} tab(s), {selectedPanelCount} panel(s) selected";
 
-            if (panels.Count == 0)
+        if (ImGui.BeginCombo($"##stash-sources-{category}", summary, ImGuiComboFlags.HeightLarge))
+        {
+            foreach (var tab in availableStashTree.OrderBy(x => x.Index))
             {
-                if (ImGui.Checkbox($"{tab.Name}##stash-source-{tab.Index}", ref parentSelected))
+                var tabKey = tab.Key;
+                var panels = tab.Panels ?? [];
+                var childKeys = panels.Select(x => x.Key).ToArray();
+                var allChildrenSelected = childKeys.Length > 0 &&
+                    childKeys.All(key => sourceKeys.Contains(key, StringComparer.Ordinal));
+                var parentSelected = sourceKeys.Contains(tabKey, StringComparer.Ordinal) || allChildrenSelected;
+
+                if (panels.Count == 0)
                 {
-                    sourceKeys.RemoveAll(key => key == tabKey);
+                    if (ImGui.Checkbox($"{tab.Name}##stash-source-{tab.Index}", ref parentSelected))
+                    {
+                        sourceKeys.RemoveAll(key => key == tabKey);
+                        if (parentSelected) sourceKeys.Add(tabKey);
+                        SyncSelectedMainTabs(category, sourceKeys, selectedTabKeys);
+                        SaveSettings();
+                    }
+                    continue;
+                }
+
+                if (ImGui.Checkbox($"##stash-parent-check-{tab.Index}", ref parentSelected))
+                {
+                    sourceKeys.RemoveAll(key => key == tabKey || childKeys.Contains(key, StringComparer.Ordinal));
                     if (parentSelected) sourceKeys.Add(tabKey);
                     SyncSelectedMainTabs(category, sourceKeys, selectedTabKeys);
                     SaveSettings();
                 }
-                continue;
-            }
+                ImGui.SameLine();
+                if (!ImGui.TreeNodeEx($"{tab.Name}##stash-tree-{tab.Index}", ImGuiTreeNodeFlags.SpanAvailWidth))
+                    continue;
 
-            if (ImGui.Checkbox($"##stash-parent-check-{tab.Index}", ref parentSelected))
-            {
-                sourceKeys.RemoveAll(key => key == tabKey || childKeys.Contains(key, StringComparer.Ordinal));
-                if (parentSelected) sourceKeys.Add(tabKey);
-                SyncSelectedMainTabs(category, sourceKeys, selectedTabKeys);
-                SaveSettings();
-            }
-            ImGui.SameLine();
-            if (!ImGui.TreeNodeEx($"{tab.Name}##stash-tree-{tab.Index}", ImGuiTreeNodeFlags.SpanAvailWidth))
-                continue;
-
-            foreach (var panel in panels)
-            {
-                var selected = sourceKeys.Contains(tabKey, StringComparer.Ordinal) ||
-                               sourceKeys.Contains(panel.Key, StringComparer.Ordinal);
-                ImGui.PushID(panel.Key);
-                if (ImGui.Checkbox($"{panel.DisplayName} ({panel.ItemCount} items)", ref selected))
+                foreach (var panel in panels)
                 {
-                    if (sourceKeys.Contains(tabKey, StringComparer.Ordinal))
+                    var selected = sourceKeys.Contains(tabKey, StringComparer.Ordinal) ||
+                                   sourceKeys.Contains(panel.Key, StringComparer.Ordinal);
+                    ImGui.PushID(panel.Key);
+                    if (ImGui.Checkbox($"{panel.DisplayName} ({panel.ItemCount} items)", ref selected))
                     {
-                        sourceKeys.RemoveAll(key => key == tabKey);
-                        foreach (var sibling in panels.Where(x => x.Key != panel.Key))
-                            if (!sourceKeys.Contains(sibling.Key, StringComparer.Ordinal)) sourceKeys.Add(sibling.Key);
-                    }
-                    else if (selected)
-                    {
-                        if (!sourceKeys.Contains(panel.Key, StringComparer.Ordinal)) sourceKeys.Add(panel.Key);
-                    }
-                    else sourceKeys.RemoveAll(key => key == panel.Key);
+                        if (sourceKeys.Contains(tabKey, StringComparer.Ordinal))
+                        {
+                            sourceKeys.RemoveAll(key => key == tabKey);
+                            foreach (var sibling in panels.Where(x => x.Key != panel.Key))
+                                if (!sourceKeys.Contains(sibling.Key, StringComparer.Ordinal)) sourceKeys.Add(sibling.Key);
+                        }
+                        else if (selected)
+                        {
+                            if (!sourceKeys.Contains(panel.Key, StringComparer.Ordinal)) sourceKeys.Add(panel.Key);
+                        }
+                        else sourceKeys.RemoveAll(key => key == panel.Key);
 
-                    if (panels.All(x => sourceKeys.Contains(x.Key, StringComparer.Ordinal)))
-                    {
-                        sourceKeys.RemoveAll(key => childKeys.Contains(key, StringComparer.Ordinal));
-                        if (!sourceKeys.Contains(tabKey, StringComparer.Ordinal)) sourceKeys.Add(tabKey);
+                        if (panels.All(x => sourceKeys.Contains(x.Key, StringComparer.Ordinal)))
+                        {
+                            sourceKeys.RemoveAll(key => childKeys.Contains(key, StringComparer.Ordinal));
+                            if (!sourceKeys.Contains(tabKey, StringComparer.Ordinal)) sourceKeys.Add(tabKey);
+                        }
+                        SyncSelectedMainTabs(category, sourceKeys, selectedTabKeys);
+                        SaveSettings();
                     }
-                    SyncSelectedMainTabs(category, sourceKeys, selectedTabKeys);
-                    SaveSettings();
+                    ImGui.PopID();
                 }
-                ImGui.PopID();
+                ImGui.TreePop();
             }
-            ImGui.TreePop();
+            ImGui.EndCombo();
         }
         if (sourceKeys.Count == 0)
             ImGui.TextColored(new Vector4(1f, 0.75f, 0.25f, 1f), $"No stash sources selected for {category}.");
@@ -755,6 +768,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             if (root == IntPtr.Zero)
             {
                 lastObservedStashRoot = IntPtr.Zero;
+                lastDiscoveredActiveTabIndex = -1;
                 return;
             }
             if (root != lastObservedStashRoot || availableStashTree.Count == 0)
@@ -952,7 +966,15 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             }
 
             var scanner = new StashScanDiagnostic(handle);
-            cachedActiveStashTabIndex = scanner.DiscoverActiveTabIndex(root);
+            var activeIndex = scanner.DiscoverActiveTabIndex(root);
+            if (activeIndex >= 0 && activeIndex != lastDiscoveredActiveTabIndex)
+            {
+                lastDiscoveredActiveTabIndex = activeIndex;
+                // Re-snapshot on tab switches so lazily instantiated panel trees
+                // are progressively discovered without a per-frame full traversal.
+                RefreshAvailableStashTabs();
+            }
+            cachedActiveStashTabIndex = activeIndex;
             if (availableStashTabs.Count > 0)
             {
                 availableStashTabs = availableStashTabs

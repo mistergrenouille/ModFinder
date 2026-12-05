@@ -96,16 +96,54 @@ internal sealed partial class StashScanDiagnostic
             catch { }
         }
 
-        // Skt's confirmed signature: multiple large, square, slot-bearing grid siblings.
+        // Nested stash panels are sibling views beneath a shared selector/container.
+        // Their visual dimensions are not consistent across stash families, so do
+        // not require square 936x936 grids. Instead look for repeated, substantial
+        // child containers with compatible aspect ratios and slot-like child trees.
+        // A single large inventory view is intentionally left as the main tab.
         var candidates = nodes.Select((node, index) => (node, index))
-            .Where(x => x.node.Depth > 0 && x.node.ChildCount >= 16 &&
-                        x.node.Width >= 700 && x.node.Height >= 700 &&
-                        Math.Abs(x.node.Width - x.node.Height) <= 8).ToArray();
-        var groups = candidates.GroupBy(x => x.node.Parent)
-            .Where(g => g.Key >= 0 && g.Count() >= 2).ToArray();
-        if (groups.Length == 0) return [];
+            .Where(x => x.node.Depth > 0 &&
+                        x.node.ChildCount >= 8 &&
+                        float.IsFinite(x.node.Width) && float.IsFinite(x.node.Height) &&
+                        x.node.Width >= 160 && x.node.Height >= 100 &&
+                        x.node.Width * x.node.Height >= 40000)
+            .ToArray();
 
-        var selected = groups.SelectMany(g => g).OrderBy(x => x.node.Path, StringComparer.Ordinal).ToArray();
+        var groups = new List<List<( (IntPtr Address, string Path, int Parent, int Depth, int ChildCount, float Width, float Height) node, int index)>>();
+        foreach (var parentGroup in candidates.GroupBy(x => x.node.Parent).Where(g => g.Key >= 0))
+        {
+            var remaining = parentGroup.OrderBy(x => x.node.Path, StringComparer.Ordinal).ToList();
+            while (remaining.Count > 1)
+            {
+                var seed = remaining[0];
+                var seedAspect = seed.node.Width / seed.node.Height;
+                var compatible = remaining.Where(candidate =>
+                {
+                    var aspect = candidate.node.Width / candidate.node.Height;
+                    var aspectCompatible = Math.Abs(aspect - seedAspect) <= Math.Max(0.12f, seedAspect * 0.18f);
+                    var countRatio = (float)Math.Max(candidate.node.ChildCount, seed.node.ChildCount) /
+                                     Math.Max(1, Math.Min(candidate.node.ChildCount, seed.node.ChildCount));
+                    return aspectCompatible && countRatio <= 4.5f;
+                }).ToList();
+
+                if (compatible.Count >= 2)
+                {
+                    groups.Add(compatible);
+                    var selectedAddresses = compatible.Select(x => x.node.Address.ToInt64()).ToHashSet();
+                    remaining.RemoveAll(x => selectedAddresses.Contains(x.node.Address.ToInt64()));
+                }
+                else
+                {
+                    remaining.RemoveAt(0);
+                }
+            }
+        }
+
+        if (groups.Count == 0) return [];
+        var selected = groups.SelectMany(g => g)
+            .DistinctBy(x => x.node.Address.ToInt64())
+            .OrderBy(x => x.node.Path, StringComparer.Ordinal)
+            .ToArray();
         var result = new List<ModFinderStashPanel>();
         var cache = new Dictionary<long, IntPtr>();
         for (var i = 0; i < selected.Length; i++)
