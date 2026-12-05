@@ -180,6 +180,8 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     private IntPtr lastObservedStashRoot = IntPtr.Zero;
     private List<ModFinderStashTab> availableStashTree = [];
     private int lastDiscoveredActiveTabIndex = -1;
+    private readonly List<string> stashSearchResults = [];
+    private string stashSearchStatus = "Choose stash sources and click Search selected stash.";
 
     public override string GetDescription() =>
         "Search item bases and modifiers using ExileData.";
@@ -523,6 +525,21 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         if (!string.IsNullOrWhiteSpace(builderLastEvaluation))
             ImGui.TextWrapped(builderLastEvaluation);
         ImGui.TextWrapped("This evaluates one captured item only. It does not search the stash or inventory automatically.");
+
+        ImGui.Separator();
+        ImGui.TextUnformatted("6. Search selected stash sources");
+        ImGui.TextDisabled("Searches enabled saved profiles in the selected source tabs/panels. Run manually after changing stash contents.");
+        if (ImGui.Button("Search selected stash##builder"))
+            RunSelectedStashSearch(builderCategory);
+        ImGui.SameLine();
+        if (ImGui.Button("Clear results##builder"))
+        {
+            stashSearchResults.Clear();
+            stashSearchStatus = "Results cleared.";
+        }
+        ImGui.TextWrapped(stashSearchStatus);
+        foreach (var result in stashSearchResults)
+            ImGui.BulletText(result);
     }
 
     // Until the game's actual custom tab-name metadata is decoded reliably,
@@ -1395,10 +1412,95 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         }
     }
 
-    private bool MatchesSearchProfile(Entity itemEntity, ModFinderSearchProfile profile, out string rejectionReason)
+
+    private void RunSelectedStashSearch(string category)
+    {
+        stashSearchResults.Clear();
+        try
+        {
+            if (handle == null) InitializeReader();
+            if (handle == null) { stashSearchStatus = "Game memory reader unavailable."; return; }
+            var root = GetStashRoot();
+            if (root == IntPtr.Zero) { stashSearchStatus = "Open the stash before searching."; return; }
+            if (!Settings.CategoryStashSourceKeys.TryGetValue(category, out var selectedSources) ||
+                selectedSources == null || selectedSources.Count == 0)
+            { stashSearchStatus = $"No stash sources selected for {category}."; return; }
+
+            var profiles = Settings.SearchProfiles
+                .Where(profile => profile.IsEnabled &&
+                    string.Equals(profile.BuilderCategory, category, StringComparison.Ordinal))
+                .ToArray();
+            if (profiles.Length == 0)
+            { stashSearchStatus = $"No enabled saved profiles for {category}."; return; }
+
+            var scanner = new StashScanDiagnostic(handle);
+            var allAddresses = new HashSet<long>();
+            var sourceCount = 0;
+            foreach (var tabGroup in selectedSources.GroupBy(key =>
+            {
+                var slash = key.IndexOf('/', StringComparison.Ordinal);
+                var mainKey = slash >= 0 ? key[..slash] : key;
+                return (Key: mainKey, Index: int.TryParse(mainKey.StartsWith("index:", StringComparison.Ordinal)
+                    ? mainKey[6..] : string.Empty, out var index) ? index : -1);
+            }))
+            {
+                if (tabGroup.Key.Index < 0) continue;
+                var hasParent = tabGroup.Any(key => string.Equals(key, tabGroup.Key.Key, StringComparison.Ordinal));
+                var paths = hasParent ? null : availableStashTree
+                    .FirstOrDefault(tab => tab.Index == tabGroup.Key.Index)?.Panels
+                    ?.Where(panel => tabGroup.Contains(panel.Key, StringComparer.Ordinal))
+                    .Select(panel => panel.StructuralPath)
+                    .Where(path => !string.IsNullOrWhiteSpace(path))
+                    .Distinct(StringComparer.Ordinal)
+                    .ToArray();
+                if (!hasParent && (paths == null || paths.Length == 0)) continue;
+                var found = scanner.DiscoverTabItemEntities(root, tabGroup.Key.Index, paths);
+                allAddresses.UnionWith(found);
+                sourceCount++;
+            }
+
+            var matched = new Dictionary<long, (string BaseName, List<string> Profiles)>();
+            var evaluated = 0;
+            foreach (var addressValue in allAddresses)
+            {
+                var address = new IntPtr(addressValue);
+                Item? item;
+                try
+                {
+                    item = Activator.CreateInstance(typeof(Item),
+                        BindingFlags.Instance | BindingFlags.NonPublic, null,
+                        new object[] { address }, null) as Item;
+                }
+                catch { continue; }
+                if (item == null || !item.IsValid) continue;
+                evaluated++;
+                var baseName = item.TryGetComponent<Base>(out var baseComponent)
+                    ? (baseComponent.BaseItemName ?? baseComponent.InternalName ?? item.Path)
+                    : item.Path;
+                foreach (var profile in profiles)
+                {
+                    if (!MatchesSearchProfile(item, profile, out _, requireActiveTab: false)) continue;
+                    if (!matched.TryGetValue(addressValue, out var entry))
+                        entry = (baseName, []);
+                    entry.Profiles.Add(profile.Name);
+                    matched[addressValue] = entry;
+                }
+            }
+
+            foreach (var result in matched.Values.OrderBy(x => x.BaseName, StringComparer.OrdinalIgnoreCase))
+                stashSearchResults.Add($"{result.BaseName} — {string.Join(", ", result.Profiles.Distinct(StringComparer.Ordinal))}");
+            stashSearchStatus = $"Scanned {evaluated} valid items from {sourceCount} selected source group(s); {matched.Count} item(s) matched {profiles.Length} enabled profile(s).";
+        }
+        catch (Exception ex)
+        {
+            stashSearchStatus = $"Stash search failed: {ex.GetType().Name}: {ex.Message}";
+        }
+    }
+
+    private bool MatchesSearchProfile(Entity itemEntity, ModFinderSearchProfile profile, out string rejectionReason, bool requireActiveTab = true)
     {
         rejectionReason = "Unknown rejection.";
-        if (!IsProfileTabActive(profile, out rejectionReason))
+        if (requireActiveTab && !IsProfileTabActive(profile, out rejectionReason))
             return false;
         if (exileDataSnapshot == null)
         {
