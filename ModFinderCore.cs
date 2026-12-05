@@ -892,27 +892,60 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 foreach (var tab in discoveredTree)
                     if (oldByIndex.TryGetValue(tab.Index, out var previous))
                         tab.InventoryId = previous.InventoryId;
-                // Preserve previously discovered descendants when the current UI snapshot is
-                // incomplete (for example, a premium tab has not instantiated every view yet).
-                // Merge by structural path; never persist runtime pointers.
+                // Preserve cached descendants only when the current snapshot is a
+                // demonstrable partial rediscovery of the same panel collection.
+                // A different non-empty collection is authoritative: blindly appending
+                // old paths here caused stale selector/page candidates to appear beside
+                // the newly discovered real panels (e.g. 16 panels plus 10 old controls).
+                // Runtime pointers are never persisted; structural paths are the identity.
                 var previousTree = Settings.CachedStashTabs ?? [];
                 foreach (var tab in discoveredTree)
                 {
                     var previous = previousTree.FirstOrDefault(x => x.Index == tab.Index);
-                    if (previous == null || previous.Panels == null || previous.Panels.Count == 0)
+                    if (previous?.Panels == null || previous.Panels.Count == 0)
                         continue;
-                    var mergedPanels = new List<ModFinderStashPanel>(tab.Panels ?? []);
-                    foreach (var oldPanel in previous.Panels)
+
+                    var currentPanels = tab.Panels ?? [];
+                    if (currentPanels.Count == 0)
                     {
-                        if (mergedPanels.Any(panel =>
-                                panel.StructuralPath == oldPanel.StructuralPath ||
-                                panel.Key == oldPanel.Key))
-                            continue;
-                        mergedPanels.Add(oldPanel);
+                        // An empty snapshot can mean lazy UI construction, not that the
+                        // tab has no panels. Retain the last known complete discovery.
+                        tab.Panels = previous.Panels;
+                        continue;
                     }
-                    tab.Panels = mergedPanels
-                        .OrderBy(panel => panel.StructuralPath, StringComparer.Ordinal)
-                        .ToList();
+
+                    static string PanelIdentity(ModFinderStashPanel panel) =>
+                        !string.IsNullOrWhiteSpace(panel.StructuralPath)
+                            ? panel.StructuralPath
+                            : panel.Key;
+
+                    var currentIds = currentPanels
+                        .Select(PanelIdentity)
+                        .Where(key => !string.IsNullOrWhiteSpace(key))
+                        .ToHashSet(StringComparer.Ordinal);
+                    var previousIds = previous.Panels
+                        .Select(PanelIdentity)
+                        .Where(key => !string.IsNullOrWhiteSpace(key))
+                        .ToHashSet(StringComparer.Ordinal);
+
+                    // Merge only if at least one structural identity overlaps.
+                    // With no overlap, the old collection is stale or belongs to a
+                    // different UI branch; keeping it would create duplicate panels.
+                    if (currentIds.Overlaps(previousIds))
+                    {
+                        var mergedPanels = new List<ModFinderStashPanel>(currentPanels);
+                        foreach (var oldPanel in previous.Panels)
+                        {
+                            var identity = PanelIdentity(oldPanel);
+                            if (string.IsNullOrWhiteSpace(identity) || currentIds.Contains(identity))
+                                continue;
+                            mergedPanels.Add(oldPanel);
+                        }
+
+                        tab.Panels = mergedPanels
+                            .OrderBy(panel => panel.StructuralPath, StringComparer.Ordinal)
+                            .ToList();
+                    }
                 }
                 Settings.CachedStashTabs = discoveredTree;
                 availableStashTree = discoveredTree;
