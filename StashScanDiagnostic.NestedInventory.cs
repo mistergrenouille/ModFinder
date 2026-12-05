@@ -11,15 +11,23 @@ internal sealed partial class StashScanDiagnostic
 {
     private sealed record NestedReferenceTarget(int InventoryId, string Kind);
 
+    private sealed class PremiumPanelNode
+    {
+        public IntPtr Address { get; init; }
+        public string Path { get; init; } = string.Empty;
+        public int Depth { get; init; }
+        public int ParentIndex { get; init; } = -1;
+        public List<int> Children { get; } = new();
+        public HashSet<string> ExactRefs { get; } = new(StringComparer.Ordinal);
+    }
+
     private void AppendNestedInventoryCorrelationProbe(
         StdVector entries, int countEntries, IntPtr areaInstance, List<string> output)
     {
         output.Add("");
-        output.Add("=== NESTED PANEL -> SERVER INVENTORY CORRELATION ===");
-        output.Add("Each UI node is checked for exact references to validated inventory structs, item cells, and item entities.");
-        output.Add("The reported owner is the immediate panel branch below panel/0; this is evidence of containment, not an assumed selector mapping.");
+        output.Add("=== BATCHED NESTED PANEL -> SERVER INVENTORY CORRELATION ===");
+        output.Add("Each catalogue panel is traversed once breadth-first. Node structure and exact inventory/cell/entity references are collected together, then analysed by depth and parent-child relationships.");
 
-        // Reuse the validated PlayerInventories and InventoryItem layout probe.
         var inventories = ReadReverseInventories(areaInstance, output);
         if (inventories.Count == 0)
         {
@@ -48,219 +56,199 @@ internal sealed partial class StashScanDiagnostic
                 continue;
 
             var name = ReadStdWString(nameHeader).Trim();
-            AppendPremiumGridSlotStructure(tabIndex, name, panel, targets, output);
-            var tabHits = new Dictionary<int, Dictionary<int, HashSet<string>>>();
-            var queue = new Queue<(IntPtr Address, string Path, int Depth, int OwnerBranch)>();
-            var visited = new HashSet<long>();
-            queue.Enqueue((panel, "panel", 0, -1));
+            var nodes = BuildPremiumPanelSnapshot(panel, targets, out var truncated);
+            AppendPremiumGridSnapshot(tabIndex, name, nodes, output);
 
-            while (queue.Count > 0 && visited.Count < 2400)
+            var tabHits = new Dictionary<int, Dictionary<int, HashSet<string>>>();
+            foreach (var node in nodes)
             {
-                var (address, path, depth, ownerBranch) = queue.Dequeue();
-                if (!IsUserPointer(address) || !visited.Add(address.ToInt64()))
+                if (node.ExactRefs.Count == 0)
                     continue;
 
-                try
+                var ownerBranch = -1;
+                if (node.Path.StartsWith("panel/0/", StringComparison.Ordinal))
                 {
-                    var ui = ReadMemory<UiElementBaseOffset>(address);
-                    for (var offset = 0x20; offset <= 0x600; offset += IntPtr.Size)
-                    {
-                        if (!TryReadMemory(address + offset, out IntPtr value) ||
-                            !targets.TryGetValue(value.ToInt64(), out var target))
-                            continue;
-
-                        var branch = ownerBranch;
-                        if (branch < 0 && path.StartsWith("panel/0/", StringComparison.Ordinal))
-                        {
-                            var tail = path.AsSpan("panel/0/".Length);
-                            var slash = tail.IndexOf('/');
-                            var first = slash < 0 ? tail : tail[..slash];
-                            if (int.TryParse(first, out var parsed))
-                                branch = parsed;
-                        }
-                        if (branch < 0)
-                            branch = -1;
-
-                        if (!tabHits.TryGetValue(branch, out var byInventory))
-                            tabHits[branch] = byInventory = new();
-                        if (!byInventory.TryGetValue(target.InventoryId, out var kinds))
-                            byInventory[target.InventoryId] = kinds = new();
-                        kinds.Add(target.Kind);
-                    }
-
-                    if (depth >= 28)
-                        continue;
-                    var children = ReadVector<IntPtr>(ui.ChildrensPtr);
-                    for (var i = 0; i < children.Length; i++)
-                    {
-                        if (!IsUserPointer(children[i]))
-                            continue;
-                        var childBranch = ownerBranch;
-                        if (depth == 1 && path == "panel/0")
-                            childBranch = i;
-                        queue.Enqueue((children[i], $"{path}/{i}", depth + 1, childBranch));
-                    }
+                    var tail = node.Path.AsSpan("panel/0/".Length);
+                    var slash = tail.IndexOf('/');
+                    var first = slash < 0 ? tail : tail[..slash];
+                    if (int.TryParse(first, out var parsed))
+                        ownerBranch = parsed;
                 }
-                catch { }
+
+                foreach (var hit in node.ExactRefs)
+                {
+                    // Stored as "id=<n>:<kind>@+<offset>" to retain evidence.
+                    var idStart = hit.IndexOf("id=", StringComparison.Ordinal) + 3;
+                    var idEnd = hit.IndexOf(':', idStart);
+                    if (idStart < 3 || idEnd <= idStart ||
+                        !int.TryParse(hit.AsSpan(idStart, idEnd - idStart), out var inventoryId))
+                        continue;
+                    if (!tabHits.TryGetValue(ownerBranch, out var byInventory))
+                        tabHits[ownerBranch] = byInventory = new();
+                    if (!byInventory.TryGetValue(inventoryId, out var kinds))
+                        byInventory[inventoryId] = kinds = new();
+                    var kindStart = hit.IndexOf(':', idEnd) + 1;
+                    var kindEnd = hit.IndexOf('@', kindStart);
+                    if (kindStart > 0 && kindEnd > kindStart)
+                        kinds.Add(hit[kindStart..kindEnd]);
+                }
             }
 
             var totalHits = tabHits.Sum(branch => branch.Value.Sum(inv => inv.Value.Count));
-            if (totalHits == 0)
-                continue;
-
-            output.Add($"Tab[{tabIndex}] name=[{name}] nested exact-reference owners:");
-            foreach (var branch in tabHits.OrderBy(x => x.Key))
+            if (totalHits > 0)
             {
-                var summaries = branch.Value.OrderBy(x => x.Key)
-                    .Select(x => $"id={x.Key} kinds={string.Join("+", x.Value.OrderBy(k => k))}");
-                output.Add($"  panel/0/{(branch.Key < 0 ? "root-or-unclassified" : branch.Key.ToString())}: " +
-                    string.Join(" | ", summaries));
+                output.Add($"Tab[{tabIndex}] name=[{name}] nested exact-reference owners:");
+                foreach (var branch in tabHits.OrderBy(x => x.Key))
+                {
+                    var summaries = branch.Value.OrderBy(x => x.Key)
+                        .Select(x => $"id={x.Key} kinds={string.Join("+", x.Value.OrderBy(k => k))}");
+                    output.Add($"  panel/0/{(branch.Key < 0 ? "root-or-unclassified" : branch.Key.ToString())}: " +
+                        string.Join(" | ", summaries));
+                }
             }
+
+            output.Add($"BATCHED PANEL SCAN: Tab[{tabIndex}] [{name}] nodes={nodes.Count}, exact-reference nodes={nodes.Count(n => n.ExactRefs.Count > 0)}, truncated={truncated}");
         }
 
         output.Add("A branch is a candidate sub-inventory owner only when its exact references are unique and repeatable; selector-to-branch pairing still requires a structural or state link.");
     }
+
     /// <summary>
-    /// Dumps large square direct panel branches as candidate premium grids.
-    /// Both members of each observed two-node slot pattern are inspected;
-    /// neither member is presumed to own the item.
+    /// Builds one breadth-first snapshot for a whole catalogue panel. The UI
+    /// nodes, child relationships and exact pointer references are captured in
+    /// the same pass, avoiding a second traversal for slot diagnostics.
     /// </summary>
-    /// <summary>
-    /// Finds large premium-grid containers anywhere below a catalogue panel.
-    /// Premium tabs commonly wrap their grid views in an additional content
-    /// root (panel/0), so inspecting only the panel's direct children misses
-    /// the actual grids. Discovery is structural and bounded; no tab family,
-    /// selector count, or fixed nesting path is assumed.
-    /// </summary>
-    private void AppendPremiumGridSlotStructure(
-        int tabIndex, string tabName, IntPtr panel,
-        Dictionary<long, NestedReferenceTarget> targets, List<string> output)
+    private List<PremiumPanelNode> BuildPremiumPanelSnapshot(
+        IntPtr panel, Dictionary<long, NestedReferenceTarget> targets, out bool truncated)
     {
-        const int maxNodes = 2400;
-        const int maxDepth = 16;
-        try
+        const int maxNodes = 3200;
+        const int maxDepth = 28;
+        var nodes = new List<PremiumPanelNode>();
+        var indices = new Dictionary<long, int>();
+        var queue = new Queue<(IntPtr Address, string Path, int Depth, int ParentIndex)>();
+        queue.Enqueue((panel, "panel", 0, -1));
+
+        while (queue.Count > 0 && nodes.Count < maxNodes)
         {
-            var queue = new Queue<(IntPtr Address, string Path, int Depth)>();
-            var visited = new HashSet<long>();
-            queue.Enqueue((panel, "panel", 0));
-            var gridCount = 0;
+            var (address, path, depth, parentIndex) = queue.Dequeue();
+            if (!IsUserPointer(address) || indices.ContainsKey(address.ToInt64()))
+                continue;
 
-            while (queue.Count > 0 && visited.Count < maxNodes)
+            UiElementBaseOffset ui;
+            IntPtr[] children;
+            try
             {
-                var (address, path, depth) = queue.Dequeue();
-                if (!IsUserPointer(address) || !visited.Add(address.ToInt64()))
+                ui = ReadMemory<UiElementBaseOffset>(address);
+                children = ReadVector<IntPtr>(ui.ChildrensPtr);
+            }
+            catch { continue; }
+
+            var node = new PremiumPanelNode
+            {
+                Address = address,
+                Path = path,
+                Depth = depth,
+                ParentIndex = parentIndex
+            };
+            var index = nodes.Count;
+            nodes.Add(node);
+            indices[address.ToInt64()] = index;
+            if (parentIndex >= 0)
+                nodes[parentIndex].Children.Add(index);
+
+            // One reference pass per unique UI node. This is the expensive
+            // operation; do it once and reuse the result for all later reports.
+            for (var offset = 0x20; offset <= 0x600; offset += IntPtr.Size)
+            {
+                if (!TryReadMemory(address + offset, out IntPtr value) ||
+                    !targets.TryGetValue(value.ToInt64(), out var target))
                     continue;
-
-                UiElementBaseOffset node;
-                IntPtr[] children;
-                try
-                {
-                    node = ReadMemory<UiElementBaseOffset>(address);
-                    children = ReadVector<IntPtr>(node.ChildrensPtr);
-                }
-                catch { continue; }
-
-                // Premium stash grids are large square containers with many
-                // direct children. Their location in the panel tree varies.
-                if (children.Length >= 16 &&
-                    node.UnscaledSize.X >= 700 &&
-                    node.UnscaledSize.Y >= 700 &&
-                    Math.Abs(node.UnscaledSize.X - node.UnscaledSize.Y) <= 8)
-                {
-                    gridCount++;
-                    output.Add("");
-                    output.Add($"PREMIUM GRID SLOT STRUCTURE: Tab[{tabIndex}] [{tabName}] {path}");
-                    output.Add($"  grid=0x{address.ToInt64():X} size={node.UnscaledSize.X:0.#}x{node.UnscaledSize.Y:0.#} visible={IsElementVisible(address)} directChildren={children.Length} completePairs={children.Length / 2} trailingChildren={children.Length % 2}");
-                    output.Add("  Pairing is positional only; both UI nodes and their descendants are inspected independently.");
-
-                    for (var pairIndex = 0; pairIndex * 2 < children.Length; pairIndex++)
-                    {
-                        var firstIndex = pairIndex * 2;
-                        var secondIndex = firstIndex + 1;
-                        output.Add($"  SLOT-CANDIDATE[{pairIndex}] childIndices={firstIndex},{(secondIndex < children.Length ? secondIndex.ToString() : "none")}");
-                        AppendPremiumSlotNodeProbe("A", children[firstIndex], targets, output);
-                        if (secondIndex < children.Length)
-                            AppendPremiumSlotNodeProbe("B", children[secondIndex], targets, output);
-                    }
-                }
-
-                if (depth >= maxDepth)
-                    continue;
-                for (var i = 0; i < children.Length; i++)
-                    if (IsUserPointer(children[i]))
-                        queue.Enqueue((children[i], $"{path}/{i}", depth + 1));
+                node.ExactRefs.Add($"id={target.InventoryId}:{target.Kind}@+0x{offset:X}");
             }
 
-            output.Add($"PREMIUM GRID DISCOVERY: Tab[{tabIndex}] [{tabName}] gridsFound={gridCount}, nodesVisited={visited.Count}, truncated={(queue.Count > 0)}");
+            if (depth >= maxDepth)
+                continue;
+            for (var i = 0; i < children.Length; i++)
+                if (IsUserPointer(children[i]) && !indices.ContainsKey(children[i].ToInt64()))
+                    queue.Enqueue((children[i], $"{path}/{i}", depth + 1, index));
         }
-        catch (Exception ex)
-        {
-            output.Add($"PREMIUM GRID SLOT STRUCTURE: Tab[{tabIndex}] failed: {ex.GetType().Name}: {ex.Message}");
-        }
+
+        truncated = queue.Count > 0;
+        return nodes;
     }
 
-    private void AppendPremiumSlotNodeProbe(
-        string label, IntPtr nodeAddress,
-        Dictionary<long, NestedReferenceTarget> targets, List<string> output)
+    private void AppendPremiumGridSnapshot(
+        int tabIndex, string tabName, List<PremiumPanelNode> nodes, List<string> output)
     {
-        if (!IsUserPointer(nodeAddress))
+        var indexByAddress = nodes.Select((node, index) => (node.Address, index))
+            .ToDictionary(x => x.Address.ToInt64(), x => x.index);
+
+        var grids = new List<(PremiumPanelNode Node, IntPtr[] Children)>();
+        foreach (var node in nodes)
         {
-            output.Add($"    {label}: invalid");
+            try
+            {
+                var ui = ReadMemory<UiElementBaseOffset>(node.Address);
+                var children = ReadVector<IntPtr>(ui.ChildrensPtr);
+                if (children.Length >= 16 && ui.UnscaledSize.X >= 700 &&
+                    ui.UnscaledSize.Y >= 700 &&
+                    Math.Abs(ui.UnscaledSize.X - ui.UnscaledSize.Y) <= 8)
+                    grids.Add((node, children));
+            }
+            catch { }
+        }
+
+        foreach (var (gridNode, children) in grids)
+        {
+            output.Add("");
+            output.Add($"PREMIUM GRID SLOT STRUCTURE: Tab[{tabIndex}] [{tabName}] {gridNode.Path}");
+            try
+            {
+                var grid = ReadMemory<UiElementBaseOffset>(gridNode.Address);
+                output.Add($"  grid=0x{gridNode.Address.ToInt64():X} size={grid.UnscaledSize.X:0.#}x{grid.UnscaledSize.Y:0.#} visible={IsElementVisible(gridNode.Address)} directChildren={children.Length} completePairs={children.Length / 2} trailingChildren={children.Length % 2}");
+            }
+            catch
+            {
+                output.Add($"  grid=0x{gridNode.Address.ToInt64():X} directChildren={children.Length}");
+            }
+            output.Add("  Slot nodes are resolved from the shared panel snapshot; exact references are shown for each node and its first two descendant levels.");
+
+            for (var pair = 0; pair * 2 < children.Length; pair++)
+            {
+                var first = pair * 2;
+                var second = first + 1;
+                output.Add($"  SLOT-CANDIDATE[{pair}] childIndices={first},{(second < children.Length ? second.ToString() : "none")}");
+                AppendSnapshotSlotNode("A", children[first], indexByAddress, nodes, output);
+                if (second < children.Length)
+                    AppendSnapshotSlotNode("B", children[second], indexByAddress, nodes, output);
+            }
+        }
+
+        output.Add($"PREMIUM GRID DISCOVERY: Tab[{tabIndex}] [{tabName}] gridsFound={grids.Count}, snapshotNodes={nodes.Count}");
+    }
+
+    private static void AppendSnapshotSlotNode(
+        string label, IntPtr address, Dictionary<long, int> indexByAddress,
+        List<PremiumPanelNode> nodes, List<string> output)
+    {
+        if (!indexByAddress.TryGetValue(address.ToInt64(), out var index))
+        {
+            output.Add($"    {label}: ptr=0x{address.ToInt64():X} not-in-snapshot");
             return;
         }
 
-        try
+        var root = nodes[index];
+        var refs = new HashSet<string>(root.ExactRefs, StringComparer.Ordinal);
+        foreach (var childIndex in root.Children)
         {
-            var node = ReadMemory<UiElementBaseOffset>(nodeAddress);
-            var children = ReadVector<IntPtr>(node.ChildrensPtr);
-            var hits = new HashSet<string>(StringComparer.Ordinal);
-            var queue = new Queue<(IntPtr Address, int Depth)>();
-            var visited = new HashSet<long>();
-            queue.Enqueue((nodeAddress, 0));
-
-            while (queue.Count > 0 && visited.Count < 12)
-            {
-                var (address, depth) = queue.Dequeue();
-                if (!IsUserPointer(address) || !visited.Add(address.ToInt64())) continue;
-
-                for (var offset = 0x20; offset <= 0x600; offset += IntPtr.Size)
-                {
-                    if (TryReadMemory(address + offset, out IntPtr value) &&
-                        targets.TryGetValue(value.ToInt64(), out var target))
-                        hits.Add($"id={target.InventoryId}:{target.Kind}@+0x{offset:X}");
-                }
-
-                if (depth >= 2) continue;
-                try
-                {
-                    var data = ReadMemory<UiElementBaseOffset>(address);
-                    foreach (var child in ReadVector<IntPtr>(data.ChildrensPtr).Take(8))
-                        if (IsUserPointer(child)) queue.Enqueue((child, depth + 1));
-                }
-                catch { }
-            }
-
-            output.Add($"    {label}: ptr=0x{nodeAddress.ToInt64():X} size={node.UnscaledSize.X:0.#}x{node.UnscaledSize.Y:0.#} visible={IsElementVisible(nodeAddress)} flags=0x{node.Flags:X8} children={children.Length} descendantsInspected={visited.Count} exactRefs={(hits.Count == 0 ? "none" : string.Join(",", hits.OrderBy(x => x, StringComparer.Ordinal)))}");
-            for (var i = 0; i < Math.Min(children.Length, 8); i++)
-            {
-                var child = children[i];
-                if (!IsUserPointer(child))
-                {
-                    output.Add($"      child[{i}]=invalid");
-                    continue;
-                }
-                try
-                {
-                    var childData = ReadMemory<UiElementBaseOffset>(child);
-                    output.Add($"      child[{i}]=0x{child.ToInt64():X} size={childData.UnscaledSize.X:0.#}x{childData.UnscaledSize.Y:0.#} visible={IsElementVisible(child)} grandchildren={ReadVector<IntPtr>(childData.ChildrensPtr).Length}");
-                }
-                catch { output.Add($"      child[{i}]=0x{child.ToInt64():X} read-error"); }
-            }
+            var child = nodes[childIndex];
+            refs.UnionWith(child.ExactRefs);
+            foreach (var grandchildIndex in child.Children)
+                refs.UnionWith(nodes[grandchildIndex].ExactRefs);
         }
-        catch (Exception ex)
-        {
-            output.Add($"    {label}: ptr=0x{nodeAddress.ToInt64():X} read-error={ex.GetType().Name}: {ex.Message}");
-        }
+
+        output.Add($"    {label}: ptr=0x{address.ToInt64():X} depth={root.Depth} children={root.Children.Count} snapshotRefs={(refs.Count == 0 ? "none" : string.Join(",", refs.OrderBy(x => x, StringComparer.Ordinal).Take(24)))}");
     }
+
 
 }
