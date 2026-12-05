@@ -744,7 +744,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 out var correlatedTabIndex,
                 out var matchedEntityCount);
             var captureTime = DateTime.Now;
-            var stcDiagnostic = scanner.RunStashTabContainerDiagnostic(root);
+            var stcDiagnostic = scanner.RunStashTabContainerDiagnostic(root, Core.States.InGameStateObject.CurrentAreaInstance.Address);
             var serverDiagnostic = scanner.RunServerTabNameDiagnostic(
                 Core.States.InGameStateObject.CurrentAreaInstance.Address,
                 activeUiItemEntities);
