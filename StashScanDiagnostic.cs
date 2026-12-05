@@ -1256,6 +1256,7 @@ internal sealed partial class StashScanDiagnostic
         // but selected state may live in fields owned by the concrete button class.
         var selectorCandidates = new List<(IntPtr Address, string Path, string ParentPath, int ChildCount, float Width, float Height, long Vtable, uint Flags)>();
         var childCountsByPath = new Dictionary<string, int>(StringComparer.Ordinal);
+        var addressesByPath = new Dictionary<string, IntPtr>(StringComparer.Ordinal);
         // Re-walk only the already discovered UI graph; this remains a read-only probe.
         var probeQueue = new Queue<(IntPtr Address, string Path, int Depth)>();
         var probeVisited = new HashSet<long>();
@@ -1269,6 +1270,7 @@ internal sealed partial class StashScanDiagnostic
                 var data = ReadMemory<UiElementBaseOffset>(address);
                 var children = ReadVector<IntPtr>(data.ChildrensPtr);
                 childCountsByPath[path] = children.Length;
+                addressesByPath[path] = address;
                 if (depth > 0 &&
                     data.UnscaledSize.X is >= 48 and <= 120 &&
                     data.UnscaledSize.Y is >= 48 and <= 120 &&
@@ -1295,15 +1297,8 @@ internal sealed partial class StashScanDiagnostic
             {
                 if (group.Count() < 2 || !childCountsByPath.TryGetValue(group.Key.ParentPath, out var parentChildren) ||
                     parentChildren != group.Count()) return false;
-                var parentAddress = probeVisited.Count > 0
-                    ? selectorCandidates.FirstOrDefault(x => x.Path == group.Key.ParentPath).Address
-                    : IntPtr.Zero;
-                if (!IsUserPointer(parentAddress))
-                {
-                    // Parent itself may not be a selector candidate; resolve it from
-                    // the UI path using the same read-only traversal.
-                    return group.First().Width >= 48 && group.First().Height >= 48;
-                }
+                if (!addressesByPath.TryGetValue(group.Key.ParentPath, out var parentAddress) ||
+                    !IsUserPointer(parentAddress)) return false;
                 var parentData = ReadMemory<UiElementBaseOffset>(parentAddress);
                 return parentData.UnscaledSize.Y is >= 60 and <= 140 &&
                        parentData.UnscaledSize.X >= group.Count() * 48f &&
