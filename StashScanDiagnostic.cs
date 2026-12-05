@@ -255,6 +255,118 @@ internal sealed partial class StashScanDiagnostic
         return string.Empty;
     }
 
+
+    /// <summary>
+    /// Collects item entity pointers from one stash tab. When panel paths are
+    /// supplied, only those structural branches are scanned; an empty list scans
+    /// the complete tab. Addresses are deduplicated because multiple panel views
+    /// can reference the same underlying inventory.
+    /// </summary>
+    public HashSet<long> DiscoverTabItemEntities(
+        IntPtr leftPanel, int tabIndex, IReadOnlyCollection<string>? selectedPanelPaths = null)
+    {
+        const int vectorOffset = 0x340, stride = 0x90;
+        var result = new HashSet<long>();
+        if (!IsUserPointer(leftPanel) || tabIndex < 0) return result;
+
+        var queue = new Queue<(IntPtr Address, int Depth)>();
+        var visited = new HashSet<long>();
+        queue.Enqueue((leftPanel, 0));
+        StdVector entries = default;
+        var found = false;
+        while (queue.Count > 0 && visited.Count < 5000)
+        {
+            var (address, depth) = queue.Dequeue();
+            if (!IsUserPointer(address) || !visited.Add(address.ToInt64())) continue;
+            try
+            {
+                if (TryReadMemory(address + vectorOffset, out StdVector candidate))
+                {
+                    long first = candidate.First.ToInt64(), last = candidate.Last.ToInt64(), end = candidate.End.ToInt64();
+                    long bytes = last - first;
+                    long count = bytes >= 0 && bytes % stride == 0 ? bytes / stride : -1;
+                    if (IsUserPointer(candidate.First) && count is >= 1 and <= 400 &&
+                        end >= last && (end - first) % stride == 0)
+                    {
+                        var validNames = 0;
+                        for (var i = 0; i < Math.Min((int)count, 24); i++)
+                            if (TryReadMemory(candidate.First + i * stride, out StdWString header))
+                            {
+                                var name = ReadStdWString(header).Trim();
+                                if (name.Length > 0 && name.Length <= 80 && !name.Any(char.IsControl)) validNames++;
+                            }
+                        if (validNames >= Math.Min(2, (int)count))
+                        { entries = candidate; found = true; break; }
+                    }
+                }
+                if (depth >= 40) continue;
+                var ui = ReadMemory<UiElementBaseOffset>(address);
+                foreach (var child in ReadVector<IntPtr>(ui.ChildrensPtr))
+                    if (IsUserPointer(child)) queue.Enqueue((child, depth + 1));
+            }
+            catch { }
+        }
+        if (!found) return result;
+
+        var tabCount = (int)((entries.Last.ToInt64() - entries.First.ToInt64()) / stride);
+        if (tabIndex >= tabCount) return result;
+        var entry = entries.First + tabIndex * stride;
+        if (!TryReadMemory(entry + 0x80, out IntPtr tabRoot) || !IsUserPointer(tabRoot))
+            return result;
+
+        var roots = new List<IntPtr>();
+        if (selectedPanelPaths == null || selectedPanelPaths.Count == 0)
+        {
+            roots.Add(tabRoot);
+        }
+        else
+        {
+            var pathQueue = new Queue<(IntPtr Address, string Path, int Depth)>();
+            var pathVisited = new HashSet<long>();
+            pathQueue.Enqueue((tabRoot, "panel", 0));
+            while (pathQueue.Count > 0 && pathVisited.Count < 3200)
+            {
+                var (address, path, depth) = pathQueue.Dequeue();
+                if (!IsUserPointer(address) || !pathVisited.Add(address.ToInt64())) continue;
+                if (selectedPanelPaths.Contains(path, StringComparer.Ordinal))
+                    roots.Add(address);
+                if (depth >= 28) continue;
+                try
+                {
+                    var ui = ReadMemory<UiElementBaseOffset>(address);
+                    var children = ReadVector<IntPtr>(ui.ChildrensPtr);
+                    for (var i = 0; i < children.Length; i++)
+                        if (IsUserPointer(children[i]))
+                            pathQueue.Enqueue((children[i], $"{path}/{i}", depth + 1));
+                }
+                catch { }
+            }
+        }
+
+        foreach (var root in roots)
+        {
+            var itemQueue = new Queue<(IntPtr Address, int Depth)>();
+            var itemVisited = new HashSet<long>();
+            itemQueue.Enqueue((root, 0));
+            while (itemQueue.Count > 0 && itemVisited.Count < 3200)
+            {
+                var (address, depth) = itemQueue.Dequeue();
+                if (!IsUserPointer(address) || !itemVisited.Add(address.ToInt64())) continue;
+                try
+                {
+                    var entity = FindItemAddress(address);
+                    if (IsUserPointer(entity)) result.Add(entity.ToInt64());
+                    if (depth >= 28) continue;
+                    var ui = ReadMemory<UiElementBaseOffset>(address);
+                    foreach (var child in ReadVector<IntPtr>(ui.ChildrensPtr))
+                        if (IsUserPointer(child)) itemQueue.Enqueue((child, depth + 1));
+                }
+                catch { }
+            }
+        }
+        return result;
+    }
+
     /// <summary>
     /// Finds item entity pointers actually referenced by the currently active stash-tab UI
     /// subtree. These are compared against InventoryItem.Item pointers in server inventories.
