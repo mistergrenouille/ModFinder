@@ -12,7 +12,7 @@ internal sealed partial class StashScanDiagnostic
     private sealed record NestedReferenceTarget(int InventoryId, string Kind);
 
     private void AppendNestedInventoryCorrelationProbe(
-        StdVector entries, int countEntries, List<string> output)
+        StdVector entries, int countEntries, IntPtr areaInstance, List<string> output)
     {
         output.Add("");
         output.Add("=== NESTED PANEL -> SERVER INVENTORY CORRELATION ===");
@@ -20,9 +20,7 @@ internal sealed partial class StashScanDiagnostic
         output.Add("The reported owner is the immediate panel branch below panel/0; this is evidence of containment, not an assumed selector mapping.");
 
         // Reuse the validated PlayerInventories and InventoryItem layout probe.
-        var inventories = ReadReverseInventories(IntPtr.Zero, output);
-        // ReadReverseInventories requires AreaInstance, so recover the same source
-        // through the current diagnostic's cached area pointer supplied below.
+        var inventories = ReadReverseInventories(areaInstance, output);
         if (inventories.Count == 0)
         {
             output.Add("No validated inventory targets available for nested correlation.");
