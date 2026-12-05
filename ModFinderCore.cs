@@ -174,7 +174,6 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     // Stash tab discovery is cached; it is refreshed on demand and polled lightly
     // while filters are evaluated so category matching is gated by the active tab.
     private List<StashScanDiagnostic.StashTabInfo> availableStashTabs = [];
-    private DateTime nextStashTabRefreshUtc = DateTime.MinValue;
     private int cachedActiveStashTabIndex = -1;
     private DateTime nextActiveStashTabPollUtc = DateTime.MinValue;
     private string stashTabDiscoveryStatus = "Press Refresh to list stash tabs.";
@@ -636,9 +635,6 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
 
     private void DrawCategoryStashTabSelector(string category)
     {
-        if (DateTime.UtcNow >= nextStashTabRefreshUtc && GetStashRoot() != IntPtr.Zero)
-            RefreshAvailableStashTabs();
-
         ImGui.Separator();
         ImGui.TextUnformatted("Stash tabs");
 
@@ -650,6 +646,9 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
 
         if (ImGui.Button($"Refresh stash tabs##{category}"))
             RefreshAvailableStashTabs();
+        ImGui.SameLine();
+        if (ImGui.Button($"Export stash UI diagnostic##{category}"))
+            ExportStashUiDiagnostic();
         ImGui.SameLine();
         ImGui.TextDisabled(stashTabDiscoveryStatus);
 
@@ -733,7 +732,8 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 root,
                 Core.States.InGameStateObject.CurrentAreaInstance.Address,
                 out var correlatedTabIndex,
-                out var matchedEntityCount);
+                out var matchedEntityCount,
+                out var completeMatchCount);
             var captureTime = DateTime.Now;
             var stcDiagnostic = scanner.RunStashTabContainerDiagnostic(root, Core.States.InGameStateObject.CurrentAreaInstance.Address);
             var serverDiagnostic = scanner.RunServerTabNameDiagnostic(
@@ -745,7 +745,8 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             lines.Add($"Active UI tab index: {(activeTab == null ? -1 : activeTab.Index)}");
             lines.Add($"Active UI item-scan tab index: {activeEntityTabIndex}");
             lines.Add($"Active UI item entities found: {activeUiItemEntities.Count}");
-            lines.Add($"Correlated server inventory ID: {(activeInventoryId >= 0 && correlatedTabIndex == activeEntityTabIndex ? activeInventoryId : -1)} (matches {matchedEntityCount}/{activeUiItemEntities.Count})");
+            lines.Add($"Best server-inventory entity match: {matchedEntityCount}/{activeUiItemEntities.Count}; complete candidate inventories: {completeMatchCount}");
+            lines.Add($"Resolved server inventory ID: {(activeInventoryId >= 0 && correlatedTabIndex == activeEntityTabIndex ? activeInventoryId : -1)}");
             lines.Add($"Active UI tab type: {activeTab?.Type ?? "Unknown"}");
             lines.Add($"UI tab children discovered: {tabs.Count}");
             foreach (var tab in tabs.OrderBy(tab => tab.Index))
@@ -772,7 +773,8 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 $"Active UI tab index: {(activeTab == null ? -1 : activeTab.Index)}",
                 $"Active UI item-scan tab index: {activeEntityTabIndex}",
                 $"Active UI item entities found: {activeUiItemEntities.Count}",
-                $"Correlated server inventory ID: {(activeInventoryId >= 0 && correlatedTabIndex == activeEntityTabIndex ? activeInventoryId : -1)} (matches {matchedEntityCount}/{activeUiItemEntities.Count})",
+                $"Best server-inventory entity match: {matchedEntityCount}/{activeUiItemEntities.Count}; complete candidate inventories: {completeMatchCount}",
+                $"Resolved server inventory ID: {(activeInventoryId >= 0 && correlatedTabIndex == activeEntityTabIndex ? activeInventoryId : -1)}",
                 $"Active UI tab type: {activeTab?.Type ?? "Unknown"}",
                 $"UI tab children discovered: {tabs.Count}"
             };
@@ -824,7 +826,8 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                     root,
                     Core.States.InGameStateObject.CurrentAreaInstance.Address,
                     out var inventoryTabIndex,
-                    out var matchedEntityCount);
+                    out var matchedEntityCount,
+                    out var completeMatchCount);
                 if (activeInventoryId >= 0)
                 {
                     discovered = discovered
@@ -842,8 +845,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 MergeDiscoveredStashTabs(discovered);
                 cachedActiveStashTabIndex = discovered.FirstOrDefault(tab => tab.IsActive)?.Index ?? -1;
             }
-            nextActiveStashTabPollUtc = DateTime.UtcNow.AddMilliseconds(250);
-            nextStashTabRefreshUtc = DateTime.UtcNow.AddSeconds(30);
+            nextActiveStashTabPollUtc = DateTime.UtcNow.AddMilliseconds(1000);
             stashTabDiscoveryStatus = discovered.Count == 0
                 ? "No tabs found; the previous saved list was retained."
                 : discovered.Any(tab => tab.IsActive && tab.InventoryId >= 0)
@@ -861,7 +863,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         if (DateTime.UtcNow < nextActiveStashTabPollUtc)
             return cachedActiveStashTabIndex;
 
-        nextActiveStashTabPollUtc = DateTime.UtcNow.AddMilliseconds(250);
+        nextActiveStashTabPollUtc = DateTime.UtcNow.AddMilliseconds(1000);
         try
         {
             if (handle == null)
