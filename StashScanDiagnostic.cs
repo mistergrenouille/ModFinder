@@ -274,6 +274,7 @@ internal sealed partial class StashScanDiagnostic
         var visited = new HashSet<long>();
         queue.Enqueue((leftPanel, 0));
         StdVector entries = default;
+        var catalogueSelectedIndex = -1;
         var found = false;
         while (queue.Count > 0 && visited.Count < 5000)
         {
@@ -299,7 +300,12 @@ internal sealed partial class StashScanDiagnostic
                                 if (name.Length > 0 && name.Length <= 80 && !name.Any(char.IsControl)) validNames++;
                             }
                         if (validNames >= Math.Min(2, (int)count))
-                        { entries = candidate; found = true; break; }
+                        {
+                            entries = candidate;
+                            catalogueSelectedIndex = selectedIndex;
+                            found = true;
+                            break;
+                        }
                     }
                 }
                 if (depth >= 40) continue;
@@ -382,14 +388,23 @@ internal sealed partial class StashScanDiagnostic
         // as a fallback only for the currently active tab if the catalogue tree
         // yielded no item pointers.
         var activeItems = new HashSet<long>();
-        var activeIndex = -1;
+        var activeChildIndex = -1;
+        var usedActiveFallback = false;
         if (result.Count == 0)
         {
-            activeItems = DiscoverActiveTabItemEntities(leftPanel, out activeIndex);
-            if (activeIndex == tabIndex)
+            activeItems = DiscoverActiveTabItemEntities(leftPanel, out activeChildIndex);
+
+            // DiscoverActiveTabItemEntities reports the index within the local
+            // active-tab UI container (often 0 because it contains only the
+            // visible tab). It is NOT the global stash catalogue index. The
+            // catalogue's selected-index field is the correct cross-check.
+            if (catalogueSelectedIndex == tabIndex && activeItems.Count > 0)
+            {
                 result.UnionWith(activeItems);
+                usedActiveFallback = true;
+            }
         }
-        scanDetail = $"requestedIndex={tabIndex}; catalogue={tabCount} tabs; tabRoot=ok; paths={selectedPanelPaths?.Count ?? 0}/{pathsResolved}; roots={roots.Count}; tabRootFallback={usedTabRootFallback}; treeItems={result.Count - (activeIndex == tabIndex ? activeItems.Count : 0)}; activeIndex={activeIndex}; activeItems={activeItems.Count}";
+        scanDetail = $"requestedIndex={tabIndex}; catalogue={tabCount} tabs; catalogueSelectedIndex={catalogueSelectedIndex}; tabRoot=ok; paths={selectedPanelPaths?.Count ?? 0}/{pathsResolved}; roots={roots.Count}; tabRootFallback={usedTabRootFallback}; activeFallback={usedActiveFallback}; activeChildIndex={activeChildIndex}; activeItems={activeItems.Count}";
         return result;
     }
 
