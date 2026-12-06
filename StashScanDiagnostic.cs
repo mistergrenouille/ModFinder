@@ -942,6 +942,18 @@ internal sealed partial class StashScanDiagnostic
 
         AppendTabIdentityMetadataProbe(entries, countEntries, output);
         AppendActiveSelectionConsistencyProbe(leftPanel, catalogue, entries, countEntries, selectedIndex, output);
+        for (var tabIndex = 0; tabIndex < countEntries; tabIndex++)
+        {
+            var tabEntry = entries.First + tabIndex * entryStride;
+            if (!TryReadMemory(tabEntry + nameOffset, out StdWString tabNameHeader)) continue;
+            var tabName = ReadStdWString(tabNameHeader).Trim();
+            if (tabName.Equals("Unq", StringComparison.OrdinalIgnoreCase) ||
+                tabName.Equals("Uniques", StringComparison.OrdinalIgnoreCase))
+            {
+                if (TryReadMemory(tabEntry + inventoryPanelOffset, out IntPtr uniquePanel) && IsUserPointer(uniquePanel))
+                    AppendUniqueTabStructureProbe(leftPanel, uniquePanel, output);
+            }
+        }
         return output;
     }
 
@@ -950,6 +962,86 @@ internal sealed partial class StashScanDiagnostic
     /// used by DetectTabType. Display names are printed only as labels for locating
     /// the corresponding entries; they are never used to classify a tab.
     /// </summary>
+
+    /// <summary>
+    /// Read-only structural probe for the specialised Uniques collection UI.
+    /// Geometry is reported as evidence only; no category-to-inventory mapping is inferred.
+    /// </summary>
+    private void AppendUniqueTabStructureProbe(IntPtr leftPanel, IntPtr uniquePanel, List<string> output)
+    {
+        output.Add("");
+        output.Add("=== UNIQUES CATEGORY / COLLECTION COUNTER STRUCTURE PROBE ===");
+        output.Add("Read-only: captures category-control candidates, rendered text and hierarchy paths.");
+        static bool PlausibleTextHeader(StdWString value) =>
+            value.Length > 0 && value.Length <= 80 && value.Capacity >= value.Length &&
+            value.Capacity <= 256 && (value.Capacity <= 7 || IsUserPointer(value.Buffer));
+        string ReadNodeText(IntPtr address)
+        {
+            if (!TryReadMemory(address + UiElementNameWStringOffset, out StdWString header) || !PlausibleTextHeader(header)) return string.Empty;
+            var value = ReadStdWString(header).Trim();
+            return value.Length <= 80 && !value.Any(char.IsControl) ? value : string.Empty;
+        }
+        var queue = new Queue<(IntPtr Address, string Path, int Depth)>();
+        var visited = new HashSet<long>();
+        queue.Enqueue((uniquePanel, "Unq", 0));
+        var nodeCount = 0; var textCount = 0; var squareCandidates = 0;
+        while (queue.Count > 0 && visited.Count < 1800)
+        {
+            var (address, path, depth) = queue.Dequeue();
+            if (!IsUserPointer(address) || !visited.Add(address.ToInt64())) continue;
+            try
+            {
+                var data = ReadMemory<UiElementBaseOffset>(address);
+                var children = ReadVector<IntPtr>(data.ChildrensPtr);
+                var text = ReadNodeText(address);
+                var width = data.UnscaledSize.X; var height = data.UnscaledSize.Y;
+                var square = width is >= 42 and <= 125 && height is >= 42 and <= 125 && Math.Abs(width - height) <= 18;
+                nodeCount++;
+                if (text.Length > 0)
+                {
+                    textCount++;
+                    output.Add($"UNIQUES-TEXT path={path} addr=0x{address.ToInt64():X} text=[{text}] size={width:0.##}x{height:0.##} children={children.Length} visible={IsElementVisible(address)} flags=0x{data.Flags:X8}");
+                }
+                if (square)
+                {
+                    squareCandidates++;
+                    output.Add($"UNIQUES-SQUARE path={path} addr=0x{address.ToInt64():X} size={width:0.##}x{height:0.##} children={children.Length} visible={IsElementVisible(address)} flags=0x{data.Flags:X8} text=[{text}]");
+                }
+                if (children.Length >= 8 && depth <= 8)
+                    output.Add($"UNIQUES-BRANCH path={path} addr=0x{address.ToInt64():X} depth={depth} children={children.Length} size={width:0.##}x{height:0.##} visible={IsElementVisible(address)} flags=0x{data.Flags:X8}");
+                if (depth >= 20) continue;
+                for (var i = 0; i < children.Length; i++)
+                    if (IsUserPointer(children[i])) queue.Enqueue((children[i], $"{path}/{i}", depth + 1));
+            }
+            catch { }
+        }
+        output.Add($"UNIQUES-PANEL-SUMMARY nodes={nodeCount} textNodes={textCount} squareControlCandidates={squareCandidates} truncated={(queue.Count > 0)}");
+        output.Add("--- UNIQUES GLOBAL COUNTER TEXT SEARCH (LEFT PANEL) ---");
+        var globalQueue = new Queue<(IntPtr Address, string Path, int Depth)>();
+        var globalVisited = new HashSet<long>();
+        globalQueue.Enqueue((leftPanel, "LeftPanel", 0));
+        var globalNodes = 0;
+        while (globalQueue.Count > 0 && globalVisited.Count < 7000)
+        {
+            var (address, path, depth) = globalQueue.Dequeue();
+            if (!IsUserPointer(address) || !globalVisited.Add(address.ToInt64())) continue;
+            try
+            {
+                var data = ReadMemory<UiElementBaseOffset>(address);
+                var children = ReadVector<IntPtr>(data.ChildrensPtr);
+                var text = ReadNodeText(address);
+                if (text.Length > 0 && (text.Contains('/') || text.Contains('%') || (text.Any(char.IsDigit) && text.Length <= 16)))
+                    output.Add($"UNIQUES-COUNTER-CANDIDATE path={path} addr=0x{address.ToInt64():X} text=[{text}] size={data.UnscaledSize.X:0.##}x{data.UnscaledSize.Y:0.##} visible={IsElementVisible(address)} flags=0x{data.Flags:X8}");
+                globalNodes++;
+                if (depth >= 32) continue;
+                for (var i = 0; i < children.Length; i++)
+                    if (IsUserPointer(children[i])) globalQueue.Enqueue((children[i], $"{path}/{i}", depth + 1));
+            }
+            catch { }
+        }
+        output.Add($"UNIQUES-LEFT-PANEL-SUMMARY nodes={globalNodes} truncated={(globalQueue.Count > 0)}");
+    }
+
     private void AppendTabIdentityMetadataProbe(StdVector entries, int countEntries, List<string> output)
     {
         const int stride = 0x90;
