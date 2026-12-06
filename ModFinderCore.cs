@@ -700,6 +700,47 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         SaveSettings();
     }
 
+    private void RemapSelectedSourcesByInventoryId(
+        IReadOnlyList<ModFinderStashTab> previousTabs, IReadOnlyList<ModFinderStashTab> discoveredTabs)
+    {
+        var oldGroups = previousTabs.Where(tab => tab.InventoryId >= 0)
+            .GroupBy(tab => tab.InventoryId).Where(group => group.Count() == 1)
+            .ToDictionary(group => group.Key, group => group.Single());
+        var newGroups = discoveredTabs.Where(tab => tab.InventoryId >= 0)
+            .GroupBy(tab => tab.InventoryId).Where(group => group.Count() == 1)
+            .ToDictionary(group => group.Key, group => group.Single());
+        if (oldGroups.Count == 0 || newGroups.Count == 0) return;
+
+        var indexRemap = new Dictionary<int, int>();
+        foreach (var pair in oldGroups)
+            if (newGroups.TryGetValue(pair.Key, out var current))
+                indexRemap[pair.Value.Index] = current.Index;
+        if (indexRemap.Count == 0) return;
+
+        static string RemapKey(string key, IReadOnlyDictionary<int, int> map)
+        {
+            if (!key.StartsWith("index:", StringComparison.Ordinal)) return key;
+            var slash = key.IndexOf('/');
+            var indexText = slash >= 0 ? key[6..slash] : key[6..];
+            if (!int.TryParse(indexText, out var oldIndex) || !map.TryGetValue(oldIndex, out var newIndex)) return key;
+            return "index:" + newIndex + (slash >= 0 ? key[slash..] : string.Empty);
+        }
+
+        foreach (var category in Settings.CategoryStashSourceKeys.Keys.ToArray())
+        {
+            var keys = Settings.CategoryStashSourceKeys[category];
+            if (keys == null) continue;
+            Settings.CategoryStashSourceKeys[category] = keys.Select(key => RemapKey(key, indexRemap))
+                .Distinct(StringComparer.Ordinal).ToList();
+        }
+        foreach (var category in Settings.CategoryStashTabKeys.Keys.ToArray())
+        {
+            var keys = Settings.CategoryStashTabKeys[category];
+            if (keys == null) continue;
+            Settings.CategoryStashTabKeys[category] = keys.Select(key => RemapKey(key, indexRemap))
+                .Distinct(StringComparer.Ordinal).ToList();
+        }
+    }
     private void DrawCategoryStashTabSelector(string category)
     {
         ImGui.Separator();
@@ -1153,6 +1194,10 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                     stashTabDiscoveryStatus = "Active tab found; server inventory link not yet conclusive.";
                 }
 
+                // Preserve selected stash sources across reorder/rename when both catalogue
+                // snapshots have a unique, verified ServerData inventory ID. Unresolved or
+                // ambiguous tabs deliberately retain their existing index-based selection.
+                RemapSelectedSourcesByInventoryId(Settings.CachedStashTabs ?? [], discovered);
                 MergeDiscoveredStashTabs(discovered);
                 cachedActiveStashTabIndex = discovered.FirstOrDefault(tab => tab.IsActive)?.Index ?? -1;
             }
