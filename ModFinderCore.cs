@@ -690,11 +690,14 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             foreach (var tab in availableStashTree.OrderBy(x => x.Index))
             {
                 var filteringEligible = StashDiscoveryPolicy.IsFilteringEligible(tab.Type);
-                // Old selections are discarded when a tab becomes catalogue-only.
+                // Catalogue-only tabs must never remain selected as filtering sources.
                 if (!filteringEligible)
                 {
-                    if (sourceKeys.RemoveAll(key => key == tab.Key ||
-                        key.StartsWith(tab.Key + "/", StringComparison.Ordinal)) > 0)
+                    var removedSources = sourceKeys.RemoveAll(key => key == tab.Key ||
+                        key.StartsWith(tab.Key + "/", StringComparison.Ordinal));
+                    var removedTabKeys = selectedTabKeys.RemoveAll(key =>
+                        string.Equals(key, tab.Key, StringComparison.Ordinal));
+                    if (removedSources > 0 || removedTabKeys > 0)
                     {
                         SyncSelectedMainTabs(category, sourceKeys, selectedTabKeys);
                         SaveSettings();
@@ -743,6 +746,8 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                     continue;
                 }
 
+                // Disable the complete row/tree for catalogue-only tabs, not just
+                // its checkboxes, so these entries cannot be interacted with.
                 ImGui.BeginDisabled(!filteringEligible);
                 if (ImGui.Checkbox($"##stash-parent-check-{tab.Index}", ref parentSelected))
                 {
@@ -751,43 +756,41 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                     SyncSelectedMainTabs(category, sourceKeys, selectedTabKeys);
                     SaveSettings();
                 }
-                ImGui.EndDisabled();
                 ImGui.SameLine();
-                if (!ImGui.TreeNodeEx($"{tab.Name} ({panels.Count} panels)##stash-tree-{tab.Index}", ImGuiTreeNodeFlags.SpanAvailWidth))
-                    continue;
-
-                foreach (var panel in panels)
+                if (ImGui.TreeNodeEx($"{tab.Name} ({panels.Count} panels)##stash-tree-{tab.Index}", ImGuiTreeNodeFlags.SpanAvailWidth))
                 {
-                    var selected = sourceKeys.Contains(tabKey, StringComparer.Ordinal) ||
-                                   sourceKeys.Contains(panel.Key, StringComparer.Ordinal);
-                    ImGui.PushID(panel.Key);
-                    ImGui.BeginDisabled(!filteringEligible);
-                    if (ImGui.Checkbox(panel.ItemCount >= 0 ? $"{panel.DisplayName} ({panel.ItemCount} items)" : panel.DisplayName, ref selected))
+                    foreach (var panel in panels)
                     {
-                        if (sourceKeys.Contains(tabKey, StringComparer.Ordinal))
+                        var selected = sourceKeys.Contains(tabKey, StringComparer.Ordinal) ||
+                                       sourceKeys.Contains(panel.Key, StringComparer.Ordinal);
+                        ImGui.PushID(panel.Key);
+                        if (ImGui.Checkbox(panel.ItemCount >= 0 ? $"{panel.DisplayName} ({panel.ItemCount} items)" : panel.DisplayName, ref selected))
                         {
-                            sourceKeys.RemoveAll(key => key == tabKey);
-                            foreach (var sibling in panels.Where(x => x.Key != panel.Key))
-                                if (!sourceKeys.Contains(sibling.Key, StringComparer.Ordinal)) sourceKeys.Add(sibling.Key);
-                        }
-                        else if (selected)
-                        {
-                            if (!sourceKeys.Contains(panel.Key, StringComparer.Ordinal)) sourceKeys.Add(panel.Key);
-                        }
-                        else sourceKeys.RemoveAll(key => key == panel.Key);
+                            if (sourceKeys.Contains(tabKey, StringComparison.Ordinal))
+                            {
+                                sourceKeys.RemoveAll(key => key == tabKey);
+                                foreach (var sibling in panels.Where(x => x.Key != panel.Key))
+                                    if (!sourceKeys.Contains(sibling.Key, StringComparer.Ordinal)) sourceKeys.Add(sibling.Key);
+                            }
+                            else if (selected)
+                            {
+                                if (!sourceKeys.Contains(panel.Key, StringComparer.Ordinal)) sourceKeys.Add(panel.Key);
+                            }
+                            else sourceKeys.RemoveAll(key => key == panel.Key);
 
-                        if (panels.All(x => sourceKeys.Contains(x.Key, StringComparer.Ordinal)))
-                        {
-                            sourceKeys.RemoveAll(key => childKeys.Contains(key, StringComparer.Ordinal));
-                            if (!sourceKeys.Contains(tabKey, StringComparer.Ordinal)) sourceKeys.Add(tabKey);
+                            if (panels.All(x => sourceKeys.Contains(x.Key, StringComparer.Ordinal)))
+                            {
+                                sourceKeys.RemoveAll(key => childKeys.Contains(key, StringComparer.Ordinal));
+                                if (!sourceKeys.Contains(tabKey, StringComparer.Ordinal)) sourceKeys.Add(tabKey);
+                            }
+                            SyncSelectedMainTabs(category, sourceKeys, selectedTabKeys);
+                            SaveSettings();
                         }
-                        SyncSelectedMainTabs(category, sourceKeys, selectedTabKeys);
-                        SaveSettings();
+                        ImGui.PopID();
                     }
-                    ImGui.EndDisabled();
-                    ImGui.PopID();
+                    ImGui.TreePop();
                 }
-                ImGui.TreePop();
+                ImGui.EndDisabled();
             }
             ImGui.EndCombo();
         }
