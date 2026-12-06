@@ -182,6 +182,12 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     private int lastDiscoveredActiveTabIndex = -1;
     private readonly List<string> stashSearchResults = [];
     private string stashSearchStatus = "Choose stash sources and click Search selected stash.";
+    // Matched stash items are rendered as colored outlines in DrawUI. Geometry is
+    // refreshed at a low rate; drawing itself remains cheap and runs every frame.
+    private readonly Dictionary<long, HashSet<uint>> matchedStashItemColors = new();
+    private readonly List<(Vector2 Min, Vector2 Max, uint Color)> stashHighlightRects = [];
+    private DateTime nextStashHighlightScanUtc = DateTime.MinValue;
+
 
     public override string GetDescription() =>
         "Search item bases and modifiers using ExileData.";
@@ -1531,6 +1537,9 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     private void RunSelectedStashSearch(string category)
     {
         stashSearchResults.Clear();
+        matchedStashItemColors.Clear();
+        stashHighlightRects.Clear();
+        nextStashHighlightScanUtc = DateTime.MinValue;
         try
         {
             if (handle == null) InitializeReader();
@@ -1633,6 +1642,9 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                         entry = (baseName, []);
                     entry.Profiles.Add(profile.Name);
                     matched[addressValue] = entry;
+                    if (!matchedStashItemColors.TryGetValue(addressValue, out var colors))
+                        matchedStashItemColors[addressValue] = colors = [];
+                    colors.Add(profile.ColorRgba);
                 }
             }
 
@@ -3525,7 +3537,79 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         public void Report(string value) => queue.Enqueue(value);
     }
 
-    public override void DrawUI() { }
+    public override void DrawUI()
+    {
+        if (matchedStashItemColors.Count == 0)
+            return;
+
+        if (DateTime.UtcNow >= nextStashHighlightScanUtc)
+        {
+            nextStashHighlightScanUtc = DateTime.UtcNow.AddMilliseconds(100);
+            stashHighlightRects.Clear();
+            var gameUi = Core.States.InGameStateObject?.GameUi;
+            if (gameUi != null)
+            {
+                var visited = new HashSet<long>();
+                var matchedRects = new HashSet<(long Address, int X, int Y, int W, int H)>();
+                CollectMatchedStashItemRects(gameUi.LeftPanel, visited, matchedRects, 0);
+                CollectMatchedStashItemRects(gameUi.RightPanel, visited, matchedRects, 0);
+            }
+        }
+
+        var drawList = ImGui.GetForegroundDrawList();
+        foreach (var rect in stashHighlightRects)
+            drawList.AddRect(rect.Min, rect.Max, rect.Color, 0f, ImDrawFlags.None, 2f);
+    }
+
+    private void CollectMatchedStashItemRects(
+        UiElementBase? node,
+        HashSet<long> visited,
+        HashSet<(long Address, int X, int Y, int W, int H)> matchedRects,
+        int depth)
+    {
+        if (node == null || node.Address == IntPtr.Zero || depth > 16 ||
+            visited.Count >= 2400 || !visited.Add(node.Address.ToInt64()))
+            return;
+
+        try
+        {
+            if (!node.IsVisible)
+                return;
+
+            var position = node.Position;
+            var size = node.Size;
+
+            // Match the exact item pointer stored by the same UI slot offset used
+            // by the live-item inspector. Only item-bearing UI nodes are outlined.
+            if (size.X >= 12 && size.Y >= 12 &&
+                TryReadUiItemPointer(node.Address, out var itemAddress) &&
+                matchedStashItemColors.TryGetValue(itemAddress.ToInt64(), out var colors))
+            {
+                var key = (itemAddress.ToInt64(),
+                    (int)MathF.Round(position.X), (int)MathF.Round(position.Y),
+                    (int)MathF.Round(size.X), (int)MathF.Round(size.Y));
+                if (matchedRects.Add(key))
+                {
+                    var orderedColors = colors.OrderBy(color => color).ToArray();
+                    for (var index = 0; index < orderedColors.Length; index++)
+                    {
+                        var inset = index * 2f;
+                        var min = new Vector2(position.X + inset, position.Y + inset);
+                        var max = new Vector2(position.X + size.X - inset, position.Y + size.Y - inset);
+                        if (max.X > min.X && max.Y > min.Y)
+                            stashHighlightRects.Add((min, max, orderedColors[index]));
+                    }
+                }
+            }
+
+            for (var i = 0; i < node.TotalChildrens; i++)
+                CollectMatchedStashItemRects(node[i], visited, matchedRects, depth + 1);
+        }
+        catch
+        {
+            // UI nodes may be rebuilt between frames; skip stale nodes safely.
+        }
+    }
 
     private void ExportReport()
     {
