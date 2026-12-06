@@ -329,7 +329,10 @@ internal sealed partial class StashScanDiagnostic
                 Key = $"{tabKey}/{fingerprint}", DisplayName = $"Panel {i + 1}",
                 StructuralPath = candidate.node.Path, Width = candidate.node.Width,
                 Height = candidate.node.Height, SlotCount = candidate.node.ChildCount,
-                ItemCount = entities.Count
+                // A zero here means no item-view entities were instantiated
+                // beneath this panel in the current UI snapshot. It is not proof
+                // that the server-side inventory is empty (inactive pages are lazy).
+                ItemCount = entities.Count > 0 ? entities.Count : -1
             });
         }
         return result;

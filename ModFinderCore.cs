@@ -781,7 +781,26 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             if (root != lastObservedStashRoot || availableStashTree.Count == 0)
             {
                 lastObservedStashRoot = root;
+                lastDiscoveredActiveTabIndex = -1;
+                cachedActiveStashTabIndex = -1;
+                nextActiveStashTabPollUtc = DateTime.MinValue;
                 RefreshAvailableStashTabs();
+            }
+
+            // Poll the selected catalogue entry from the settings UI itself.
+            // Previously tab-change refresh depended on an enabled search profile
+            // calling GetActiveStashTabIndex; without one, users had to press Refresh.
+            if (DateTime.UtcNow >= nextActiveStashTabPollUtc)
+            {
+                nextActiveStashTabPollUtc = DateTime.UtcNow.AddMilliseconds(750);
+                var scanner = new StashScanDiagnostic(handle);
+                var activeIndex = scanner.DiscoverActiveTabIndex(root);
+                if (activeIndex >= 0 && activeIndex != lastDiscoveredActiveTabIndex)
+                {
+                    lastDiscoveredActiveTabIndex = activeIndex;
+                    cachedActiveStashTabIndex = activeIndex;
+                    RefreshAvailableStashTabs();
+                }
             }
         }
         catch { }
