@@ -17,7 +17,6 @@ internal static class StashDiscoveryPolicy
     private static readonly HashSet<string> MetadataOnlyTypes = new(StringComparer.OrdinalIgnoreCase)
     {
         "Currency",
-        "Fragments",
         "Abyss",
         "Breach",
         "Expedition",
