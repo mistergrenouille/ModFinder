@@ -693,8 +693,12 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 // Old selections are discarded when a tab becomes catalogue-only.
                 if (!filteringEligible)
                 {
-                    sourceKeys.RemoveAll(key => key == tab.Key ||
-                        key.StartsWith(tab.Key + "/", StringComparison.Ordinal));
+                    if (sourceKeys.RemoveAll(key => key == tab.Key ||
+                        key.StartsWith(tab.Key + "/", StringComparison.Ordinal)) > 0)
+                    {
+                        SyncSelectedMainTabs(category, sourceKeys, selectedTabKeys);
+                        SaveSettings();
+                    }
                 }
                 var tabKey = tab.Key;
                 var panels = tab.Panels ?? [];
@@ -866,6 +870,14 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
 
             var scanner = new StashScanDiagnostic(handle);
             var lines = scanner.RunTabMetadataDiagnostic(root);
+            // Diagnostics deliberately override the runtime discovery policy so
+            // catalogue-only tabs can still be deeply inspected when investigating
+            // game updates or comparing internal tab structures.
+            var forcedDeepTree = scanner.DiscoverStashTree(root, forceDeepDiscovery: true);
+            lines.Add("");
+            lines.Add("=== FORCED DEEP CATALOGUE DISCOVERY (DIAGNOSTIC OVERRIDE) ===");
+            foreach (var tab in forcedDeepTree.OrderBy(tab => tab.Index))
+                lines.Add($"  tab[{tab.Index}] type={tab.Type} name=[{tab.Name}] panels={tab.Panels.Count}");
             var tabs = scanner.DiscoverTabs(root);
             var activeTab = tabs.FirstOrDefault(tab => tab.IsActive);
             var activeUiItemEntities = scanner.DiscoverActiveTabItemEntities(root, out var activeEntityTabIndex);
