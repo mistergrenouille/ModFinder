@@ -330,6 +330,19 @@ internal sealed partial class StashScanDiagnostic
         if (!TryReadMemory(entry + 0x80, out IntPtr tabRoot) || !IsUserPointer(tabRoot))
         { scanDetail = $"catalogue found ({tabCount} tabs), tab root invalid"; return result; }
 
+        // Prefer the tab-content subtree: panel paths are discovered from this
+        // exact tree, and its descendants reference the item entities shown in the
+        // corresponding inventory view. The catalogue entry root is only a fallback
+        // for stash layouts where the tab-content tree is unavailable.
+        var contentItems = DiscoverTabContentItemEntities(
+            leftPanel, tabIndex, selectedPanelPaths,
+            out var contentChildCount, out var contentPathsResolved, out var contentDetail);
+        if (contentDetail.StartsWith("tabContentChild=", StringComparison.Ordinal))
+        {
+            scanDetail = $"requestedIndex={tabIndex} ({requestedTabName}); catalogue={tabCount} tabs; catalogueSelectedIndex={catalogueSelectedIndex} ({catalogueSelectedName}); sourceTree=tab-content; {contentDetail}";
+            return contentItems;
+        }
+
         var roots = new List<IntPtr>();
         var pathsResolved = 0;
         if (selectedPanelPaths == null || selectedPanelPaths.Count == 0)
@@ -389,21 +402,7 @@ internal sealed partial class StashScanDiagnostic
                 catch { }
             }
         }
-        // The STC entry's panel pointer does not expose item slots in every
-        // stash family. The tab-content container has one child per catalogue
-        // tab; scan the requested child directly, even when another tab is open.
-        var contentItems = new HashSet<long>();
-        var contentChildCount = 0;
-        var contentPathsResolved = 0;
-        var contentDetail = "not attempted";
-        if (result.Count == 0)
-        {
-            contentItems = DiscoverTabContentItemEntities(
-                leftPanel, tabIndex, selectedPanelPaths,
-                out contentChildCount, out contentPathsResolved, out contentDetail);
-            result.UnionWith(contentItems);
-        }
-        scanDetail = $"requestedIndex={tabIndex} ({requestedTabName}); catalogue={tabCount} tabs; catalogueSelectedIndex={catalogueSelectedIndex} ({catalogueSelectedName}); tabRoot=ok; paths={selectedPanelPaths?.Count ?? 0}/{pathsResolved}; roots={roots.Count}; tabRootFallback={usedTabRootFallback}; contentScan=[{contentDetail}]; contentChildren={contentChildCount}; contentPaths={contentPathsResolved}; contentItems={contentItems.Count}";
+        scanDetail = $"requestedIndex={tabIndex} ({requestedTabName}); catalogue={tabCount} tabs; catalogueSelectedIndex={catalogueSelectedIndex} ({catalogueSelectedName}); sourceTree=catalogue-root; paths={selectedPanelPaths?.Count ?? 0}/{pathsResolved}; roots={roots.Count}; tabRootFallback={usedTabRootFallback}; contentFallback=[{contentDetail}; children={contentChildCount}; paths={contentPathsResolved}; items={contentItems.Count}]";
         return result;
     }
 
@@ -500,11 +499,8 @@ internal sealed partial class StashScanDiagnostic
                 }
                 catch { }
             }
-            // Structural panel paths may be rooted at the catalogue's panel
-            // object rather than this UI content child. Fall back to the full
-            // tab content subtree rather than silently returning an empty scan.
-            if (roots.Count == 0)
-                roots.Add(tabRoot);
+            // Do not silently widen a panel-only selection to the entire tab.
+            // If paths don't resolve, return no items and surface the mismatch.
         }
 
         foreach (var root in roots)
