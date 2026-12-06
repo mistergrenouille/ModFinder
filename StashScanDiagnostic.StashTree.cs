@@ -235,17 +235,45 @@ internal sealed partial class StashScanDiagnostic
             }
         }
 
+        // Prefer the strongest repeated collection instead of unioning every
+        // overlapping path-template hypothesis. Unioning sibling and branch
+        // hypotheses inflated Maps from its 16 real panel branches to 31
+        // candidates because wrappers at several depths described the same
+        // collection with different structural paths.
+        if (groups.Count > 0)
+        {
+            var strongest = groups
+                .Select(g => g.DistinctBy(x => x.node.Address.ToInt64()).ToList())
+                .OrderByDescending(g => g.Count)
+                .ThenByDescending(g => g.Sum(x => x.node.ChildCount))
+                .First();
+            groups = [strongest];
+        }
+
+        // Some premium tabs expose one inventory grid rather than a repeated
+        // panel collection. Fragments is a confirmed example: its 936x936
+        // grid has 22 direct children and seven item entities. Keep this
+        // narrowly structural fallback; do not promote ordinary small controls.
         if (groups.Count == 0)
         {
-            // Do not infer stash panels from repeated small controls. Currency
-            // tabs contain many similarly-sized slot/button nodes, which caused
-            // ordinary UI controls to be exposed as dozens of fake panels.
-            // Only report panel groups backed by substantial inventory-view
-            // containers discovered by the structural grouping above.
+            var singleGrids = candidates
+                .Where(x => x.node.ChildCount >= 16 &&
+                            x.node.Width >= 700 && x.node.Height >= 700 &&
+                            Math.Abs(x.node.Width - x.node.Height) <= 8)
+                .OrderByDescending(x => x.node.Width * x.node.Height)
+                .ToList();
+            if (singleGrids.Count > 0)
+            {
+                var largestArea = singleGrids[0].node.Width * singleGrids[0].node.Height;
+                var primary = singleGrids
+                    .Where(x => Math.Abs(x.node.Width * x.node.Height - largestArea) <= largestArea * 0.02f)
+                    .ToList();
+                groups.Add(primary);
+            }
         }
 
         if (groups.Count == 0) return [];
-        var selected = groups.SelectMany(g => g)
+        var selected = groups[0]
             .DistinctBy(x => x.node.Address.ToInt64())
             .OrderBy(x => x.node.Path, StringComparer.Ordinal)
             .ToArray();
