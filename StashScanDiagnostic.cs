@@ -1328,8 +1328,10 @@ internal sealed partial class StashScanDiagnostic
                     }
 
                     if (depth >= 28) continue;
-                    foreach (var child in ReadVector<IntPtr>(ui.ChildrensPtr))
-                        if (IsUserPointer(child)) queue.Enqueue((child, path + "/?", depth + 1));
+                    var children = ReadVector<IntPtr>(ui.ChildrensPtr);
+                    for (var childIndex = 0; childIndex < children.Length; childIndex++)
+                        if (IsUserPointer(children[childIndex]))
+                            queue.Enqueue((children[childIndex], $"{path}/{childIndex}", depth + 1));
                 }
                 catch { }
             }
