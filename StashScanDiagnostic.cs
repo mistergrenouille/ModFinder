@@ -1022,6 +1022,7 @@ internal sealed partial class StashScanDiagnostic
         // /0/1 contains 11 content-page roots and /0/2 contains 22 category controls.
         // Record both sides independently; do not assume a one-to-one mapping.
         AppendUniqueCategoryAndPageProbe(uniquePanel, areaInstance, output);
+        AppendUniqueEntityInventoryCorrelationProbe(uniquePanel, areaInstance, output);
 
         output.Add("--- UNIQUES GLOBAL COUNTER TEXT SEARCH (LEFT PANEL) ---");
         var globalQueue = new Queue<(IntPtr Address, string Path, int Depth)>();
@@ -1140,6 +1141,121 @@ internal sealed partial class StashScanDiagnostic
             else output.Add($"UNIQUES-LINKED-INVENTORY ptr=0x{linkedInventory.ToInt64():X} id={linkedId} layout=unreadable");
         }
         else output.Add("UNIQUES-LINKED-INVENTORY reference at Unq/0/2/0/0 +0x3D8 unavailable or invalid");
+    }
+
+    /// <summary>
+    /// Correlates every unique item entity found beneath each collection page with
+    /// the server inventory entity sets. Also records category child labels and
+    /// raw InventoryItemView backlinks even when their container is not in the
+    /// PlayerInventories vector. This is diagnostic-only.
+    /// </summary>
+    private void AppendUniqueEntityInventoryCorrelationProbe(IntPtr uniquePanel, IntPtr areaInstance, List<string> output)
+    {
+        output.Add("--- UNIQUES CATEGORY LABELS / PAGE ENTITY CORRELATION ---");
+        var categoryRoot = ResolvePath(uniquePanel, new[] { 0, 2 });
+        var categories = IsUserPointer(categoryRoot)
+            ? ReadVector<IntPtr>(ReadMemory<UiElementBaseOffset>(categoryRoot).ChildrensPtr)
+            : Array.Empty<IntPtr>();
+
+        string ReadSafeText(IntPtr address)
+        {
+            if (!IsUserPointer(address) ||
+                !TryReadMemory(address + UiElementNameWStringOffset, out StdWString header) ||
+                header.Length <= 0 || header.Length > 80 || header.Capacity < header.Length ||
+                header.Capacity > 256 || (header.Capacity > 7 && !IsUserPointer(header.Buffer)))
+                return string.Empty;
+            var value = ReadStdWString(header).Trim();
+            return value.Length <= 80 && !value.Any(char.IsControl) ? value : string.Empty;
+        }
+
+        for (var i = 0; i < categories.Length; i++)
+        {
+            var category = categories[i];
+            if (!IsUserPointer(category)) continue;
+            var children = ReadVector<IntPtr>(ReadMemory<UiElementBaseOffset>(category).ChildrensPtr);
+            var childDetails = new List<string>();
+            for (var j = 0; j < children.Length; j++)
+            {
+                var child = children[j];
+                if (!IsUserPointer(child)) continue;
+                var data = ReadMemory<UiElementBaseOffset>(child);
+                var text = ReadSafeText(child);
+                var stringId = ReadStdWString(data.StringIdPtr).Trim();
+                childDetails.Add($"child{j}:size={data.UnscaledSize.X:0.##}x{data.UnscaledSize.Y:0.##},text=[{text}],stringId=[{stringId}],flags=0x{data.Flags:X8}");
+            }
+            output.Add($"UNIQUES-CATEGORY-DETAIL index={i} children=[{string.Join(" | ", childDetails)}]");
+        }
+
+        var inventories = ReadServerInventoryEntitySets(areaInstance, output);
+        var pageRoot = ResolvePath(uniquePanel, new[] { 0, 1 });
+        var pages = IsUserPointer(pageRoot)
+            ? ReadVector<IntPtr>(ReadMemory<UiElementBaseOffset>(pageRoot).ChildrensPtr)
+            : Array.Empty<IntPtr>();
+        for (var pageIndex = 0; pageIndex < pages.Length; pageIndex++)
+        {
+            var page = pages[pageIndex];
+            if (!IsUserPointer(page)) continue;
+            var entities = new Dictionary<long, string>();
+            var rawViews = new List<string>();
+            var queue = new Queue<(IntPtr Address, string Path, int Depth)>();
+            var visited = new HashSet<long>();
+            queue.Enqueue((page, $"Unq/0/1/{pageIndex}", 0));
+            while (queue.Count > 0 && visited.Count < 2400)
+            {
+                var (address, path, depth) = queue.Dequeue();
+                if (!IsUserPointer(address) || !visited.Add(address.ToInt64())) continue;
+                try
+                {
+                    var entity = FindItemAddress(address);
+                    if (IsUserPointer(entity)) entities.TryAdd(entity.ToInt64(), path);
+
+                    // Preserve raw backlink evidence independently of the stricter
+                    // view-container collector. The backlink may refer to a separate
+                    // collection-owned inventory not registered in PlayerInventories.
+                    var ui = ReadMemory<UiElementBaseOffset>(address);
+                    if (ui.Self == address &&
+                        TryReadMemory(address + 0x758, out IntPtr backlink) &&
+                        IsUserPointer(backlink) &&
+                        TryReadMemory(address + 0x760, out uint itemId))
+                    {
+                        TryReadMemory(backlink + 0x150, out int columns);
+                        TryReadMemory(backlink + 0x154, out int rows);
+                        TryReadMemory(backlink + 0x170, out IntPtr first);
+                        TryReadMemory(backlink + 0x178, out IntPtr last);
+                        var idText = inventories.Count == 0 ? "not-indexed" :
+                            inventories.Keys.FirstOrDefault(id => false).ToString();
+                        rawViews.Add($"{path}:view=0x{address.ToInt64():X},itemId={itemId},container=0x{backlink.ToInt64():X},grid={columns}x{rows},items=0x{first.ToInt64():X}..0x{last.ToInt64():X}");
+                    }
+
+                    if (depth >= 26) continue;
+                    var children = ReadVector<IntPtr>(ui.ChildrensPtr);
+                    for (var childIndex = 0; childIndex < children.Length; childIndex++)
+                        if (IsUserPointer(children[childIndex]))
+                            queue.Enqueue((children[childIndex], $"{path}/{childIndex}", depth + 1));
+                }
+                catch { }
+            }
+
+            var matches = inventories
+                .Select(pair => new
+                {
+                    Id = pair.Key,
+                    Overlap = entities.Keys.Count(pair.Value.Contains),
+                    Complete = entities.Count > 0 && entities.Keys.All(pair.Value.Contains),
+                    InventoryCount = pair.Value.Count
+                })
+                .Where(x => x.Overlap > 0)
+                .OrderByDescending(x => x.Complete)
+                .ThenByDescending(x => x.Overlap)
+                .ThenBy(x => x.Id)
+                .Take(12)
+                .ToArray();
+            output.Add($"UNIQUES-PAGE-CORRELATION index={pageIndex} uiEntities={entities.Count} visitedNodes={visited.Count} exactServerMatches=[{string.Join(",", matches.Where(x => x.Complete).Select(x => x.Id))}] bestOverlaps=[{string.Join(",", matches.Select(x => $"{x.Id}:{x.Overlap}/{entities.Count}(server={x.InventoryCount})"))}]");
+            foreach (var item in entities.OrderBy(x => x.Key))
+                output.Add($"  UNIQUES-PAGE-ENTITY page={pageIndex} ptr=0x{item.Key:X} uiPath={item.Value}");
+            foreach (var view in rawViews)
+                output.Add($"  UNIQUES-RAW-VIEW page={pageIndex} {view}");
+        }
     }
 
     private int DiscoverEntitiesInSubtree(IntPtr root, int maxNodes, int maxDepth)
