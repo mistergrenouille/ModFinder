@@ -662,14 +662,10 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         if (!Settings.CategoryStashTabKeys.TryGetValue(category, out var selectedTabKeys) || selectedTabKeys == null)
             Settings.CategoryStashTabKeys[category] = selectedTabKeys = [];
 
-        var uniquesSelected = sourceKeys.Contains("uniques:collection", StringComparer.Ordinal);
-        if (ImGui.Checkbox($"Uniques collection##stash-uniques-{category}", ref uniquesSelected))
-        {
-            sourceKeys.RemoveAll(key => key == "uniques:collection");
-            if (uniquesSelected) sourceKeys.Add("uniques:collection");
+        // Legacy experimental source: keep its collection scanner in the catalogue
+        // diagnostics, but never expose it as a ModFinder filtering source.
+        if (sourceKeys.RemoveAll(key => key == "uniques:collection") > 0)
             SaveSettings();
-        }
-        ImGui.SameLine();
         if (ImGui.Button($"Refresh stash structure##{category}")) RefreshAvailableStashTabs(clearEmptyPanelSnapshots: true);
         ImGui.SameLine();
         if (ImGui.Button($"Export stash UI diagnostic##{category}")) ExportStashUiDiagnostic();
@@ -693,6 +689,13 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         {
             foreach (var tab in availableStashTree.OrderBy(x => x.Index))
             {
+                var filteringEligible = StashDiscoveryPolicy.IsFilteringEligible(tab.Type);
+                // Old selections are discarded when a tab becomes catalogue-only.
+                if (!filteringEligible)
+                {
+                    sourceKeys.RemoveAll(key => key == tab.Key ||
+                        key.StartsWith(tab.Key + "/", StringComparison.Ordinal));
+                }
                 var tabKey = tab.Key;
                 var panels = tab.Panels ?? [];
                 var childKeys = panels.Select(x => x.Key).ToArray();
@@ -702,6 +705,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
 
                 if (panels.Count == 0)
                 {
+                    ImGui.BeginDisabled(!filteringEligible);
                     if (ImGui.Checkbox($"{tab.Name}##stash-source-{tab.Index}", ref parentSelected))
                     {
                         sourceKeys.RemoveAll(key => key == tabKey);
@@ -709,6 +713,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                         SyncSelectedMainTabs(category, sourceKeys, selectedTabKeys);
                         SaveSettings();
                     }
+                    ImGui.EndDisabled();
                     continue;
                 }
 
@@ -722,6 +727,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                     var label = panel.ItemCount >= 0
                         ? $"{tab.Name} ({panel.ItemCount} items)"
                         : tab.Name;
+                    ImGui.BeginDisabled(!filteringEligible);
                     if (ImGui.Checkbox($"{label}##stash-source-{tab.Index}", ref selected))
                     {
                         sourceKeys.RemoveAll(key => key == tabKey || key == panel.Key);
@@ -729,9 +735,11 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                         SyncSelectedMainTabs(category, sourceKeys, selectedTabKeys);
                         SaveSettings();
                     }
+                    ImGui.EndDisabled();
                     continue;
                 }
 
+                ImGui.BeginDisabled(!filteringEligible);
                 if (ImGui.Checkbox($"##stash-parent-check-{tab.Index}", ref parentSelected))
                 {
                     sourceKeys.RemoveAll(key => key == tabKey || childKeys.Contains(key, StringComparer.Ordinal));
@@ -739,6 +747,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                     SyncSelectedMainTabs(category, sourceKeys, selectedTabKeys);
                     SaveSettings();
                 }
+                ImGui.EndDisabled();
                 ImGui.SameLine();
                 if (!ImGui.TreeNodeEx($"{tab.Name} ({panels.Count} panels)##stash-tree-{tab.Index}", ImGuiTreeNodeFlags.SpanAvailWidth))
                     continue;
@@ -748,6 +757,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                     var selected = sourceKeys.Contains(tabKey, StringComparer.Ordinal) ||
                                    sourceKeys.Contains(panel.Key, StringComparer.Ordinal);
                     ImGui.PushID(panel.Key);
+                    ImGui.BeginDisabled(!filteringEligible);
                     if (ImGui.Checkbox(panel.ItemCount >= 0 ? $"{panel.DisplayName} ({panel.ItemCount} items)" : panel.DisplayName, ref selected))
                     {
                         if (sourceKeys.Contains(tabKey, StringComparer.Ordinal))
@@ -770,6 +780,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                         SyncSelectedMainTabs(category, sourceKeys, selectedTabKeys);
                         SaveSettings();
                     }
+                    ImGui.EndDisabled();
                     ImGui.PopID();
                 }
                 ImGui.TreePop();
