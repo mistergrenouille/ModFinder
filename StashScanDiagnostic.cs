@@ -324,6 +324,9 @@ internal sealed partial class StashScanDiagnostic
         var tabCount = (int)((entries.Last.ToInt64() - entries.First.ToInt64()) / stride);
         if (tabIndex >= tabCount) { scanDetail = $"catalogue found ({tabCount} tabs), requested index out of range"; return result; }
         var entry = entries.First + tabIndex * stride;
+        var requestedTabName = "unknown";
+        if (TryReadMemory(entry, out StdWString requestedHeader))
+            requestedTabName = ReadStdWString(requestedHeader).Trim();
         if (!TryReadMemory(entry + 0x80, out IntPtr tabRoot) || !IsUserPointer(tabRoot))
         { scanDetail = $"catalogue found ({tabCount} tabs), tab root invalid"; return result; }
 
@@ -408,7 +411,7 @@ internal sealed partial class StashScanDiagnostic
                 usedActiveFallback = true;
             }
         }
-        scanDetail = $"requestedIndex={tabIndex}; catalogue={tabCount} tabs; catalogueSelectedIndex={catalogueSelectedIndex} ({catalogueSelectedName}); tabRoot=ok; paths={selectedPanelPaths?.Count ?? 0}/{pathsResolved}; roots={roots.Count}; tabRootFallback={usedTabRootFallback}; activeFallback={usedActiveFallback}; activeChildIndex={activeChildIndex}; activeItems={activeItems.Count}";
+        scanDetail = $"requestedIndex={tabIndex} ({requestedTabName}); catalogue={tabCount} tabs; catalogueSelectedIndex={catalogueSelectedIndex} ({catalogueSelectedName}); tabRoot=ok; paths={selectedPanelPaths?.Count ?? 0}/{pathsResolved}; roots={roots.Count}; tabRootFallback={usedTabRootFallback}; activeFallback={usedActiveFallback}; activeChildIndex={activeChildIndex}; activeItems={activeItems.Count}";
         return result;
     }
 
