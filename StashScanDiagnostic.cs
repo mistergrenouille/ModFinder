@@ -939,7 +939,116 @@ internal sealed partial class StashScanDiagnostic
         }
         output.Add($"Unique complete tab-to-inventory links: {resolved}/{countEntries}");
         output.Add("A panel with zero visible item entities may be empty, unloaded, or use a different subtree; it is not assigned an ID by guesswork.");
+
+        AppendTabIdentityMetadataProbe(entries, countEntries, output);
+        AppendActiveSelectionConsistencyProbe(leftPanel, catalogue, entries, countEntries, selectedIndex, output);
         return output;
+    }
+
+    /// <summary>
+    /// Captures engine-owned StringId values and the exact structural signature
+    /// used by DetectTabType. Display names are printed only as labels for locating
+    /// the corresponding entries; they are never used to classify a tab.
+    /// </summary>
+    private void AppendTabIdentityMetadataProbe(StdVector entries, int countEntries, List<string> output)
+    {
+        const int stride = 0x90;
+        output.Add("");
+        output.Add("=== ENGINE STRING-ID / TYPE-HEURISTIC INVESTIGATION ===");
+        output.Add("StringId values below come from UiElementBaseOffset.StringIdPtr, not the editable display label.");
+        for (var tabIndex = 0; tabIndex < countEntries; tabIndex++)
+        {
+            var entry = entries.First + tabIndex * stride;
+            if (!TryReadMemory(entry, out StdWString nameHeader) ||
+                !TryReadMemory(entry + 0x80, out IntPtr panel) || !IsUserPointer(panel))
+                continue;
+            var displayName = ReadStdWString(nameHeader).Trim();
+            var queue = new Queue<(IntPtr Address, string Path, int Depth)>();
+            var visited = new HashSet<long>();
+            var ids = new List<(string Path, string Value, string Classified)>();
+            queue.Enqueue((panel, "panel", 0));
+            while (queue.Count > 0 && visited.Count < 900)
+            {
+                var (address, path, depth) = queue.Dequeue();
+                if (!IsUserPointer(address) || !visited.Add(address.ToInt64())) continue;
+                try
+                {
+                    var data = ReadMemory<UiElementBaseOffset>(address);
+                    var id = ReadStdWString(data.StringIdPtr).Trim();
+                    if (!string.IsNullOrWhiteSpace(id))
+                        ids.Add((path, id, TypeFromText(id)));
+                    if (depth >= 18) continue;
+                    var children = ReadVector<IntPtr>(data.ChildrensPtr);
+                    for (var childIndex = 0; childIndex < children.Length; childIndex++)
+                        if (IsUserPointer(children[childIndex]))
+                            queue.Enqueue((children[childIndex], $"{path}/{childIndex}", depth + 1));
+                }
+                catch { }
+            }
+
+            var relevant = displayName.Contains("breach", StringComparison.OrdinalIgnoreCase) ||
+                           displayName.Contains("frag", StringComparison.OrdinalIgnoreCase) ||
+                           ids.Any(x => x.Value.Contains("breach", StringComparison.OrdinalIgnoreCase) ||
+                                        x.Value.Contains("fragment", StringComparison.OrdinalIgnoreCase));
+            if (!relevant) continue;
+
+            output.Add($"IDENTITY TAB[{tabIndex}] label=[{displayName}] panel=0x{panel.ToInt64():X} scannedNodes={visited.Count} stringIds={ids.Count}");
+            foreach (var item in ids.Take(100))
+                output.Add($"  STRING-ID path={item.Path} classified=[{(string.IsNullOrEmpty(item.Classified) ? "none" : item.Classified)}] value=[{item.Value}]");
+
+            var fragmentRoot = ResolvePath(panel, new[] { 0, 0, 0, 1 });
+            if (IsUserPointer(fragmentRoot))
+            {
+                var data = ReadMemory<UiElementBaseOffset>(fragmentRoot);
+                var children = ReadVector<IntPtr>(data.ChildrensPtr);
+                output.Add($"  STRUCTURE DetectTabType.FragmentFallback path=panel/0/0/0/1 width={data.UnscaledSize.X} height={data.UnscaledSize.Y} childCount={children.Length}");
+            }
+            else
+            {
+                output.Add("  STRUCTURE DetectTabType.FragmentFallback path=panel/0/0/0/1 unavailable");
+            }
+        }
+    }
+
+    /// <summary>
+    /// Compares the catalogue's selected entry index with every visible child
+    /// under the content container. The old active-tab resolver assumes the first
+    /// visible child is the active one; this probe records whether that assumption
+    /// agrees with the catalogue selection.
+    /// </summary>
+    private void AppendActiveSelectionConsistencyProbe(
+        IntPtr leftPanel, IntPtr catalogue, StdVector entries, int countEntries,
+        int catalogueSelectedIndex, List<string> output)
+    {
+        output.Add("");
+        output.Add("=== CATALOGUE SELECTION VS CONTENT VISIBILITY ===");
+        output.Add($"Catalogue object=0x{catalogue.ToInt64():X}; selectedIndex(+0x358)={catalogueSelectedIndex}");
+        var container = FindTabContentContainer(leftPanel, out var childCount);
+        if (!IsUserPointer(container))
+        {
+            output.Add("Content container unresolved by FindTabContentContainer.");
+            return;
+        }
+
+        var tabs = ReadVector<IntPtr>(ReadMemory<UiElementBaseOffset>(container).ChildrensPtr);
+        var visible = new List<int>();
+        for (var index = 0; index < tabs.Length; index++)
+        {
+            var child = tabs[index];
+            if (IsUserPointer(child) && IsElementVisible(child))
+                visible.Add(index);
+        }
+        output.Add($"Content container=0x{container.ToInt64():X}; reportedChildCount={childCount}; actualChildren={tabs.Length}; visibleChildIndices=[{string.Join(",", visible)}]; firstVisible={(visible.Count == 0 ? -1 : visible[0])}");
+        output.Add($"Catalogue/content agreement: {(visible.Contains(catalogueSelectedIndex) ? "selected index is visible" : "selected index is NOT visible")}; first-visible agreement: {(visible.Count > 0 && visible[0] == catalogueSelectedIndex ? "yes" : "no")}");
+
+        foreach (var index in visible.Concat(new[] { catalogueSelectedIndex }).Where(i => i >= 0 && i < countEntries).Distinct().OrderBy(i => i))
+        {
+            var entry = entries.First + index * 0x90;
+            TryReadMemory(entry, out StdWString nameHeader);
+            TryReadMemory(entry + 0x80, out IntPtr panel);
+            var contentRoot = index < tabs.Length ? tabs[index] : IntPtr.Zero;
+            output.Add($"  INDEX[{index}] catalogueLabel=[{ReadStdWString(nameHeader).Trim()}] cataloguePanel={(IsUserPointer(panel) ? $"0x{panel.ToInt64():X}" : "invalid")} contentRoot={(IsUserPointer(contentRoot) ? $"0x{contentRoot.ToInt64():X}" : "invalid")} contentVisible={(IsUserPointer(contentRoot) && IsElementVisible(contentRoot))}");
+        }
     }
 
     private HashSet<long> CollectPanelItemEntities(IntPtr panel, int maxNodes, int maxDepth)
