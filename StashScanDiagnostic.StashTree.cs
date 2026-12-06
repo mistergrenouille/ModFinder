@@ -143,61 +143,62 @@ internal sealed partial class StashScanDiagnostic
             }
         }
 
-        if (groups.Count == 0)
+        // Some stash families place panel roots in separate wrapper branches.
+        // Discover these independently of sibling groups and merge the results:
+        // a tab can contain more than one panel collection with different wrappers.
+        // The previous exact-size fingerprint and >=4-member requirement dropped
+        // legitimate smaller collections and panels whose dimensions/slot counts vary.
+        var branchGroups = new Dictionary<string, List<( (IntPtr Address, string Path, int Parent, int Depth, int ChildCount, float Width, float Height, long Vtable) node, int index)>>();
+        foreach (var candidate in candidates)
         {
-            // Some stash families host each panel view inside a separate wrapper
-            // branch. In that layout the 16 panel roots are structurally equivalent
-            // but do not share the same immediate parent, so sibling grouping misses
-            // them. Group substantial views by a path template that varies at exactly
-            // one child-index segment (for example panel/0/1/{0..15}/0/1).
-            // Prefer the shallowest repeated view collection; deeper repeated
-            // collections are commonly pagination content inside a panel.
-            var branchGroups = new Dictionary<string, List<( (IntPtr Address, string Path, int Parent, int Depth, int ChildCount, float Width, float Height, long Vtable) node, int index)>>();
-            foreach (var candidate in candidates)
+            var segments = candidate.node.Path.Split('/');
+            for (var varying = 1; varying < segments.Length; varying++)
             {
-                var segments = candidate.node.Path.Split('/');
-                for (var varying = 1; varying < segments.Length; varying++)
-                {
-                    var template = (string[])segments.Clone();
-                    template[varying] = "{*}";
-                    // Include the complete structural fingerprint so unrelated
-                    // nodes that happen to share a path template cannot be merged.
-                    var widthBand = (int)Math.Round(candidate.node.Width / 8f);
-                    var heightBand = (int)Math.Round(candidate.node.Height / 8f);
-                    var key = string.Join("/", template) +
-                              $"|depth:{candidate.node.Depth}|class:{candidate.node.Vtable:X}" +
-                              $"|children:{candidate.node.ChildCount}|size:{widthBand}x{heightBand}";
-                    if (!branchGroups.TryGetValue(key, out var members))
-                        branchGroups[key] = members = [];
-                    members.Add(candidate);
-                }
+                var template = (string[])segments.Clone();
+                template[varying] = "{*}";
+                var key = string.Join("/", template) +
+                          $"|depth:{candidate.node.Depth}|class:{candidate.node.Vtable:X}";
+                if (!branchGroups.TryGetValue(key, out var members))
+                    branchGroups[key] = members = [];
+                members.Add(candidate);
             }
+        }
 
-            var repeatedBranches = branchGroups.Values
-                .Where(members => members.Select(x => x.node.Path).Distinct(StringComparer.Ordinal).Count() >= 4 &&
-                                  members.Select(x => x.node.Path.Split('/'))
-                                      .Where(parts => parts.Length > 1)
-                                      .Select(parts => parts.Length)
-                                      .Distinct().Count() == 1)
-                .Select(members => members
-                    .GroupBy(x => x.node.Path, StringComparer.Ordinal)
-                    .Select(g => g.First())
-                    .OrderBy(x => x.node.Path, StringComparer.Ordinal)
-                    .ToList())
-                .Where(members => members.Count >= 4)
-                .OrderBy(members => members[0].node.Depth)
-                .ThenByDescending(members => members.Count)
+        foreach (var members in branchGroups.Values)
+        {
+            var unique = members
+                .GroupBy(x => x.node.Path, StringComparer.Ordinal)
+                .Select(g => g.First())
                 .ToArray();
+            if (unique.Length < 2) continue;
 
-            if (repeatedBranches.Length > 0)
+            // Split candidates into compatible inventory-view clusters. This keeps
+            // similarly-shaped but unrelated nodes from being merged while allowing
+            // small differences in slot count and dimensions across panel instances.
+            var remaining = unique.OrderBy(x => x.node.Path, StringComparer.Ordinal).ToList();
+            while (remaining.Count > 1)
             {
-                var shallowestDepth = repeatedBranches[0][0].node.Depth;
-                var outermost = repeatedBranches
-                    .Where(members => members[0].node.Depth == shallowestDepth)
-                    .OrderByDescending(members => members.Count)
-                    .First();
-                if (outermost.Count >= 4)
-                    groups.Add(outermost);
+                var seed = remaining[0];
+                var seedAspect = seed.node.Width / seed.node.Height;
+                var compatible = remaining.Where(candidate =>
+                {
+                    var aspect = candidate.node.Width / candidate.node.Height;
+                    var aspectCompatible = Math.Abs(aspect - seedAspect) <= Math.Max(0.12f, seedAspect * 0.18f);
+                    var countRatio = (float)Math.Max(candidate.node.ChildCount, seed.node.ChildCount) /
+                                     Math.Max(1, Math.Min(candidate.node.ChildCount, seed.node.ChildCount));
+                    return aspectCompatible && countRatio <= 4.5f;
+                }).ToList();
+
+                if (compatible.Count >= 2)
+                {
+                    groups.Add(compatible);
+                    var selectedPaths = compatible.Select(x => x.node.Path).ToHashSet(StringComparer.Ordinal);
+                    remaining.RemoveAll(x => selectedPaths.Contains(x.node.Path));
+                }
+                else
+                {
+                    remaining.RemoveAt(0);
+                }
             }
         }
 
