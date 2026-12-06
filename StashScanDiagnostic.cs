@@ -275,6 +275,7 @@ internal sealed partial class StashScanDiagnostic
         queue.Enqueue((leftPanel, 0));
         StdVector entries = default;
         var catalogueSelectedIndex = -1;
+        var catalogueSelectedName = "unknown";
         var found = false;
         while (queue.Count > 0 && visited.Count < 5000)
         {
@@ -303,6 +304,9 @@ internal sealed partial class StashScanDiagnostic
                         {
                             entries = candidate;
                             catalogueSelectedIndex = selectedIndex;
+                            if (selectedIndex >= 0 && selectedIndex < count &&
+                                TryReadMemory(candidate.First + selectedIndex * stride, out StdWString selectedHeader))
+                                catalogueSelectedName = ReadStdWString(selectedHeader).Trim();
                             found = true;
                             break;
                         }
@@ -404,7 +408,7 @@ internal sealed partial class StashScanDiagnostic
                 usedActiveFallback = true;
             }
         }
-        scanDetail = $"requestedIndex={tabIndex}; catalogue={tabCount} tabs; catalogueSelectedIndex={catalogueSelectedIndex}; tabRoot=ok; paths={selectedPanelPaths?.Count ?? 0}/{pathsResolved}; roots={roots.Count}; tabRootFallback={usedTabRootFallback}; activeFallback={usedActiveFallback}; activeChildIndex={activeChildIndex}; activeItems={activeItems.Count}";
+        scanDetail = $"requestedIndex={tabIndex}; catalogue={tabCount} tabs; catalogueSelectedIndex={catalogueSelectedIndex} ({catalogueSelectedName}); tabRoot=ok; paths={selectedPanelPaths?.Count ?? 0}/{pathsResolved}; roots={roots.Count}; tabRootFallback={usedTabRootFallback}; activeFallback={usedActiveFallback}; activeChildIndex={activeChildIndex}; activeItems={activeItems.Count}";
         return result;
     }
 
