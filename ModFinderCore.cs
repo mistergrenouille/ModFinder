@@ -3585,8 +3585,6 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     }
 
 
-    private const int LiveStashScanIntervalMs = 100;
-
     private void UpdateLiveStashSearch()
     {
         if (!stashSearchLiveEnabled || stashSearchInProgress || DateTime.UtcNow < nextAutomaticStashSearchUtc) return;
