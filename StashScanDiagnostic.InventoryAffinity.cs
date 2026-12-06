@@ -397,24 +397,10 @@ internal sealed partial class StashScanDiagnostic
                 }
                 catch { }
             }
-            var candidates = uiEntities.Count == 0
-                ? []
-                : inventorySets
-                    .Where(pair => uiEntities.All(pair.Value.Contains))
-                    .Select(pair => pair.Key).Distinct().ToArray();
-
-            // Some specialised tabs expose their InventoryStruct directly in a
-            // nested UI component instead of exposing item-entity views that can
-            // be correlated. Use exact pointer identity as a conservative fallback:
-            // accept it only when the entire tab subtree references exactly one
-            // known server inventory. Tabs referencing several inventories remain
-            // unresolved unless their item entities provide a complete match.
-            if (candidates.Length == 1)
-            {
-                mappings[tabIndex] = candidates[0];
-                continue;
-            }
-
+            // Resolve exact native InventoryStruct references before considering UI item
+            // entities. A partially instantiated tab can expose only one stray/visible item
+            // view; treating that one entity as a complete match can incorrectly bind the tab
+            // to an unrelated inventory (the Uniques tab demonstrated this in Build 318).
             var referencedInventoryIds = new HashSet<int>();
             var referenceScan = new Queue<(IntPtr Address, int Depth)>();
             var referenceSeen = new HashSet<long>();
@@ -425,9 +411,7 @@ internal sealed partial class StashScanDiagnostic
                 if (!IsUserPointer(address) || !referenceSeen.Add(address.ToInt64())) continue;
                 try
                 {
-                    // Inventory pointers are native object references. Compare exact
-                    // addresses against the validated PlayerInventories snapshot;
-                    // do not infer identity from dimensions, names or pointer shape.
+                    // Exact pointer identity against the validated PlayerInventories snapshot.
                     for (var offset = 0x08; offset <= 0x500; offset += IntPtr.Size)
                     {
                         if (TryReadMemory(address + offset, out IntPtr value) &&
@@ -443,12 +427,26 @@ internal sealed partial class StashScanDiagnostic
                 catch { }
             }
 
+            // An exact inventory pointer is stronger evidence than a partial set of
+            // item views. Only accept it when the subtree references one inventory.
             if (referencedInventoryIds.Count == 1)
             {
-                var inventoryId = referencedInventoryIds.Single();
-                if (inventories.Any(inv => inv.Id == inventoryId))
-                    mappings[tabIndex] = inventoryId;
+                mappings[tabIndex] = referencedInventoryIds.Single();
+                continue;
             }
+
+            // Entity matching is a fallback only when the UI and server inventory
+            // contain exactly the same entities. Subset matches are ambiguous because
+            // a single instantiated item view can belong to another inventory.
+            if (uiEntities.Count == 0) continue;
+            var exactEntityCandidates = inventorySets
+                .Where(pair => pair.Value.Count == uiEntities.Count &&
+                               uiEntities.SetEquals(pair.Value))
+                .Select(pair => pair.Key)
+                .Distinct()
+                .ToArray();
+            if (exactEntityCandidates.Length == 1)
+                mappings[tabIndex] = exactEntityCandidates[0];
         }
         return mappings;
     }
