@@ -822,6 +822,9 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             var serverDiagnostic = scanner.RunServerTabNameDiagnostic(
                 Core.States.InGameStateObject.CurrentAreaInstance.Address,
                 activeUiItemEntities);
+            var consolidatedDiagnostic = scanner.RunConsolidatedInventoryDiagnostic(
+                root,
+                Core.States.InGameStateObject.CurrentAreaInstance.Address);
 
             lines.Add("");
             lines.Add("=== UI TAB CATALOGUE / ACTIVE SELECTION ===");
@@ -838,6 +841,8 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             lines.AddRange(stcDiagnostic);
             lines.Add("");
             lines.AddRange(serverDiagnostic);
+            lines.Add("");
+            lines.AddRange(consolidatedDiagnostic);
 
             var directory = Path.Combine(DllDirectory, "config");
             Directory.CreateDirectory(directory);
@@ -865,9 +870,13 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 correlationLines.Add($"  UI tab[{tab.Index}] active={tab.IsActive} type={tab.Type} name=[{tab.Name}]");
             correlationLines.AddRange(stcDiagnostic);
             correlationLines.AddRange(serverDiagnostic);
+            correlationLines.AddRange(consolidatedDiagnostic);
             File.AppendAllLines(correlationPath, correlationLines, Encoding.UTF8);
 
-            stashTabDiscoveryStatus = $"Diagnostics saved: {filePath} and {correlationPath}";
+            var affinityPath = Path.Combine(directory, "stash_affinity_diagnostic.txt");
+            File.WriteAllLines(affinityPath, consolidatedDiagnostic, Encoding.UTF8);
+
+            stashTabDiscoveryStatus = $"Diagnostics saved: UI, correlation and affinity snapshots ({Path.GetFileName(affinityPath)}).";
         }
         catch (Exception ex)
         {
