@@ -842,17 +842,69 @@ internal sealed partial class StashScanDiagnostic
 
     public int DiscoverActiveTabIndex(IntPtr leftPanel)
     {
-        var container = FindTabContentContainer(leftPanel, out _);
-        if (!IsUserPointer(container) || !IsElementVisible(container))
+        // The tab-content children are not a reliable selection indicator: more
+        // than one child can be visible, and the first visible child is not
+        // necessarily the selected stash tab. The STC catalogue's selectedIndex
+        // field (+0x358) is the same index used by DiscoverTabs for IsActive.
+        const int entriesVectorOffset = 0x340;
+        const int selectedIndexOffset = 0x358;
+        const int entryStride = 0x90;
+
+        if (!IsUserPointer(leftPanel))
             return -1;
-        try
+
+        var queue = new Queue<(IntPtr Address, int Depth)>();
+        var visited = new HashSet<long>();
+        queue.Enqueue((leftPanel, 0));
+
+        while (queue.Count > 0 && visited.Count < 5000)
         {
-            var tabs = ReadVector<IntPtr>(ReadMemory<UiElementBaseOffset>(container).ChildrensPtr);
-            for (var i = 0; i < tabs.Length; i++)
-                if (IsUserPointer(tabs[i]) && IsElementVisible(tabs[i]))
-                    return i;
+            var (address, depth) = queue.Dequeue();
+            if (!IsUserPointer(address) || !visited.Add(address.ToInt64()))
+                continue;
+
+            try
+            {
+                if (TryReadMemory(address + entriesVectorOffset, out StdVector candidate))
+                {
+                    long first = candidate.First.ToInt64();
+                    long last = candidate.Last.ToInt64();
+                    long end = candidate.End.ToInt64();
+                    long bytes = last - first;
+                    long count = bytes >= 0 && bytes % entryStride == 0 ? bytes / entryStride : -1;
+                    long capacity = end >= first && (end - first) % entryStride == 0
+                        ? (end - first) / entryStride : -1;
+
+                    if (IsUserPointer(candidate.First) && count is >= 1 and <= 400 &&
+                        end >= last && capacity >= count && capacity <= 400 &&
+                        TryReadMemory(address + selectedIndexOffset, out int selectedIndex) &&
+                        selectedIndex >= -1 && selectedIndex < count)
+                    {
+                        var validNames = 0;
+                        for (var i = 0; i < Math.Min((int)count, 24); i++)
+                        {
+                            if (!TryReadMemory(candidate.First + i * entryStride, out StdWString header))
+                                continue;
+                            var name = ReadStdWString(header).Trim();
+                            if (name.Length > 0 && name.Length <= 80 && !name.Any(char.IsControl))
+                                validNames++;
+                        }
+
+                        if (validNames >= Math.Min(2, (int)count))
+                            return selectedIndex;
+                    }
+                }
+
+                if (depth >= 40)
+                    continue;
+                var ui = ReadMemory<UiElementBaseOffset>(address);
+                foreach (var child in ReadVector<IntPtr>(ui.ChildrensPtr))
+                    if (IsUserPointer(child))
+                        queue.Enqueue((child, depth + 1));
+            }
+            catch { }
         }
-        catch { }
+
         return -1;
     }
 
