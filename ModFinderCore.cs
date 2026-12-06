@@ -779,9 +779,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                     var panel = panels[0];
                     var selected = sourceKeys.Contains(tabKey, StringComparer.Ordinal) ||
                                    sourceKeys.Contains(panel.Key, StringComparer.Ordinal);
-                    var label = panel.ItemCount >= 0
-                        ? $"{tab.Name} ({panel.ItemCount} items)"
-                        : tab.Name;
+                    var label = tab.Name;
                     ImGui.BeginDisabled(!filteringEligible);
                     if (ImGui.Checkbox($"{label}##stash-source-{tab.Index}", ref selected))
                     {
@@ -812,7 +810,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                         var selected = sourceKeys.Contains(tabKey, StringComparer.Ordinal) ||
                                        sourceKeys.Contains(panel.Key, StringComparer.Ordinal);
                         ImGui.PushID(panel.Key);
-                        if (ImGui.Checkbox(panel.ItemCount >= 0 ? $"{panel.DisplayName} ({panel.ItemCount} items)" : panel.DisplayName, ref selected))
+                        if (ImGui.Checkbox(panel.DisplayName, ref selected))
                         {
                             if (sourceKeys.Contains(tabKey, StringComparer.Ordinal))
                             {
