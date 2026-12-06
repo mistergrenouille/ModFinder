@@ -102,7 +102,7 @@ internal sealed partial class StashScanDiagnostic
         return IntPtr.Zero;
     }
 
-    private List<ModFinderStashPanel>(IntPtr panel, string tabKey)
+    private List<ModFinderStashPanel> DiscoverChildPanels(IntPtr panel, string tabKey)
     {
         const int maxNodes = 3200, maxDepth = 28;
         var nodes = new List<(IntPtr Address, string Path, int Parent, int Depth, int ChildCount, float Width, float Height, long Vtable)>();
