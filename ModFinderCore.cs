@@ -662,7 +662,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         if (!Settings.CategoryStashTabKeys.TryGetValue(category, out var selectedTabKeys) || selectedTabKeys == null)
             Settings.CategoryStashTabKeys[category] = selectedTabKeys = [];
 
-        if (ImGui.Button($"Refresh stash structure##{category}")) RefreshAvailableStashTabs();
+        if (ImGui.Button($"Refresh stash structure##{category}")) RefreshAvailableStashTabs(clearEmptyPanelSnapshots: true);
         ImGui.SameLine();
         if (ImGui.Button($"Export stash UI diagnostic##{category}")) ExportStashUiDiagnostic();
         ImGui.SameLine();
@@ -875,7 +875,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         }
     }
 
-    private void RefreshAvailableStashTabs()
+    private void RefreshAvailableStashTabs(bool clearEmptyPanelSnapshots = false)
     {
         try
         {
@@ -923,10 +923,12 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                         continue;
 
                     var currentPanels = tab.Panels ?? [];
-                    if (currentPanels.Count == 0)
+                    if (currentPanels.Count == 0 && !clearEmptyPanelSnapshots)
                     {
-                        // An empty snapshot can mean lazy UI construction, not that the
-                        // tab has no panels. Retain the last known complete discovery.
+                        // Automatic refreshes can happen while inactive tabs are lazily
+                        // unbuilt. Preserve their last known panel snapshot in that case.
+                        // An explicit user refresh is authoritative and can clear stale
+                        // false-positive panels from the persisted tree.
                         tab.Panels = previous.Panels;
                         continue;
                     }
@@ -955,7 +957,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 }
                 // Remove persisted child selections for panels no longer present in
                 // the authoritative live tree. Main-tab selections remain untouched.
-                foreach (var tab in discoveredTree.Where(tab => tab.Panels.Count > 0))
+                foreach (var tab in discoveredTree)
                 {
                     var validPanelKeys = tab.Panels.Select(panel => panel.Key).ToHashSet(StringComparer.Ordinal);
                     foreach (var category in Settings.CategoryStashSourceKeys.Keys.ToArray())
