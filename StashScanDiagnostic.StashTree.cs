@@ -282,21 +282,39 @@ internal sealed partial class StashScanDiagnostic
         var entitySets = selected.ToDictionary(
             x => x.node.Address.ToInt64(),
             x => CollectDescendantItemEntities(x.index, nodes, cache));
-        // A wrapper and its actual inventory child can both satisfy the broad
-        // geometry/grouping heuristics. When an ancestor and descendant expose
-        // exactly the same non-empty item set, retain the deeper (more specific)
-        // view; otherwise the same logical inventory is listed twice (e.g. 32
-        // candidates for 16 real map panels). Empty panels are not collapsed:
-        // their equality is not evidence that they represent the same view.
+        // Collapse duplicate representations of the same inventory. Exact matches
+        // retain the deeper view. Some nested UI copies omit a small number of slots,
+        // so also suppress a descendant when its non-empty entity set is a strict
+        // subset of its ancestor's set and both candidates have effectively identical
+        // grid dimensions. This is deliberately ancestor-only: sibling panels (such
+        // as the 16 real Maps panels) are never compared or merged.
         selected = selected.Where(candidate =>
         {
             var address = candidate.node.Address.ToInt64();
             var ownItems = entitySets[address];
             if (ownItems.Count == 0) return true;
             return !selected.Any(other =>
-                other.node.Address != candidate.node.Address &&
-                other.node.Path.StartsWith(candidate.node.Path + "/", StringComparison.Ordinal) &&
-                entitySets[other.node.Address.ToInt64()].SetEquals(ownItems));
+            {
+                if (other.node.Address == candidate.node.Address ||
+                    !other.node.Path.StartsWith(candidate.node.Path + "/", StringComparison.Ordinal))
+                    return false;
+
+                var otherItems = entitySets[other.node.Address.ToInt64()];
+                if (otherItems.Count == 0) return false;
+
+                // Existing exact-set rule: prefer the deeper, more specific view.
+                if (otherItems.SetEquals(ownItems)) return true;
+
+                // Strict-subset rule: only apply to same-sized grid candidates,
+                // where the descendant is a near-complete duplicate of the ancestor.
+                var sameGridSize =
+                    Math.Abs(candidate.node.Width - other.node.Width) <= 8 &&
+                    Math.Abs(candidate.node.Height - other.node.Height) <= 8;
+                return sameGridSize &&
+                       ownItems.Count < otherItems.Count &&
+                       ownItems.IsSubsetOf(otherItems) &&
+                       ownItems.Count >= Math.Ceiling(otherItems.Count * 0.90);
+            });
         }).ToArray();
 
         for (var i = 0; i < selected.Length; i++)
