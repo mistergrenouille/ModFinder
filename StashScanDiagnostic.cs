@@ -1024,6 +1024,7 @@ internal sealed partial class StashScanDiagnostic
         AppendUniqueCategoryAndPageProbe(uniquePanel, areaInstance, output);
         AppendUniqueEntityInventoryCorrelationProbe(uniquePanel, areaInstance, output);
         AppendUniqueDeepReferenceProbe(uniquePanel, output);
+        AppendUniqueEntityIdentityProbe(uniquePanel, output);
 
         output.Add("--- UNIQUES GLOBAL COUNTER TEXT SEARCH (LEFT PANEL) ---");
         var globalQueue = new Queue<(IntPtr Address, string Path, int Depth)>();
@@ -1265,6 +1266,103 @@ internal sealed partial class StashScanDiagnostic
     /// range and follows one level of referenced objects to expose alternate
     /// collection records/view wrappers.
     /// </summary>
+
+    /// <summary>
+    /// Resolves the item identity of entities referenced by the Uniques collection
+    /// and checks the observed +/-0xC0 neighbouring-address relationship. This is
+    /// diagnostic-only; the offset is treated as a hypothesis, never as a mapping.
+    /// </summary>
+    private void AppendUniqueEntityIdentityProbe(IntPtr uniquePanel, List<string> output)
+    {
+        output.Add("--- UNIQUES ITEM IDENTITY / NEIGHBOUR PROBE ---");
+        var pageRoot = ResolvePath(uniquePanel, new[] { 0, 1 });
+        if (!IsUserPointer(pageRoot))
+        {
+            output.Add("Identity probe: page root unavailable.");
+            return;
+        }
+
+        var pages = ReadVector<IntPtr>(ReadMemory<UiElementBaseOffset>(pageRoot).ChildrensPtr);
+        var pageIndex = Math.Min(10, pages.Length - 1);
+        if (pageIndex < 0 || !IsUserPointer(pages[pageIndex]))
+        {
+            output.Add("Identity probe: page 10 unavailable.");
+            return;
+        }
+
+        var queue = new Queue<(IntPtr Address, string Path, int Depth)>();
+        var visited = new HashSet<long>();
+        var entities = new Dictionary<long, string>();
+        queue.Enqueue((pages[pageIndex], $"Unq/0/1/{pageIndex}", 0));
+        while (queue.Count > 0 && visited.Count < 3000)
+        {
+            var (address, path, depth) = queue.Dequeue();
+            if (!IsUserPointer(address) || !visited.Add(address.ToInt64())) continue;
+            try
+            {
+                for (var offset = 0x20; offset + IntPtr.Size <= 0xA00; offset += IntPtr.Size)
+                {
+                    if (!TryReadMemory(address + offset, out IntPtr candidate) || !IsValidItemEntity(candidate))
+                        continue;
+                    entities.TryAdd(candidate.ToInt64(), $"{path}+0x{offset:X}");
+                }
+
+                if (depth >= 28) continue;
+                var children = ReadVector<IntPtr>(ReadMemory<UiElementBaseOffset>(address).ChildrensPtr);
+                for (var i = 0; i < children.Length; i++)
+                    if (IsUserPointer(children[i])) queue.Enqueue((children[i], $"{path}/{i}", depth + 1));
+            }
+            catch { }
+        }
+
+        output.Add($"UNIQUES-IDENTITY-PAGE page={pageIndex} nodes={visited.Count} entities={entities.Count}");
+        foreach (var pair in entities.OrderBy(x => x.Key))
+        {
+            var entity = new IntPtr(pair.Key);
+            var path = pair.Value;
+            var detailsText = string.Empty;
+            try
+            {
+                var item = Activator.CreateInstance(
+                    typeof(Item), BindingFlags.Instance | BindingFlags.NonPublic, null,
+                    new object[] { entity }, null) as Item;
+                if (item != null)
+                {
+                    var baseName = string.Empty;
+                    var internalName = string.Empty;
+                    var rarity = string.Empty;
+                    if (item.TryGetComponent<GameHelper.RemoteObjects.Components.Base>(out var baseComponent))
+                    {
+                        baseName = baseComponent.BaseItemName ?? string.Empty;
+                        internalName = baseComponent.InternalName ?? string.Empty;
+                    }
+                    if (item.TryGetComponent<Mods>(out var mods))
+                        rarity = mods.Rarity.ToString();
+                    detailsText = $"valid={item.IsValid},path=[{item.Path}],base=[{baseName}],internal=[{internalName}],rarity=[{rarity}]";
+                }
+            }
+            catch (Exception ex)
+            {
+                detailsText = $"itemReadError={ex.GetType().Name}:{ex.Message}";
+            }
+
+            var minus = entity - 0xC0;
+            var plus = entity + 0xC0;
+            var minusValid = IsValidItemEntity(minus);
+            var plusValid = IsValidItemEntity(plus);
+            output.Add($"UNIQUES-IDENTITY entity=0x{pair.Key:X} ref={path} {detailsText} minusC0=0x{minus.ToInt64():X}/{minusValid} plusC0=0x{plus.ToInt64():X}/{plusValid}");
+
+            // A compact read-only snapshot helps distinguish an embedded object
+            // from two independent entities without assuming either layout.
+            for (var offset = 0; offset <= 0x100; offset += 0x10)
+            {
+                if (TryReadMemory(entity + offset, out ulong value))
+                    output.Add($"  ENTITY-QWORD +0x{offset:X3}=0x{value:X16}");
+            }
+        }
+        output.Add("END UNIQUES ITEM IDENTITY / NEIGHBOUR PROBE");
+    }
+
     private void AppendUniqueDeepReferenceProbe(IntPtr uniquePanel, List<string> output)
     {
         output.Add("--- UNIQUES DEEP ITEM / VIEW REFERENCE SCAN ---");
