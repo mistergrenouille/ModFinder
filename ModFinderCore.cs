@@ -840,9 +840,14 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 var activeIndex = scanner.DiscoverActiveTabIndex(root);
                 if (activeIndex >= 0 && activeIndex != lastDiscoveredActiveTabIndex)
                 {
+                    // Active-tab polling is deliberately metadata-only. A tab switch
+                    // must not trigger recursive catalogue discovery and server-inventory
+                    // correlation; those operations are reserved for explicit refreshes.
                     lastDiscoveredActiveTabIndex = activeIndex;
                     cachedActiveStashTabIndex = activeIndex;
-                    RefreshAvailableStashTabs();
+                    availableStashTabs = availableStashTabs
+                        .Select(tab => tab with { IsActive = tab.Index == activeIndex })
+                        .ToList();
                 }
             }
         }
@@ -1139,10 +1144,12 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             var activeIndex = scanner.DiscoverActiveTabIndex(root);
             if (activeIndex >= 0 && activeIndex != lastDiscoveredActiveTabIndex)
             {
+                // Keep the active-tab cache current without rebuilding the complete
+                // stash catalogue or re-correlating every server inventory.
                 lastDiscoveredActiveTabIndex = activeIndex;
-                // Re-snapshot on tab switches so lazily instantiated panel trees
-                // are progressively discovered without a per-frame full traversal.
-                RefreshAvailableStashTabs();
+                availableStashTabs = availableStashTabs
+                    .Select(tab => tab with { IsActive = tab.Index == activeIndex })
+                    .ToList();
             }
             cachedActiveStashTabIndex = activeIndex;
             if (availableStashTabs.Count > 0)
