@@ -662,6 +662,14 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         if (!Settings.CategoryStashTabKeys.TryGetValue(category, out var selectedTabKeys) || selectedTabKeys == null)
             Settings.CategoryStashTabKeys[category] = selectedTabKeys = [];
 
+        var uniquesSelected = sourceKeys.Contains("uniques:collection", StringComparer.Ordinal);
+        if (ImGui.Checkbox($"Uniques collection##stash-uniques-{category}", ref uniquesSelected))
+        {
+            sourceKeys.RemoveAll(key => key == "uniques:collection");
+            if (uniquesSelected) sourceKeys.Add("uniques:collection");
+            SaveSettings();
+        }
+        ImGui.SameLine();
         if (ImGui.Button($"Refresh stash structure##{category}")) RefreshAvailableStashTabs(clearEmptyPanelSnapshots: true);
         ImGui.SameLine();
         if (ImGui.Button($"Export stash UI diagnostic##{category}")) ExportStashUiDiagnostic();
@@ -1495,7 +1503,14 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             var scanner = new StashScanDiagnostic(handle);
             var allAddresses = new HashSet<long>();
             var sourceCount = 0;
-            foreach (var tabGroup in selectedSources.GroupBy(key =>
+            if (selectedSources.Contains("uniques:collection", StringComparer.Ordinal))
+            {
+                var uniqueEntities = scanner.DiscoverUniqueCollectionItemEntities(root, out var uniqueDetail);
+                allAddresses.UnionWith(uniqueEntities);
+                sourceCount++;
+                stashSearchStatus = uniqueDetail;
+            }
+            foreach (var tabGroup in selectedSources.Where(key => key != "uniques:collection").GroupBy(key =>
             {
                 var slash = key.IndexOf('/');
                 var mainKey = slash >= 0 ? key[..slash] : key;
