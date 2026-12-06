@@ -704,6 +704,26 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                     continue;
                 }
 
+                // Single-panel tabs are presented as one source, without an unnecessary tree node.
+                // Keep the panel key internally so scanner selection semantics stay unchanged.
+                if (panels.Count == 1)
+                {
+                    var panel = panels[0];
+                    var selected = sourceKeys.Contains(tabKey, StringComparer.Ordinal) ||
+                                   sourceKeys.Contains(panel.Key, StringComparer.Ordinal);
+                    var label = panel.ItemCount >= 0
+                        ? $"{tab.Name} ({panel.ItemCount} items)"
+                        : tab.Name;
+                    if (ImGui.Checkbox($"{label}##stash-source-{tab.Index}", ref selected))
+                    {
+                        sourceKeys.RemoveAll(key => key == tabKey || key == panel.Key);
+                        if (selected) sourceKeys.Add(panel.Key);
+                        SyncSelectedMainTabs(category, sourceKeys, selectedTabKeys);
+                        SaveSettings();
+                    }
+                    continue;
+                }
+
                 if (ImGui.Checkbox($"##stash-parent-check-{tab.Index}", ref parentSelected))
                 {
                     sourceKeys.RemoveAll(key => key == tabKey || childKeys.Contains(key, StringComparer.Ordinal));
@@ -712,7 +732,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                     SaveSettings();
                 }
                 ImGui.SameLine();
-                if (!ImGui.TreeNodeEx($"{tab.Name}##stash-tree-{tab.Index}", ImGuiTreeNodeFlags.SpanAvailWidth))
+                if (!ImGui.TreeNodeEx($"{tab.Name} ({panels.Count} panels)##stash-tree-{tab.Index}", ImGuiTreeNodeFlags.SpanAvailWidth))
                     continue;
 
                 foreach (var panel in panels)
