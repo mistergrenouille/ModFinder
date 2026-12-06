@@ -494,11 +494,8 @@ internal sealed partial class StashScanDiagnostic
         // not exist in the tab-content branch, continue below and resolve that same
         // path against the catalogue root instead of returning an empty scan.
         var hasPanelSelection = selectedPanelPaths != null && selectedPanelPaths.Count > 0;
-        var contentPathsResolved = 0;
         if (contentDetail.StartsWith("tabContentChild=", StringComparison.Ordinal))
         {
-            var match = System.Text.RegularExpressions.Regex.Match(contentDetail, @"paths=\d+/(\d+)");
-            if (match.Success) int.TryParse(match.Groups[1].Value, out contentPathsResolved);
             if (!hasPanelSelection || contentPathsResolved > 0)
             {
                 scanDetail = $"requestedIndex={tabIndex} ({requestedTabName}); catalogue={tabCount} tabs; catalogueSelectedIndex={catalogueSelectedIndex} ({catalogueSelectedName}); sourceTree=tab-content; {contentDetail}";
