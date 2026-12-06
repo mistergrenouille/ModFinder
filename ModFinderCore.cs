@@ -187,6 +187,12 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     private readonly Dictionary<long, HashSet<uint>> matchedStashItemColors = new();
     private readonly List<(Vector2 Min, Vector2 Max, uint Color)> stashHighlightRects = [];
     private DateTime nextStashHighlightScanUtc = DateTime.MinValue;
+    // Keep the selected search fresh while the stash is open. This catches moves
+    // and item modifier changes caused by crafting without requiring a manual rescan.
+    private bool stashSearchLiveEnabled;
+    private bool stashSearchInProgress;
+    private string liveStashSearchCategory = string.Empty;
+    private DateTime nextAutomaticStashSearchUtc = DateTime.MinValue;
     private string stashHighlightDiagnostic = "No stash highlight search has run.";
 
 
@@ -536,15 +542,27 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
 
         ImGui.Separator();
         ImGui.TextUnformatted("6. Search selected stash sources");
-        ImGui.TextDisabled("Searches enabled saved profiles in the selected source tabs/panels. Run manually after changing stash contents.");
+        ImGui.TextDisabled("Searches enabled saved profiles in the selected source tabs/panels.");
         if (ImGui.Button("Search selected stash##builder"))
             RunSelectedStashSearch(builderCategory);
         ImGui.SameLine();
+        var liveSearch = stashSearchLiveEnabled;
+        if (ImGui.Checkbox("Live refresh##stash-live", ref liveSearch))
+        {
+            stashSearchLiveEnabled = liveSearch;
+            nextAutomaticStashSearchUtc = DateTime.UtcNow.AddMilliseconds(500);
+        }
+        ImGui.SameLine();
         if (ImGui.Button("Clear results##builder"))
         {
+            stashSearchLiveEnabled = false;
             stashSearchResults.Clear();
-            stashSearchStatus = "Results cleared.";
+            matchedStashItemColors.Clear();
+            stashHighlightRects.Clear();
+            stashSearchStatus = "Results cleared; live refresh stopped.";
         }
+        if (stashSearchLiveEnabled)
+            ImGui.TextDisabled("Live refresh checks selected stash sources every 2 seconds while the stash is open.");
         ImGui.TextWrapped(stashSearchStatus);
         ImGui.TextWrapped($"Visual highlights: {stashHighlightDiagnostic}");
         foreach (var result in stashSearchResults)
@@ -1663,6 +1681,9 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 .Select(pair => $"{pair.Key} x{pair.Value}"));
             stashSearchStatus = $"Found {allAddresses.Count} UI item pointer(s); {evaluated} valid, {invalidEntities} invalid. Scanned {sourceCount} selected source group(s); {matched.Count} match(es) across {profiles.Length} enabled profile(s). " +
                 (rejectionSummary.Length > 0 ? $"Top rejections: {rejectionSummary}. " : string.Empty) + stashSearchStatus;
+            liveStashSearchCategory = category;
+            stashSearchLiveEnabled = true;
+            nextAutomaticStashSearchUtc = DateTime.UtcNow.AddSeconds(2);
         }
         catch (Exception ex)
         {
@@ -3543,8 +3564,34 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         public void Report(string value) => queue.Enqueue(value);
     }
 
+    private void UpdateLiveStashSearch()
+    {
+        if (!stashSearchLiveEnabled || stashSearchInProgress ||
+            DateTime.UtcNow < nextAutomaticStashSearchUtc)
+            return;
+
+        // Pause while the stash is closed. Reopening it triggers a fresh scan.
+        if (GetStashRoot() == IntPtr.Zero)
+        {
+            nextAutomaticStashSearchUtc = DateTime.UtcNow.AddSeconds(1);
+            return;
+        }
+
+        nextAutomaticStashSearchUtc = DateTime.UtcNow.AddSeconds(2);
+        stashSearchInProgress = true;
+        try
+        {
+            RunSelectedStashSearch(liveStashSearchCategory);
+        }
+        finally
+        {
+            stashSearchInProgress = false;
+        }
+    }
+
     public override void DrawUI()
     {
+        UpdateLiveStashSearch();
         if (matchedStashItemColors.Count == 0)
         {
             if (stashHighlightDiagnostic.StartsWith("Search running", StringComparison.Ordinal))
