@@ -690,29 +690,17 @@ internal sealed partial class StashScanDiagnostic
 
     public int DiscoverActiveTabIndex(IntPtr leftPanel)
     {
-        var candidatePaths = new[]
+        var container = FindTabContentContainer(leftPanel, out _);
+        if (!IsUserPointer(container) || !IsElementVisible(container))
+            return -1;
+        try
         {
-            new[] { 3, 0, 0, 0, 2 },
-            new[] { 2, 0, 0, 0, 1, 1 },
-            new[] { 2, 0, 0, 0, 0, 1, 1 }
-        };
-
-        foreach (var path in candidatePaths)
-        {
-            try
-            {
-                var container = ResolvePath(leftPanel, path);
-                if (container == IntPtr.Zero || !IsElementVisible(container))
-                    continue;
-
-                var data = ReadMemory<UiElementBaseOffset>(container);
-                var tabs = ReadVector<IntPtr>(data.ChildrensPtr);
-                for (var i = 0; i < tabs.Length; i++)
-                    if (tabs[i] != IntPtr.Zero && IsElementVisible(tabs[i]))
-                        return i;
-            }
-            catch { }
+            var tabs = ReadVector<IntPtr>(ReadMemory<UiElementBaseOffset>(container).ChildrensPtr);
+            for (var i = 0; i < tabs.Length; i++)
+                if (IsUserPointer(tabs[i]) && IsElementVisible(tabs[i]))
+                    return i;
         }
+        catch { }
         return -1;
     }
 
