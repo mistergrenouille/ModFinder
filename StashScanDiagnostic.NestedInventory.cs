@@ -78,6 +78,7 @@ internal sealed partial class StashScanDiagnostic
                     .ThenBy(x => x.Id);
                 output.Add($"PARENT TAB ITEM AGGREGATE: Tab[{tabIndex}] [{name}] uiItemEntities={parentEntities.Count} inventoryOverlaps=[{string.Join(" | ", parentMatches.Select(x => $"id={x.Id}:{x.Matches}/{parentEntities.Count} (serverItems={x.ServerItems})"))}]");
             }
+            AppendGenericBranchEntityCorrelation(tabIndex, name, nodes, serverEntitySets, itemEntityCache, output);
             AppendPremiumGridSnapshot(tabIndex, name, nodes, serverEntitySets, serverItemLocations, itemEntityCache, output);
 
             var tabHits = new Dictionary<int, Dictionary<int, HashSet<string>>>();
@@ -298,6 +299,94 @@ internal sealed partial class StashScanDiagnostic
         }
 
         output.Add($"PREMIUM GRID DISCOVERY: Tab[{tabIndex}] [{tabName}] gridsFound={grids.Count}, snapshotNodes={nodes.Count}");
+    }
+
+    /// <summary>
+    /// Aggregates item entities bottom-up for every UI branch, then compares each
+    /// structurally meaningful branch with every server inventory. This reuses the
+    /// single panel snapshot and avoids a second recursive UI walk per branch.
+    /// </summary>
+    private void AppendGenericBranchEntityCorrelation(
+        int tabIndex, string tabName, List<PremiumPanelNode> nodes,
+        Dictionary<int, HashSet<long>> serverEntitySets,
+        Dictionary<long, IntPtr> itemEntityCache, List<string> output)
+    {
+        if (nodes.Count == 0)
+            return;
+
+        var subtreeEntities = new HashSet<long>[nodes.Count];
+        for (var index = nodes.Count - 1; index >= 0; index--)
+        {
+            var node = nodes[index];
+            var aggregate = new HashSet<long>();
+            var address = node.Address.ToInt64();
+            if (!itemEntityCache.TryGetValue(address, out var entity))
+            {
+                entity = FindItemAddress(node.Address);
+                itemEntityCache[address] = entity;
+            }
+            if (IsUserPointer(entity))
+                aggregate.Add(entity.ToInt64());
+
+            foreach (var childIndex in node.Children)
+                if (childIndex >= 0 && childIndex < subtreeEntities.Length &&
+                    subtreeEntities[childIndex] != null)
+                    aggregate.UnionWith(subtreeEntities[childIndex]);
+
+            subtreeEntities[index] = aggregate;
+        }
+
+        var candidates = Enumerable.Range(0, nodes.Count)
+            .Where(index => nodes[index].Depth is >= 1 and <= 8 &&
+                            nodes[index].Children.Count >= 2 &&
+                            subtreeEntities[index].Count > 0)
+            .OrderBy(index => nodes[index].Depth)
+            .ThenBy(index => nodes[index].Path, StringComparer.Ordinal)
+            .ToArray();
+
+        output.Add("");
+        output.Add($"GENERIC BRANCH ITEM-ENTITY CORRELATION: Tab[{tabIndex}] [{tabName}] candidateBranches={candidates.Length} (not assumed to be logical stash panels)");
+        foreach (var index in candidates.Take(100))
+        {
+            var node = nodes[index];
+            var entities = subtreeEntities[index];
+            var overlaps = serverEntitySets
+                .Select(pair => (Id: pair.Key, Matches: entities.Count(pair.Value.Contains), ServerItems: pair.Value.Count))
+                .Where(match => match.Matches > 0)
+                .OrderByDescending(match => match.Matches)
+                .ThenBy(match => match.Id)
+                .Take(6)
+                .Select(match =>
+                {
+                    var branchCoverage = 100.0 * match.Matches / entities.Count;
+                    var inventoryCoverage = match.ServerItems == 0 ? 0 : 100.0 * match.Matches / match.ServerItems;
+                    var complete = match.Matches == entities.Count ? ",allBranchEntities" : "";
+                    return $"id={match.Id}:{match.Matches}/{entities.Count} branch={branchCoverage:0.#}% server={inventoryCoverage:0.#}%{complete}";
+                });
+            var directChildCounts = node.Children.Select(childIndex => subtreeEntities[childIndex].Count).ToArray();
+            output.Add($"  BRANCH path={node.Path} depth={node.Depth} children={node.Children.Count} uiEntities={entities.Count} childEntityCounts=[{string.Join(",", directChildCounts)}] inventoryOverlaps=[{string.Join(" | ", overlaps)}]");
+        }
+
+        var siblingGroups = candidates
+            .GroupBy(index => nodes[index].ParentIndex)
+            .Where(group => group.Key >= 0 && group.Count() >= 2)
+            .OrderBy(group => nodes[group.Key].Depth)
+            .ThenBy(group => nodes[group.Key].Path, StringComparer.Ordinal);
+        foreach (var group in siblingGroups.Take(40))
+        {
+            var siblings = group.OrderBy(index => nodes[index].Path, StringComparer.Ordinal).ToArray();
+            var overlapPairs = new List<string>();
+            for (var i = 0; i < siblings.Length; i++)
+            for (var j = i + 1; j < siblings.Length; j++)
+            {
+                var left = subtreeEntities[siblings[i]];
+                var right = subtreeEntities[siblings[j]];
+                var shared = left.Count(right.Contains);
+                if (shared > 0)
+                    overlapPairs.Add($"{nodes[siblings[i]].Path}<->{nodes[siblings[j]].Path}:{shared}");
+            }
+            output.Add($"  SIBLING SETS parent={nodes[group.Key].Path} branches={siblings.Length} overlaps=[{(overlapPairs.Count == 0 ? "disjoint" : string.Join(" | ", overlapPairs.Take(20)))}]");
+        }
     }
 
     /// <summary>
