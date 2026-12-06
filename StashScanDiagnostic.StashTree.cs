@@ -106,14 +106,10 @@ internal sealed partial class StashScanDiagnostic
                 // only in the catalogue branch, while others expose them only in
                 // the content tree. Probe both without opening the individual tab
                 // and prefer the tree that actually contains the richer panel set.
-                // StructuralPath is later resolved against the tab-content tree by
-                // DiscoverTabContentItemEntities. Never substitute paths discovered
-                // from the catalogue-entry tree: that is a separate UI representation
-                // with a different child-index hierarchy. Doing so can leave a valid
-                // selected panel path (for example panel/1/0) resolving to zero roots.
-                // Keep the content-tree discovery authoritative even when the
-                // catalogue branch happens to expose more candidate containers.
-                discoveredPanels = contentPanels;
+                var cataloguePanels = DiscoverChildPanels(cataloguePanel, key);
+                discoveredPanels = cataloguePanels.Count > contentPanels.Count
+                    ? cataloguePanels
+                    : contentPanels;
             }
 
             var catalog = StashTabCatalog.ResolveType(detectedType);
