@@ -1461,6 +1461,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             }
 
             var matched = new Dictionary<long, (string BaseName, List<string> Profiles)>();
+            var rejectionCounts = new Dictionary<string, int>(StringComparer.Ordinal);
             var evaluated = 0;
             var invalidEntities = 0;
             foreach (var addressValue in allAddresses)
@@ -1485,7 +1486,11 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                     : item.Path;
                 foreach (var profile in profiles)
                 {
-                    if (!MatchesSearchProfile(item, profile, out _, requireActiveTab: false)) continue;
+                    if (!MatchesSearchProfile(item, profile, out var rejection, requireActiveTab: false))
+                    {
+                        rejectionCounts[rejection] = rejectionCounts.TryGetValue(rejection, out var count) ? count + 1 : 1;
+                        continue;
+                    }
                     if (!matched.TryGetValue(addressValue, out var entry))
                         entry = (baseName, []);
                     entry.Profiles.Add(profile.Name);
@@ -1495,7 +1500,13 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
 
             foreach (var result in matched.Values.OrderBy(x => x.BaseName, StringComparer.OrdinalIgnoreCase))
                 stashSearchResults.Add($"{result.BaseName} — {string.Join(", ", result.Profiles.Distinct(StringComparer.Ordinal))}");
-            stashSearchStatus = $"Found {allAddresses.Count} UI item pointer(s); {evaluated} valid, {invalidEntities} invalid. Scanned {sourceCount} selected source group(s); {matched.Count} match(es) across {profiles.Length} enabled profile(s). " + stashSearchStatus;
+            var rejectionSummary = string.Join(" | ", rejectionCounts
+                .OrderByDescending(pair => pair.Value)
+                .ThenBy(pair => pair.Key, StringComparer.Ordinal)
+                .Take(3)
+                .Select(pair => $"{pair.Key} x{pair.Value}"));
+            stashSearchStatus = $"Found {allAddresses.Count} UI item pointer(s); {evaluated} valid, {invalidEntities} invalid. Scanned {sourceCount} selected source group(s); {matched.Count} match(es) across {profiles.Length} enabled profile(s). " +
+                (rejectionSummary.Length > 0 ? $"Top rejections: {rejectionSummary}. " : string.Empty) + stashSearchStatus;
         }
         catch (Exception ex)
         {
