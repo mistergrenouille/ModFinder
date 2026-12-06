@@ -1222,8 +1222,6 @@ internal sealed partial class StashScanDiagnostic
                         TryReadMemory(backlink + 0x154, out int rows);
                         TryReadMemory(backlink + 0x170, out IntPtr first);
                         TryReadMemory(backlink + 0x178, out IntPtr last);
-                        var idText = inventories.Count == 0 ? "not-indexed" :
-                            inventories.Keys.FirstOrDefault(id => false).ToString();
                         rawViews.Add($"{path}:view=0x{address.ToInt64():X},itemId={itemId},container=0x{backlink.ToInt64():X},grid={columns}x{rows},items=0x{first.ToInt64():X}..0x{last.ToInt64():X}");
                     }
 
