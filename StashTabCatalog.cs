@@ -3,7 +3,7 @@ namespace ModFinder;
 internal sealed record StashTabCatalogEntry(string TypeId, string[] Aliases,
     int ExpectedTopLevelPanels, string Affinity, string Notes, string[]? NestedGroups = null);
 
-/// <summary>Descriptive user-provided catalogue; aliases are not internal game IDs.</summary>
+/// <summary>Reference catalogue keyed only by detected structural/internal type tokens; aliases are not native IDs.</summary>
 internal static class StashTabCatalog
 {
     private static readonly StashTabCatalogEntry[] Entries =
@@ -28,11 +28,17 @@ internal static class StashTabCatalog
     ];
 
     public static IReadOnlyList<StashTabCatalogEntry> All => Entries;
-    public static StashTabCatalogEntry? Resolve(string? name)
+    /// <summary>
+    /// Resolves only a detected structural/internal type token. This method must
+    /// never receive the user-editable catalogue display name.
+    /// </summary>
+    public static StashTabCatalogEntry? ResolveType(string? typeId)
     {
-        if (string.IsNullOrWhiteSpace(name)) return null;
-        var normalized = Normalize(name);
-        return Entries.FirstOrDefault(e => e.Aliases.Any(a => Normalize(a) == normalized));
+        if (string.IsNullOrWhiteSpace(typeId)) return null;
+        var normalized = Normalize(typeId);
+        return Entries.FirstOrDefault(e =>
+            Normalize(e.TypeId) == normalized ||
+            e.Aliases.Any(a => Normalize(a) == normalized));
     }
     private static string Normalize(string value) =>
         new(value.Where(char.IsLetterOrDigit).Select(char.ToLowerInvariant).ToArray());

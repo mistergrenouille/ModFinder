@@ -79,13 +79,31 @@ internal sealed partial class StashScanDiagnostic
                 ? cataloguePanels
                 : contentPanels;
             var displayName = string.IsNullOrWhiteSpace(name) ? $"Tab {i + 1}" : name;
-            var catalog = StashTabCatalog.Resolve(displayName);
+
+            // Never classify a tab from its visible catalogue label: Premium tabs
+            // can be renamed freely. Use only evidence from the tab's own UI tree.
+            var detectedType = "Unknown";
+            var identification = "Unidentified; custom display name ignored";
+            if (IsUserPointer(cataloguePanel))
+            {
+                try
+                {
+                    detectedType = DetectTabType(cataloguePanel);
+                    if (!string.IsNullOrWhiteSpace(detectedType) &&
+                        !detectedType.Equals("Unknown", StringComparison.OrdinalIgnoreCase))
+                        identification = "UI StringId/structure hint; native tab type ID not yet verified";
+                    else
+                        detectedType = "Unknown";
+                }
+                catch { detectedType = "Unknown"; }
+            }
+            var catalog = StashTabCatalog.ResolveType(detectedType);
             result.Add(new ModFinderStashTab
             {
                 Key = key, Index = i,
                 Name = displayName,
-                Type = catalog?.TypeId ?? "Unknown",
-                TypeIdentification = catalog == null ? "Unrecognised display name" : "Display-name match; internal type ID unverified",
+                Type = detectedType,
+                TypeIdentification = identification,
                 ExpectedPanelCount = catalog?.ExpectedTopLevelPanels ?? -1,
                 CatalogNotes = catalog?.Notes ?? string.Empty,
                 InventoryId = -1,

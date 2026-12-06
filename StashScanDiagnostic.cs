@@ -137,8 +137,7 @@ internal sealed partial class StashScanDiagnostic
                 try { type = DetectTabType(panel); }
                 catch { type = string.Empty; }
             }
-            if (string.IsNullOrWhiteSpace(type))
-                type = TypeFromText(name);
+            // The catalogue name is user-editable. Never use it as a type fallback.
             if (string.IsNullOrWhiteSpace(type))
                 type = "Unknown";
             result.Add(new StashTabInfo(i, type, name, i == selectedIndex));
@@ -238,10 +237,9 @@ internal sealed partial class StashScanDiagnostic
             {
                 var data = ReadMemory<UiElementBaseOffset>(address);
                 var id = ReadStdWString(data.StringIdPtr);
-                var label = TryReadMemory(address + UiElementNameWStringOffset, out StdWString text)
-                    ? ReadStdWString(text) : string.Empty;
-                var combined = $"{id} {label}";
-                var type = TypeFromText(combined);
+                // StringIdPtr is engine-owned metadata. The visible text at +0x390
+                // is a user-editable tab label and must never influence classification.
+                var type = TypeFromText(id);
                 if (!string.IsNullOrEmpty(type))
                     return type;
                 if (depth >= MaxTabLabelDepth)
