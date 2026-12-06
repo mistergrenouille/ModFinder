@@ -372,6 +372,7 @@ internal sealed partial class StashScanDiagnostic
         var inventorySets = inventories.ToDictionary(
             inv => inv.Id,
             inv => inv.Items.Select(item => item.Entity).Where(entity => entity != 0).ToHashSet());
+        var inventoryAddressToId = inventories.ToDictionary(inv => inv.Address, inv => inv.Id);
         var entryCount = (int)((entries.Last.ToInt64() - entries.First.ToInt64()) / stride);
         for (var tabIndex = 0; tabIndex < entryCount; tabIndex++)
         {
@@ -396,11 +397,58 @@ internal sealed partial class StashScanDiagnostic
                 }
                 catch { }
             }
-            if (uiEntities.Count == 0) continue;
-            var candidates = inventorySets
-                .Where(pair => uiEntities.All(pair.Value.Contains))
-                .Select(pair => pair.Key).Distinct().ToArray();
-            if (candidates.Length == 1) mappings[tabIndex] = candidates[0];
+            var candidates = uiEntities.Count == 0
+                ? []
+                : inventorySets
+                    .Where(pair => uiEntities.All(pair.Value.Contains))
+                    .Select(pair => pair.Key).Distinct().ToArray();
+
+            // Some specialised tabs expose their InventoryStruct directly in a
+            // nested UI component instead of exposing item-entity views that can
+            // be correlated. Use exact pointer identity as a conservative fallback:
+            // accept it only when the entire tab subtree references exactly one
+            // known server inventory. Tabs referencing several inventories remain
+            // unresolved unless their item entities provide a complete match.
+            if (candidates.Length == 1)
+            {
+                mappings[tabIndex] = candidates[0];
+                continue;
+            }
+
+            var referencedInventoryIds = new HashSet<int>();
+            var referenceScan = new Queue<(IntPtr Address, int Depth)>();
+            var referenceSeen = new HashSet<long>();
+            referenceScan.Enqueue((panel, 0));
+            while (referenceScan.Count > 0 && referenceSeen.Count < 2400)
+            {
+                var (address, depth) = referenceScan.Dequeue();
+                if (!IsUserPointer(address) || !referenceSeen.Add(address.ToInt64())) continue;
+                try
+                {
+                    // Inventory pointers are native object references. Compare exact
+                    // addresses against the validated PlayerInventories snapshot;
+                    // do not infer identity from dimensions, names or pointer shape.
+                    for (var offset = 0x08; offset <= 0x500; offset += IntPtr.Size)
+                    {
+                        if (TryReadMemory(address + offset, out IntPtr value) &&
+                            inventoryAddressToId.TryGetValue(value.ToInt64(), out var inventoryId))
+                            referencedInventoryIds.Add(inventoryId);
+                    }
+
+                    if (depth >= 28) continue;
+                    var ui = ReadMemory<UiElementBaseOffset>(address);
+                    foreach (var child in ReadVector<IntPtr>(ui.ChildrensPtr))
+                        if (IsUserPointer(child)) referenceScan.Enqueue((child, depth + 1));
+                }
+                catch { }
+            }
+
+            if (referencedInventoryIds.Count == 1)
+            {
+                var inventoryId = referencedInventoryIds.Single();
+                if (inventories.Any(inv => inv.Id == inventoryId))
+                    mappings[tabIndex] = inventoryId;
+            }
         }
         return mappings;
     }
