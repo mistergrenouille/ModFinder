@@ -34,6 +34,160 @@ internal sealed partial class StashScanDiagnostic
     public sealed record StashTabInfo(int Index, string Type, string Name, bool IsActive, int InventoryId = -1);
 
     /// <summary>
+    /// Enumerates all item entities exposed by the specialised Uniques collection.
+    /// The collection is located through the validated STC catalogue entry named
+    /// Unq/Uniques; all content pages are traversed, including hidden pages.
+    /// </summary>
+    public HashSet<long> DiscoverUniqueCollectionItemEntities(IntPtr leftPanel, out string scanDetail)
+    {
+        const int entriesVectorOffset = 0x340;
+        const int selectedIndexOffset = 0x358;
+        const int entryStride = 0x90;
+        var result = new HashSet<long>();
+        scanDetail = "Uniques collection not found.";
+        if (!IsUserPointer(leftPanel))
+        {
+            scanDetail = "Invalid LeftPanel root.";
+            return result;
+        }
+
+        var queue = new Queue<(IntPtr Address, int Depth)>();
+        var visited = new HashSet<long>();
+        queue.Enqueue((leftPanel, 0));
+        IntPtr catalogue = IntPtr.Zero;
+        StdVector entries = default;
+        while (queue.Count > 0 && visited.Count < 5000)
+        {
+            var (address, depth) = queue.Dequeue();
+            if (!IsUserPointer(address) || !visited.Add(address.ToInt64()))
+                continue;
+            try
+            {
+                if (TryReadMemory(address + entriesVectorOffset, out StdVector candidate))
+                {
+                    long first = candidate.First.ToInt64();
+                    long last = candidate.Last.ToInt64();
+                    long end = candidate.End.ToInt64();
+                    long bytes = last - first;
+                    long count = bytes >= 0 && bytes % entryStride == 0 ? bytes / entryStride : -1;
+                    long capacity = end >= first && (end - first) % entryStride == 0
+                        ? (end - first) / entryStride : -1;
+                    if (IsUserPointer(candidate.First) && count is >= 1 and <= 400 &&
+                        end >= last && capacity >= count && capacity <= 400 &&
+                        TryReadMemory(address + selectedIndexOffset, out int selected) &&
+                        selected >= -1 && selected < count)
+                    {
+                        var validNames = 0;
+                        for (var index = 0; index < Math.Min((int)count, 24); index++)
+                        {
+                            if (!TryReadMemory(candidate.First + index * entryStride, out StdWString header))
+                                continue;
+                            var name = ReadStdWString(header).Trim();
+                            if (name.Length > 0 && name.Length <= 80 && !name.Any(char.IsControl))
+                                validNames++;
+                        }
+                        if (validNames >= Math.Min(2, (int)count))
+                        {
+                            catalogue = address;
+                            entries = candidate;
+                            break;
+                        }
+                    }
+                }
+
+                if (depth >= 40) continue;
+                var data = ReadMemory<UiElementBaseOffset>(address);
+                foreach (var child in ReadVector<IntPtr>(data.ChildrensPtr))
+                    if (IsUserPointer(child))
+                        queue.Enqueue((child, depth + 1));
+            }
+            catch { }
+        }
+
+        if (catalogue == IntPtr.Zero)
+        {
+            scanDetail = $"Validated stash catalogue not found (visited {visited.Count} nodes).";
+            return result;
+        }
+
+        var countEntries = (int)((entries.Last.ToInt64() - entries.First.ToInt64()) / entryStride);
+        IntPtr uniquePanel = IntPtr.Zero;
+        string matchedName = string.Empty;
+        for (var index = 0; index < countEntries; index++)
+        {
+            var entry = entries.First + index * entryStride;
+            if (!TryReadMemory(entry, out StdWString header))
+                continue;
+            var name = ReadStdWString(header).Trim();
+            if (!name.Equals("Unq", StringComparison.OrdinalIgnoreCase) &&
+                !name.Equals("Uniques", StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (TryReadMemory(entry + 0x80, out IntPtr panel) && IsUserPointer(panel))
+            {
+                uniquePanel = panel;
+                matchedName = name;
+                break;
+            }
+        }
+
+        if (!IsUserPointer(uniquePanel))
+        {
+            scanDetail = "Catalogue found, but no Unq/Uniques panel entry was available.";
+            return result;
+        }
+
+        IntPtr pageRoot;
+        try { pageRoot = ResolvePath(uniquePanel, new[] { 0, 1 }); }
+        catch { pageRoot = IntPtr.Zero; }
+        if (!IsUserPointer(pageRoot))
+        {
+            scanDetail = $"Uniques tab '{matchedName}' found, but its content-page root was invalid.";
+            return result;
+        }
+
+        var pages = ReadVector<IntPtr>(ReadMemory<UiElementBaseOffset>(pageRoot).ChildrensPtr);
+        var scannedNodes = 0;
+        var entityReferences = 0;
+        for (var pageIndex = 0; pageIndex < pages.Length; pageIndex++)
+        {
+            if (!IsUserPointer(pages[pageIndex])) continue;
+            var pageQueue = new Queue<(IntPtr Address, int Depth)>();
+            var pageVisited = new HashSet<long>();
+            pageQueue.Enqueue((pages[pageIndex], 0));
+            while (pageQueue.Count > 0 && pageVisited.Count < 3000)
+            {
+                var (address, depth) = pageQueue.Dequeue();
+                if (!IsUserPointer(address) || !pageVisited.Add(address.ToInt64()))
+                    continue;
+                scannedNodes++;
+                // Collection cards reference their item entity at +0x4E0; the
+                // wider range also accommodates nested card wrappers seen in captures.
+                for (var offset = 0x20; offset <= 0xA00; offset += IntPtr.Size)
+                {
+                    if (!TryReadMemory(address + offset, out IntPtr candidate) ||
+                        !IsValidItemEntity(candidate))
+                        continue;
+                    entityReferences++;
+                    result.Add(candidate.ToInt64());
+                }
+
+                if (depth >= 28) continue;
+                try
+                {
+                    var data = ReadMemory<UiElementBaseOffset>(address);
+                    foreach (var child in ReadVector<IntPtr>(data.ChildrensPtr))
+                        if (IsUserPointer(child))
+                            pageQueue.Enqueue((child, depth + 1));
+                }
+                catch { }
+            }
+        }
+
+        scanDetail = $"source=Uniques collection; tab='{matchedName}'; pages={pages.Length}; nodes={scannedNodes}; validEntityReferences={entityReferences}; uniqueEntities={result.Count}";
+        return result;
+    }
+
+    /// <summary>
     /// Enumerates stash-tab slots using the same UI paths and active-tab structure
     /// detection as StashUtility (GameHelper v1.5.11). Tab names are not exposed
     /// by GameHelper's stash UI wrapper, so the stable UI child index is retained.
