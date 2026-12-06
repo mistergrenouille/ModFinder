@@ -78,11 +78,17 @@ internal sealed partial class StashScanDiagnostic
             var discoveredPanels = cataloguePanels.Count > contentPanels.Count
                 ? cataloguePanels
                 : contentPanels;
+            var displayName = string.IsNullOrWhiteSpace(name) ? $"Tab {i + 1}" : name;
+            var catalog = StashTabCatalog.Resolve(displayName);
             result.Add(new ModFinderStashTab
             {
                 Key = key, Index = i,
-                Name = string.IsNullOrWhiteSpace(name) ? $"Tab {i + 1}" : name,
-                Type = "Unknown", InventoryId = -1,
+                Name = displayName,
+                Type = catalog?.TypeId ?? "Unknown",
+                TypeIdentification = catalog == null ? "Unrecognised display name" : "Display-name match; internal type ID unverified",
+                ExpectedPanelCount = catalog?.ExpectedTopLevelPanels ?? -1,
+                CatalogNotes = catalog?.Notes ?? string.Empty,
+                InventoryId = -1,
                 Panels = discoveredPanels
             });
         }

@@ -57,3 +57,8 @@ modifier definitions are present in the selected sources; it does not yet model 
 limits, spawn weights, level-specific availability, or mutual-exclusion rules. ExileData's exported data and joins determine what can
 be discovered; heuristic tablet/Waystone matching is intended to expose candidates and
 coverage gaps rather than assert game semantics.
+
+
+## Stash tab catalogue
+
+See `STASH_TAB_CATALOG.md` for the user-provided preliminary catalogue. Runtime matching currently uses normalized display names only; this is not claimed to be an internal game type identifier. Expected panel counts are metadata for cross-checking discovery and do not fabricate or suppress detected panel paths.

@@ -84,6 +84,9 @@ public sealed class ModFinderStashTab
     public int Index { get; set; }
     public string Name { get; set; } = string.Empty;
     public string Type { get; set; } = "Unknown";
+    public string TypeIdentification { get; set; } = "Unknown";
+    public int ExpectedPanelCount { get; set; } = -1;
+    public string CatalogNotes { get; set; } = string.Empty;
     /// <summary>Server-side PlayerInventories ID, learned by exact active-tab item correlation.</summary>
     public int InventoryId { get; set; } = -1;
     public List<ModFinderStashPanel> Panels { get; set; } = [];
