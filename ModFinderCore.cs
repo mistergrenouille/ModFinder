@@ -979,6 +979,21 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                         continue;
 
                     var currentPanels = tab.Panels ?? [];
+                    var isUniquesCollection =
+                        tab.Name.Equals("Unq", StringComparison.OrdinalIgnoreCase) ||
+                        tab.Name.Equals("Uniques", StringComparison.OrdinalIgnoreCase);
+                    if (isUniquesCollection)
+                    {
+                        // This tab is handled by the dedicated collection scanner;
+                        // never restore stale pseudo-panels from an older cache.
+                        tab.Panels = [];
+                        foreach (var category in Settings.CategoryStashSourceKeys.Keys.ToArray())
+                        {
+                            var keys = Settings.CategoryStashSourceKeys[category] ?? [];
+                            keys.RemoveAll(key => key.StartsWith(tab.Key + "/", StringComparison.Ordinal));
+                        }
+                        continue;
+                    }
                     if (currentPanels.Count == 0 && !clearEmptyPanelSnapshots)
                     {
                         // Automatic refreshes can happen while inactive tabs are lazily
