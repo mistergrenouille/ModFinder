@@ -766,7 +766,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                         ImGui.PushID(panel.Key);
                         if (ImGui.Checkbox(panel.ItemCount >= 0 ? $"{panel.DisplayName} ({panel.ItemCount} items)" : panel.DisplayName, ref selected))
                         {
-                            if (sourceKeys.Contains(tabKey, StringComparison.Ordinal))
+                            if (sourceKeys.Contains(tabKey, StringComparer.Ordinal))
                             {
                                 sourceKeys.RemoveAll(key => key == tabKey);
                                 foreach (var sibling in panels.Where(x => x.Key != panel.Key))
