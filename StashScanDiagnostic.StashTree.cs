@@ -134,14 +134,15 @@ internal sealed partial class StashScanDiagnostic
         // A single large inventory view is intentionally left as the main tab.
         var candidates = nodes.Select((node, index) => (node, index))
             .Where(x => x.node.Depth > 0 &&
-                        // Map's real panel containers have six page children. Keep
-                        // the threshold inclusive of those wrappers; their page
-                        // children are leaves and therefore won't form a competing
-                        // repeated inventory-view group.
-                        x.node.ChildCount >= 6 &&
+                        // Panel families differ substantially in their wrapper
+                        // structure and number of direct children. Requiring six
+                        // children excluded valid Fragment/Breach panels. Keep a
+                        // meaningful size floor, then rely on repeated structural
+                        // grouping (rather than child count) to reject ordinary slots.
+                        x.node.ChildCount >= 2 &&
                         float.IsFinite(x.node.Width) && float.IsFinite(x.node.Height) &&
-                        x.node.Width >= 160 && x.node.Height >= 100 &&
-                        x.node.Width * x.node.Height >= 40000)
+                        x.node.Width >= 120 && x.node.Height >= 80 &&
+                        x.node.Width * x.node.Height >= 16000)
             .ToArray();
 
         var groups = new List<List<( (IntPtr Address, string Path, int Parent, int Depth, int ChildCount, float Width, float Height, long Vtable) node, int index)>>();
