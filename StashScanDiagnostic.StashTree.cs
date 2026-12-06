@@ -203,56 +203,11 @@ internal sealed partial class StashScanDiagnostic
 
         if (groups.Count == 0)
         {
-            // Some tabs expose one shared inventory view and a set of selector
-            // controls. Those controls are not necessarily siblings: the Relic
-            // tab, for example, places eight controls under one branch and the
-            // ninth under a separate branch. Group across the complete tab tree
-            // by the control's structural fingerprint instead of immediate parent.
-            var selectorGroups = nodes.Select((node, index) => (node, index))
-                .Where(x => x.node.Depth > 0 &&
-                            x.node.ChildCount is >= 1 and <= 3 &&
-                            float.IsFinite(x.node.Width) && float.IsFinite(x.node.Height) &&
-                            x.node.Width is >= 48 and <= 120 &&
-                            x.node.Height is >= 48 and <= 120)
-                .GroupBy(x => (
-                    x.node.Vtable,
-                    x.node.ChildCount,
-                    WidthBand: (int)Math.Round(x.node.Width / 4f),
-                    HeightBand: (int)Math.Round(x.node.Height / 4f)))
-                .Where(group => group.Count() >= 2)
-                .Select(group => group.OrderBy(x => x.node.Path, StringComparer.Ordinal).ToArray())
-                .OrderByDescending(group => group.Length)
-                .ThenBy(group => group[0].node.Vtable)
-                .ToArray();
-
-            // A repeated class/shape is only a candidate, not proof by itself.
-            // Accept the strongest group only when it is unambiguous in this tab
-            // tree; ties are safer to leave undiscovered than to map incorrectly.
-            var best = selectorGroups.FirstOrDefault();
-            var hasTie = best != null && selectorGroups.Length > 1 &&
-                         selectorGroups[1].Length == best.Length;
-            if (best is { Length: >= 2 } && !hasTie)
-            {
-                var selectorPanels = new List<ModFinderStashPanel>(best.Length);
-                for (var i = 0; i < best.Length; i++)
-                {
-                    var selector = best[i];
-                    selectorPanels.Add(new ModFinderStashPanel
-                    {
-                        Key = $"{tabKey}/view:{selector.node.Path}|class:{selector.node.Vtable:X}",
-                        DisplayName = $"Panel {i + 1}",
-                        StructuralPath = selector.node.Path,
-                        Width = selector.node.Width,
-                        Height = selector.node.Height,
-                        SlotCount = selector.node.ChildCount,
-                        // The button subtree is not the inventory. Its item count
-                        // is unknown here; the shared grid is correlated separately.
-                        ItemCount = -1
-                    });
-                }
-
-                return selectorPanels;
-            }
+            // Do not infer stash panels from repeated small controls. Currency
+            // tabs contain many similarly-sized slot/button nodes, which caused
+            // ordinary UI controls to be exposed as dozens of fake panels.
+            // Only report panel groups backed by substantial inventory-view
+            // containers discovered by the structural grouping above.
         }
 
         if (groups.Count == 0) return [];
