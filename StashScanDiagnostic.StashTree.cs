@@ -6,7 +6,7 @@ using GameOffsets.Objects.UiElement;
 /// <summary>Discovers nested stash panels across the complete catalogue in one pass.</summary>
 internal sealed partial class StashScanDiagnostic
 {
-    public List<ModFinderStashTab> DiscoverStashTree(IntPtr leftPanel)
+    public List<ModFinderStashTab> DiscoverStashTree(IntPtr leftPanel, bool forceDeepDiscovery = false)
     {
         const int vectorOffset = 0x340, selectedOffset = 0x358, stride = 0x90;
         var result = new List<ModFinderStashTab>();
@@ -62,17 +62,36 @@ internal sealed partial class StashScanDiagnostic
             var key = $"index:{i}";
             var displayName = string.IsNullOrWhiteSpace(name) ? $"Tab {i + 1}" : name;
 
-            // The Uniques collection is a specialised collection browser, not a
-            // conventional stash inventory with nested selectable panels. Its
-            // internal page/category controls were being misidentified as dozens
-            // of stash panels (for example 73 false panels). Mod Finder exposes
-            // it through the dedicated "Uniques collection" source instead.
+            // Identify the internal type before deciding whether expensive recursive
+            // panel discovery is needed. Never infer type from the editable tab name.
+            var detectedType = "Unknown";
+            var identification = "Unidentified; custom display name ignored";
+            if (IsUserPointer(cataloguePanel))
+            {
+                try
+                {
+                    detectedType = DetectTabType(cataloguePanel);
+                    if (!string.IsNullOrWhiteSpace(detectedType) &&
+                        !detectedType.Equals("Unknown", StringComparison.OrdinalIgnoreCase))
+                        identification = "UI StringId/structure hint; native tab type ID not yet verified";
+                    else
+                        detectedType = "Unknown";
+                }
+                catch { detectedType = "Unknown"; }
+            }
+
+            // The Uniques collection is a specialised browser, not a normal stash.
             var isUniquesCollection =
+                detectedType.Equals("Uniques", StringComparison.OrdinalIgnoreCase) ||
                 name.Equals("Unq", StringComparison.OrdinalIgnoreCase) ||
                 name.Equals("Uniques", StringComparison.OrdinalIgnoreCase);
 
+            // Metadata discovery above still registers every tab. Deep traversal is
+            // skipped for catalogue-only types unless a diagnostic explicitly opts in.
+            var discoveryPolicy = StashDiscoveryPolicy.GetPolicy(detectedType);
             List<ModFinderStashPanel> discoveredPanels = [];
-            if (!isUniquesCollection)
+            if (!isUniquesCollection &&
+                (forceDeepDiscovery || discoveryPolicy == StashDiscoveryDepth.Full))
             {
                 // Discover panels from the same tab-content tree that the search scanner
                 // reads. The catalogue entry's panel pointer is a separate UI representation
@@ -93,23 +112,7 @@ internal sealed partial class StashScanDiagnostic
                     : contentPanels;
             }
 
-            // Never classify a tab from its visible catalogue label: Premium tabs
-            // can be renamed freely. Use only evidence from the tab's own UI tree.
-            var detectedType = "Unknown";
-            var identification = "Unidentified; custom display name ignored";
-            if (IsUserPointer(cataloguePanel))
-            {
-                try
-                {
-                    detectedType = DetectTabType(cataloguePanel);
-                    if (!string.IsNullOrWhiteSpace(detectedType) &&
-                        !detectedType.Equals("Unknown", StringComparison.OrdinalIgnoreCase))
-                        identification = "UI StringId/structure hint; native tab type ID not yet verified";
-                    else
-                        detectedType = "Unknown";
-                }
-                catch { detectedType = "Unknown"; }
-            }
+            var catalog = StashTabCatalog.ResolveType(detectedType);
             var catalog = StashTabCatalog.ResolveType(detectedType);
             result.Add(new ModFinderStashTab
             {
