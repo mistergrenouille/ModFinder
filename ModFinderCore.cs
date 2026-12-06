@@ -701,7 +701,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     }
 
     private void RemapSelectedSourcesByInventoryId(
-        IReadOnlyList<StashScanDiagnostic.StashTabInfo> previousTabs, IReadOnlyList<ModFinderStashTab> discoveredTabs)
+        IReadOnlyList<ModFinderStashTab> previousTabs, IReadOnlyList<StashScanDiagnostic.StashTabInfo> discoveredTabs)
     {
         var oldGroups = previousTabs.Where(tab => tab.InventoryId >= 0)
             .GroupBy(tab => tab.InventoryId).Where(group => group.Count() == 1)
