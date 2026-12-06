@@ -389,35 +389,152 @@ internal sealed partial class StashScanDiagnostic
                 catch { }
             }
         }
-        // The catalogue's per-tab root and the active-tab UI path are two
-        // independently discovered views of the same selected tab. The latter
-        // was already validated by the inventory-correlation diagnostics. Use it
-        // as a fallback only for the currently active tab if the catalogue tree
-        // yielded no item pointers.
-        var activeItems = new HashSet<long>();
-        var activeChildIndex = -1;
-        var usedActiveFallback = false;
+        // The STC entry's panel pointer does not expose item slots in every
+        // stash family. The tab-content container has one child per catalogue
+        // tab; scan the requested child directly, even when another tab is open.
+        var contentItems = new HashSet<long>();
+        var contentChildCount = 0;
+        var contentPathsResolved = 0;
+        var contentDetail = "not attempted";
         if (result.Count == 0)
         {
-            activeItems = DiscoverActiveTabItemEntities(leftPanel, out activeChildIndex);
-
-            // DiscoverActiveTabItemEntities reports the index within the local
-            // active-tab UI container (often 0 because it contains only the
-            // visible tab). It is NOT the global stash catalogue index. The
-            // catalogue's selected-index field is the correct cross-check.
-            if (catalogueSelectedIndex == tabIndex && activeItems.Count > 0)
-            {
-                result.UnionWith(activeItems);
-                usedActiveFallback = true;
-            }
+            contentItems = DiscoverTabContentItemEntities(
+                leftPanel, tabIndex, selectedPanelPaths,
+                out contentChildCount, out contentPathsResolved, out contentDetail);
+            result.UnionWith(contentItems);
         }
-        scanDetail = $"requestedIndex={tabIndex} ({requestedTabName}); catalogue={tabCount} tabs; catalogueSelectedIndex={catalogueSelectedIndex} ({catalogueSelectedName}); tabRoot=ok; paths={selectedPanelPaths?.Count ?? 0}/{pathsResolved}; roots={roots.Count}; tabRootFallback={usedTabRootFallback}; activeFallback={usedActiveFallback}; activeChildIndex={activeChildIndex}; activeItems={activeItems.Count}";
+        scanDetail = $"requestedIndex={tabIndex} ({requestedTabName}); catalogue={tabCount} tabs; catalogueSelectedIndex={catalogueSelectedIndex} ({catalogueSelectedName}); tabRoot=ok; paths={selectedPanelPaths?.Count ?? 0}/{pathsResolved}; roots={roots.Count}; tabRootFallback={usedTabRootFallback}; contentScan=[{contentDetail}]; contentChildren={contentChildCount}; contentPaths={contentPathsResolved}; contentItems={contentItems.Count}";
         return result;
     }
 
     /// <summary>
     /// Finds item entity pointers actually referenced by the currently active stash-tab UI
     /// subtree. These are compared against InventoryItem.Item pointers in server inventories.
+    /// </summary>
+    /// <summary>
+    /// Enumerates item entities from the stash UI's tab-content container by
+    /// catalogue index. Unlike the legacy active-only scanner, this does not
+    /// require the requested tab to be visible. The tab-content container uses
+    /// the same ordered child slots as the stash catalogue.
+    /// </summary>
+    public HashSet<long> DiscoverTabContentItemEntities(
+        IntPtr leftPanel, int tabIndex, IReadOnlyCollection<string>? selectedPanelPaths,
+        out int childCount, out int resolvedPaths, out string scanDetail)
+    {
+        childCount = 0;
+        resolvedPaths = 0;
+        scanDetail = "tab content container not found";
+        var result = new HashSet<long>();
+        if (!IsUserPointer(leftPanel) || tabIndex < 0)
+        {
+            scanDetail = "invalid root or tab index";
+            return result;
+        }
+
+        var candidatePaths = new[]
+        {
+            new[] { 3, 0, 0, 0, 2 },
+            new[] { 2, 0, 0, 0, 1, 1 },
+            new[] { 2, 0, 0, 0, 0, 1, 1 }
+        };
+        IntPtr container = IntPtr.Zero;
+        foreach (var path in candidatePaths)
+        {
+            try
+            {
+                var candidate = ResolvePath(leftPanel, path);
+                if (IsUserPointer(candidate))
+                {
+                    var children = ReadVector<IntPtr>(ReadMemory<UiElementBaseOffset>(candidate).ChildrensPtr);
+                    if (tabIndex < children.Length)
+                    {
+                        container = candidate;
+                        childCount = children.Length;
+                        break;
+                    }
+                }
+            }
+            catch { }
+        }
+        if (container == IntPtr.Zero)
+        {
+            scanDetail = "tab content container not found";
+            return result;
+        }
+
+        var tabRoots = ReadVector<IntPtr>(ReadMemory<UiElementBaseOffset>(container).ChildrensPtr);
+        if (tabIndex >= tabRoots.Length || !IsUserPointer(tabRoots[tabIndex]))
+        {
+            scanDetail = $"tab content child unavailable; children={tabRoots.Length}; requested={tabIndex}";
+            return result;
+        }
+
+        var tabRoot = tabRoots[tabIndex];
+        var roots = new List<IntPtr>();
+        if (selectedPanelPaths == null || selectedPanelPaths.Count == 0)
+        {
+            roots.Add(tabRoot);
+        }
+        else
+        {
+            var queue = new Queue<(IntPtr Address, string Path, int Depth)>();
+            var visited = new HashSet<long>();
+            queue.Enqueue((tabRoot, "panel", 0));
+            while (queue.Count > 0 && visited.Count < 3200)
+            {
+                var (address, path, depth) = queue.Dequeue();
+                if (!IsUserPointer(address) || !visited.Add(address.ToInt64())) continue;
+                if (selectedPanelPaths.Contains(path, StringComparer.Ordinal))
+                {
+                    roots.Add(address);
+                    resolvedPaths++;
+                }
+                if (depth >= 28) continue;
+                try
+                {
+                    var ui = ReadMemory<UiElementBaseOffset>(address);
+                    var children = ReadVector<IntPtr>(ui.ChildrensPtr);
+                    for (var i = 0; i < children.Length; i++)
+                        if (IsUserPointer(children[i]))
+                            queue.Enqueue((children[i], $"{path}/{i}", depth + 1));
+                }
+                catch { }
+            }
+            // Structural panel paths may be rooted at the catalogue's panel
+            // object rather than this UI content child. Fall back to the full
+            // tab content subtree rather than silently returning an empty scan.
+            if (roots.Count == 0)
+                roots.Add(tabRoot);
+        }
+
+        foreach (var root in roots)
+        {
+            var queue = new Queue<(IntPtr Address, int Depth)>();
+            var visited = new HashSet<long>();
+            queue.Enqueue((root, 0));
+            while (queue.Count > 0 && visited.Count < MaxNodes)
+            {
+                var (address, depth) = queue.Dequeue();
+                if (!IsUserPointer(address) || !visited.Add(address.ToInt64())) continue;
+                try
+                {
+                    var entity = FindItemAddress(address);
+                    if (IsUserPointer(entity)) result.Add(entity.ToInt64());
+                    if (depth >= MaxDepth) continue;
+                    var children = ReadVector<IntPtr>(ReadMemory<UiElementBaseOffset>(address).ChildrensPtr);
+                    foreach (var child in children)
+                        if (IsUserPointer(child)) queue.Enqueue((child, depth + 1));
+                }
+                catch { }
+            }
+        }
+        scanDetail = $"tabContentChild={tabIndex}/{childCount}; paths={selectedPanelPaths?.Count ?? 0}/{resolvedPaths}; roots={roots.Count}; items={result.Count}";
+        return result;
+    }
+
+    /// <summary>
+    /// Finds item entity pointers actually referenced by the currently active stash-tab UI subtree.
+    /// Retained for diagnostics and inventory correlation.
     /// </summary>
     public HashSet<long> DiscoverActiveTabItemEntities(IntPtr leftPanel, out int activeIndex)
     {
@@ -429,7 +546,6 @@ internal sealed partial class StashScanDiagnostic
             new[] { 2, 0, 0, 0, 1, 1 },
             new[] { 2, 0, 0, 0, 0, 1, 1 }
         };
-
         IntPtr container = IntPtr.Zero;
         foreach (var path in candidatePaths)
         {
@@ -444,50 +560,20 @@ internal sealed partial class StashScanDiagnostic
             }
             catch { }
         }
-        if (container == IntPtr.Zero)
-            return result;
-
-        IntPtr activeRoot = IntPtr.Zero;
+        if (container == IntPtr.Zero) return result;
         try
         {
             var tabs = ReadVector<IntPtr>(ReadMemory<UiElementBaseOffset>(container).ChildrensPtr);
             for (var i = 0; i < tabs.Length; i++)
-            {
-                if (tabs[i] == IntPtr.Zero || !IsElementVisible(tabs[i]))
-                    continue;
-                activeIndex = i;
-                activeRoot = tabs[i];
-                break;
-            }
+                if (tabs[i] != IntPtr.Zero && IsElementVisible(tabs[i]))
+                {
+                    activeIndex = i;
+                    break;
+                }
         }
         catch { return result; }
-
-        if (activeRoot == IntPtr.Zero)
-            return result;
-
-        var queue = new Queue<(IntPtr Address, int Depth)>();
-        var visited = new HashSet<long>();
-        queue.Enqueue((activeRoot, 0));
-        while (queue.Count > 0 && visited.Count < MaxNodes)
-        {
-            var (address, depth) = queue.Dequeue();
-            if (address == IntPtr.Zero || !visited.Add(address.ToInt64()))
-                continue;
-            try
-            {
-                var entity = FindItemAddress(address);
-                if (entity != IntPtr.Zero)
-                    result.Add(entity.ToInt64());
-
-                if (depth >= MaxDepth)
-                    continue;
-                var children = ReadVector<IntPtr>(ReadMemory<UiElementBaseOffset>(address).ChildrensPtr);
-                foreach (var child in children)
-                    if (child != IntPtr.Zero)
-                        queue.Enqueue((child, depth + 1));
-            }
-            catch { }
-        }
+        if (activeIndex >= 0)
+            result = DiscoverTabContentItemEntities(leftPanel, activeIndex, null, out _, out _, out _);
         return result;
     }
 
