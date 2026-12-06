@@ -194,6 +194,18 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     private string liveStashSearchCategory = string.Empty;
     private DateTime nextAutomaticStashSearchUtc = DateTime.MinValue;
     private string stashHighlightDiagnostic = "No stash highlight search has run.";
+    private sealed class LiveStashItemCacheEntry
+    {
+        public Item Item = null!;
+        public string Signature = string.Empty;
+        public string BaseName = string.Empty;
+        public HashSet<uint> Colors = [];
+        public List<string> MatchingProfiles = [];
+    }
+    private readonly Dictionary<long, LiveStashItemCacheEntry> liveStashItemCache = new();
+    private const int LiveStashScanIntervalMs = 300;
+    private double lastLiveStashScanMilliseconds;
+
 
 
 
@@ -1145,7 +1157,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 MergeDiscoveredStashTabs(discovered);
                 cachedActiveStashTabIndex = discovered.FirstOrDefault(tab => tab.IsActive)?.Index ?? -1;
             }
-            nextActiveStashTabPollUtc = DateTime.UtcNow.AddMilliseconds(1000);
+            nextActiveStashTabPollUtc = DateTime.UtcNow.AddMilliseconds(100);
             stashTabDiscoveryStatus = discovered.Count == 0
                 ? "No tabs found; the previous saved list was retained."
                 : discovered.Any(tab => tab.IsActive && tab.InventoryId >= 0)
@@ -3580,6 +3592,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         if (!stashSearchLiveEnabled || stashSearchInProgress || DateTime.UtcNow < nextAutomaticStashSearchUtc) return;
         nextAutomaticStashSearchUtc = DateTime.UtcNow.AddMilliseconds(LiveStashScanIntervalMs);
         stashSearchInProgress = true;
+        var timer = System.Diagnostics.Stopwatch.StartNew();
         try
         {
             if (handle == null) InitializeReader();
@@ -3587,43 +3600,62 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             var panel = gameUi?.LeftPanel;
             if (handle == null || panel == null || panel.Address == IntPtr.Zero || !panel.IsVisible)
             {
+                liveStashItemCache.Clear();
                 matchedStashItemColors.Clear(); stashHighlightRects.Clear();
                 stashHighlightDiagnostic = "Visible stash panel unavailable; scanner paused.";
                 return;
             }
+
             var activeIndex = GetActiveStashTabIndex();
             var tabKey = "index:" + activeIndex;
             if (activeIndex < 0 || !Settings.CategoryStashSourceKeys.TryGetValue(liveStashSearchCategory, out var sources) ||
                 sources == null || !sources.Any(key => key == tabKey || key.StartsWith(tabKey + "/", StringComparison.Ordinal)))
             {
+                liveStashItemCache.Clear();
                 matchedStashItemColors.Clear(); stashHighlightRects.Clear();
                 stashHighlightDiagnostic = "Active stash tab is not selected; scanner paused.";
                 return;
             }
+
             var profiles = Settings.SearchProfiles.Where(p => p.IsEnabled &&
                 string.Equals(p.BuilderCategory, liveStashSearchCategory, StringComparison.Ordinal)).ToArray();
             if (profiles.Length == 0)
             {
+                liveStashItemCache.Clear();
                 matchedStashItemColors.Clear(); stashHighlightRects.Clear();
                 stashSearchStatus = "No enabled saved profiles for " + liveStashSearchCategory + ".";
                 return;
             }
-            var colors = new Dictionary<long, HashSet<uint>>();
+
             var rects = new List<(Vector2 Min, Vector2 Max, uint Color)>();
-            var results = new Dictionary<long, (string BaseName, List<string> Profiles)>();
-            var visited = new HashSet<long>(); var seen = new HashSet<long>();
-            var valid = 0; var matches = 0;
-            ScanVisibleStashNode(panel, 0, visited, seen, profiles, colors, rects, results, ref valid, ref matches);
+            var visited = new HashSet<long>();
+            var seen = new HashSet<long>();
+            var valid = 0; var matches = 0; var evaluated = 0; var changed = 0;
+            ScanVisibleStashNode(panel, 0, visited, seen, profiles, rects,
+                ref valid, ref matches, ref evaluated, ref changed);
+
+            foreach (var stale in liveStashItemCache.Keys.Where(key => !seen.Contains(key)).ToArray())
+                liveStashItemCache.Remove(stale);
+
             matchedStashItemColors.Clear();
-            foreach (var pair in colors) matchedStashItemColors[pair.Key] = pair.Value;
+            foreach (var pair in liveStashItemCache)
+                if (pair.Value.Colors.Count > 0)
+                    matchedStashItemColors[pair.Key] = pair.Value.Colors;
+
             stashHighlightRects.Clear(); stashHighlightRects.AddRange(rects);
             stashSearchResults.Clear();
-            foreach (var item in results.Values.OrderBy(x => x.BaseName, StringComparer.OrdinalIgnoreCase))
-                stashSearchResults.Add(item.BaseName + " — " + string.Join(", ", item.Profiles.Distinct(StringComparer.Ordinal)));
+            foreach (var entry in liveStashItemCache.Values.Where(x => x.MatchingProfiles.Count > 0)
+                         .OrderBy(x => x.BaseName, StringComparer.OrdinalIgnoreCase))
+                stashSearchResults.Add(entry.BaseName + " — " + string.Join(", ", entry.MatchingProfiles));
+
             stashSearchStatus = "Visible tab " + (activeIndex + 1) + ": " + visited.Count + " UI nodes, " +
                 seen.Count + " item slots, " + valid + " valid items, " + matches + " matches.";
+            timer.Stop();
+            lastLiveStashScanMilliseconds = timer.Elapsed.TotalMilliseconds;
             stashHighlightDiagnostic = "Live scan: " + visited.Count + " nodes; " + seen.Count +
-                " slots; " + rects.Count + " outlines; " + LiveStashScanIntervalMs + " ms interval.";
+                " slots; " + matches + " matches; " + evaluated + " evaluated; " + changed +
+                " changed/new; " + lastLiveStashScanMilliseconds.ToString("0.0") + " ms; " +
+                LiveStashScanIntervalMs + " ms interval.";
         }
         catch (Exception ex) { stashSearchStatus = "Live stash scan failed: " + ex.GetType().Name + ": " + ex.Message; }
         finally { stashSearchInProgress = false; }
@@ -3631,10 +3663,8 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
 
     private void ScanVisibleStashNode(
         UiElementBase? node, int depth, HashSet<long> visited, HashSet<long> seen,
-        ModFinderSearchProfile[] profiles, Dictionary<long, HashSet<uint>> colors,
-        List<(Vector2 Min, Vector2 Max, uint Color)> rects,
-        Dictionary<long, (string BaseName, List<string> Profiles)> results,
-        ref int valid, ref int matches)
+        ModFinderSearchProfile[] profiles, List<(Vector2 Min, Vector2 Max, uint Color)> rects,
+        ref int valid, ref int matches, ref int evaluated, ref int changed)
     {
         if (node == null || node.Address == IntPtr.Zero || depth > 28 || visited.Count >= 5000 ||
             !visited.Add(node.Address.ToInt64())) return;
@@ -3642,28 +3672,47 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         {
             if (!node.IsVisible) return;
             var pos = node.Position; var size = node.Size;
-            if (size.X >= 12 && size.Y >= 12 && TryReadUiItemPointer(node.Address, out var address) && seen.Add(address.ToInt64()))
+            if (size.X >= 12 && size.Y >= 12 &&
+                TryReadUiItemPointer(node.Address, out var address) && seen.Add(address.ToInt64()))
             {
-                Item? item = null;
-                try { item = Activator.CreateInstance(typeof(Item), BindingFlags.Instance | BindingFlags.NonPublic, null, new object[] { address }, null) as Item; }
-                catch { }
-                if (item != null && item.IsValid)
+                var key = address.ToInt64();
+                if (!liveStashItemCache.TryGetValue(key, out var cached))
+                {
+                    Item? item = null;
+                    try { item = Activator.CreateInstance(typeof(Item), BindingFlags.Instance | BindingFlags.NonPublic, null, new object[] { address }, null) as Item; }
+                    catch { }
+                    if (item != null && item.IsValid)
+                    {
+                        cached = new LiveStashItemCacheEntry { Item = item };
+                        liveStashItemCache[key] = cached;
+                    }
+                }
+
+                if (cached != null && cached.Item.IsValid)
                 {
                     valid++;
-                    var baseName = item.TryGetComponent<Base>(out var baseComponent)
-                        ? (baseComponent.BaseItemName ?? baseComponent.InternalName ?? item.Path) : item.Path;
-                    foreach (var profile in profiles)
+                    var signature = BuildLiveItemSignature(cached.Item);
+                    if (!string.Equals(signature, cached.Signature, StringComparison.Ordinal))
                     {
-                        if (!MatchesSearchProfile(item, profile, out _, requireActiveTab: false)) continue;
-                        if (!results.TryGetValue(address.ToInt64(), out var entry)) entry = (baseName, []);
-                        entry.Profiles.Add(profile.Name); results[address.ToInt64()] = entry;
-                        if (!colors.TryGetValue(address.ToInt64(), out var itemColors)) colors[address.ToInt64()] = itemColors = [];
-                        itemColors.Add(profile.ColorRgba);
+                        cached.Signature = signature;
+                        cached.BaseName = cached.Item.TryGetComponent<Base>(out var baseComponent)
+                            ? (baseComponent.BaseItemName ?? baseComponent.InternalName ?? cached.Item.Path)
+                            : cached.Item.Path;
+                        cached.Colors.Clear();
+                        cached.MatchingProfiles.Clear();
+                        evaluated++;
+                        changed++;
+                        foreach (var profile in profiles)
+                        {
+                            if (!MatchesSearchProfile(cached.Item, profile, out _, requireActiveTab: false)) continue;
+                            cached.MatchingProfiles.Add(profile.Name);
+                            cached.Colors.Add(profile.ColorRgba);
+                        }
                     }
-                    if (colors.TryGetValue(address.ToInt64(), out var matched))
+                    if (cached.Colors.Count > 0)
                     {
                         matches++;
-                        var ordered = matched.OrderBy(x => x).ToArray();
+                        var ordered = cached.Colors.OrderBy(x => x).ToArray();
                         for (var i = 0; i < ordered.Length; i++)
                         {
                             var inset = i * 2f;
@@ -3675,9 +3724,33 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 }
             }
             for (var i = 0; i < node.TotalChildrens; i++)
-                ScanVisibleStashNode(node[i], depth + 1, visited, seen, profiles, colors, rects, results, ref valid, ref matches);
+                ScanVisibleStashNode(node[i], depth + 1, visited, seen, profiles, rects,
+                    ref valid, ref matches, ref evaluated, ref changed);
         }
         catch { /* UI nodes may be rebuilt while the stash changes. */ }
+    }
+
+    private static string BuildLiveItemSignature(Item item)
+    {
+        var builder = new StringBuilder(256);
+        builder.Append(item.Path).Append('|');
+        if (item.TryGetComponent<Base>(out var baseComponent))
+            builder.Append(baseComponent.InternalName).Append('|').Append(baseComponent.BaseItemName).Append('|');
+        if (item.TryGetComponent<Mods>(out var mods))
+        {
+            AppendMods(mods.ExplicitMods);
+            builder.Append("#");
+            AppendMods(mods.ImplicitMods);
+        }
+        return builder.ToString();
+
+        void AppendMods(List<(string name, (float value0, float value1) values)> entries)
+        {
+            foreach (var entry in entries)
+                builder.Append(entry.name).Append(':')
+                    .Append(entry.values.value0.ToString("R", System.Globalization.CultureInfo.InvariantCulture)).Append(',')
+                    .Append(entry.values.value1.ToString("R", System.Globalization.CultureInfo.InvariantCulture)).Append(';');
+        }
     }
 
     public override void DrawUI()
