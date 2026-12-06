@@ -430,31 +430,7 @@ internal sealed partial class StashScanDiagnostic
             return result;
         }
 
-        var candidatePaths = new[]
-        {
-            new[] { 3, 0, 0, 0, 2 },
-            new[] { 2, 0, 0, 0, 1, 1 },
-            new[] { 2, 0, 0, 0, 0, 1, 1 }
-        };
-        IntPtr container = IntPtr.Zero;
-        foreach (var path in candidatePaths)
-        {
-            try
-            {
-                var candidate = ResolvePath(leftPanel, path);
-                if (IsUserPointer(candidate))
-                {
-                    var children = ReadVector<IntPtr>(ReadMemory<UiElementBaseOffset>(candidate).ChildrensPtr);
-                    if (tabIndex < children.Length)
-                    {
-                        container = candidate;
-                        childCount = children.Length;
-                        break;
-                    }
-                }
-            }
-            catch { }
-        }
+        var container = FindTabContentContainer(leftPanel, out childCount);
         if (container == IntPtr.Zero)
         {
             scanDetail = "tab content container not found";
@@ -532,30 +508,64 @@ internal sealed partial class StashScanDiagnostic
     /// Finds item entity pointers actually referenced by the currently active stash-tab UI subtree.
     /// Retained for diagnostics and inventory correlation.
     /// </summary>
+
+    /// <summary>
+    /// Finds the catalogue-indexed stash content container from the live UI tree.
+    /// No child-index paths are assumed; candidates are validated by their ordered
+    /// child vector and by the number of visible, valid tab roots.
+    /// </summary>
+    private IntPtr FindTabContentContainer(IntPtr leftPanel, out int childCount)
+    {
+        childCount = 0;
+        if (!IsUserPointer(leftPanel)) return IntPtr.Zero;
+        var queue = new Queue<(IntPtr Address, int Depth)>();
+        var visited = new HashSet<long>();
+        var ranked = new List<(IntPtr Address, int Count, int VisibleChildren, int Depth, bool Visible)>();
+        queue.Enqueue((leftPanel, 0));
+        while (queue.Count > 0 && visited.Count < 5000)
+        {
+            var (address, depth) = queue.Dequeue();
+            if (!IsUserPointer(address) || !visited.Add(address.ToInt64())) continue;
+            try
+            {
+                var ui = ReadMemory<UiElementBaseOffset>(address);
+                var children = ReadVector<IntPtr>(ui.ChildrensPtr);
+                if (children.Length >= 2 && children.Length <= 400)
+                {
+                    var valid = 0;
+                    var visible = 0;
+                    foreach (var child in children)
+                    {
+                        if (!IsUserPointer(child)) continue;
+                        valid++;
+                        if (IsElementVisible(child)) visible++;
+                    }
+                    if (valid == children.Length && visible > 0)
+                        ranked.Add((address, children.Length, visible, depth, IsElementVisible(address)));
+                }
+                if (depth >= 40) continue;
+                foreach (var child in children)
+                    if (IsUserPointer(child)) queue.Enqueue((child, depth + 1));
+            }
+            catch { }
+        }
+        if (ranked.Count == 0) return IntPtr.Zero;
+        var best = ranked.OrderByDescending(x => x.Visible)
+            .ThenByDescending(x => x.VisibleChildren)
+            .ThenBy(x => x.Depth).ThenByDescending(x => x.Count).ToArray();
+        if (best.Length > 1 && best[0].Visible == best[1].Visible &&
+            best[0].VisibleChildren == best[1].VisibleChildren &&
+            best[0].Depth == best[1].Depth && best[0].Count == best[1].Count)
+            return IntPtr.Zero;
+        childCount = best[0].Count;
+        return best[0].Address;
+    }
+
     public HashSet<long> DiscoverActiveTabItemEntities(IntPtr leftPanel, out int activeIndex)
     {
         activeIndex = -1;
         var result = new HashSet<long>();
-        var candidatePaths = new[]
-        {
-            new[] { 3, 0, 0, 0, 2 },
-            new[] { 2, 0, 0, 0, 1, 1 },
-            new[] { 2, 0, 0, 0, 0, 1, 1 }
-        };
-        IntPtr container = IntPtr.Zero;
-        foreach (var path in candidatePaths)
-        {
-            try
-            {
-                var candidate = ResolvePath(leftPanel, path);
-                if (candidate != IntPtr.Zero && IsElementVisible(candidate))
-                {
-                    container = candidate;
-                    break;
-                }
-            }
-            catch { }
-        }
+        var container = FindTabContentContainer(leftPanel, out _);
         if (container == IntPtr.Zero) return result;
         try
         {

@@ -80,26 +80,16 @@ internal sealed partial class StashScanDiagnostic
 
     private IntPtr TryGetTabContentRoot(IntPtr leftPanel, int tabIndex)
     {
-        var candidatePaths = new[]
+        var container = FindTabContentContainer(leftPanel, out var childCount);
+        if (!IsUserPointer(container) || tabIndex < 0 || tabIndex >= childCount)
+            return IntPtr.Zero;
+        try
         {
-            new[] { 3, 0, 0, 0, 2 },
-            new[] { 2, 0, 0, 0, 1, 1 },
-            new[] { 2, 0, 0, 0, 0, 1, 1 }
-        };
-        foreach (var path in candidatePaths)
-        {
-            try
-            {
-                var container = ResolvePath(leftPanel, path);
-                if (!IsUserPointer(container)) continue;
-                var children = ReadVector<IntPtr>(ReadMemory<UiElementBaseOffset>(container).ChildrensPtr);
-                if (tabIndex < 0 || tabIndex >= children.Length) continue;
-                var tabRoot = children[tabIndex];
-                if (IsUserPointer(tabRoot)) return tabRoot;
-            }
-            catch { }
+            var children = ReadVector<IntPtr>(ReadMemory<UiElementBaseOffset>(container).ChildrensPtr);
+            return tabIndex < children.Length && IsUserPointer(children[tabIndex])
+                ? children[tabIndex] : IntPtr.Zero;
         }
-        return IntPtr.Zero;
+        catch { return IntPtr.Zero; }
     }
 
     private List<ModFinderStashPanel> DiscoverChildPanels(IntPtr panel, string tabKey)
