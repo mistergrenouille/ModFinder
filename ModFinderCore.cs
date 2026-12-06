@@ -985,6 +985,15 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             var discovered = scanner.DiscoverTabs(root);
             if (discovered.Count > 0)
             {
+                // Resolve all populated catalogue tabs in one pass, not only the active tab.
+                var catalogueInventoryMappings = scanner.DiscoverCatalogueInventoryMappings(
+                    root, Core.States.InGameStateObject.CurrentAreaInstance.Address);
+                if (catalogueInventoryMappings.Count > 0)
+                    discovered = discovered.Select(tab =>
+                        catalogueInventoryMappings.TryGetValue(tab.Index, out var mappedInventoryId)
+                            ? tab with { InventoryId = mappedInventoryId }
+                            : tab).ToList();
+
                 var activeInventoryId = scanner.DiscoverActiveTabInventoryId(
                     root,
                     Core.States.InGameStateObject.CurrentAreaInstance.Address,
@@ -1465,7 +1474,23 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                     .Distinct(StringComparer.Ordinal)
                     .ToArray();
                 if (!hasParent && (paths == null || paths.Length == 0)) continue;
-                var found = scanner.DiscoverTabItemEntities(root, tabGroup.Key.Index, paths, out var scanDetail);
+                var tabInfo = availableStashTree.FirstOrDefault(tab => tab.Index == tabGroup.Key.Index);
+                HashSet<long> found;
+                string scanDetail;
+                if ((paths == null || paths.Length == 0) && tabInfo != null && tabInfo.InventoryId >= 0)
+                {
+                    // ServerData is authoritative for tab membership. Keep UI traversal
+                    // for panel-specific sources and for tabs not yet correlated.
+                    found = scanner.DiscoverServerInventoryItemEntities(
+                        Core.States.InGameStateObject.CurrentAreaInstance.Address, tabInfo.InventoryId);
+                    scanDetail = $"source=ServerData inventory={tabInfo.InventoryId}; uniqueEntities={found.Count}";
+                    if (found.Count == 0)
+                        found = scanner.DiscoverTabItemEntities(root, tabGroup.Key.Index, paths, out scanDetail);
+                }
+                else
+                {
+                    found = scanner.DiscoverTabItemEntities(root, tabGroup.Key.Index, paths, out scanDetail);
+                }
                 allAddresses.UnionWith(found);
                 stashSearchStatus = $"source={string.Join(" | ", tabGroup)}; {scanDetail}";
                 sourceCount++;

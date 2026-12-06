@@ -319,3 +319,97 @@ internal sealed partial class StashScanDiagnostic
         return output;
     }
 }
+
+
+    /// <summary>
+    /// Correlates every catalogue tab with its server inventory using item entity
+    /// references beneath that tab's panel. Inactive tabs with no UI item views
+    /// remain unresolved until the game instantiates their item views.
+    /// </summary>
+    public Dictionary<int, int> DiscoverCatalogueInventoryMappings(IntPtr leftPanel, IntPtr areaInstance)
+    {
+        var mappings = new Dictionary<int, int>();
+        var inventories = ReadAffinityInventories(areaInstance, []);
+        if (inventories.Count == 0 || !IsUserPointer(leftPanel)) return mappings;
+
+        const int vectorOffset = 0x340, selectedOffset = 0x358, stride = 0x90;
+        var queue = new Queue<(IntPtr Address, int Depth)>();
+        var visited = new HashSet<long>();
+        queue.Enqueue((leftPanel, 0));
+        StdVector entries = default;
+        var found = false;
+        while (queue.Count > 0 && visited.Count < 6000)
+        {
+            var (address, depth) = queue.Dequeue();
+            if (!IsUserPointer(address) || !visited.Add(address.ToInt64())) continue;
+            try
+            {
+                if (TryReadMemory(address + vectorOffset, out StdVector candidate) &&
+                    IsPlausibleVector(candidate, stride, 1, 400) &&
+                    TryReadMemory(address + selectedOffset, out int selected))
+                {
+                    var count = (int)((candidate.Last.ToInt64() - candidate.First.ToInt64()) / stride);
+                    if (selected >= -1 && selected < count)
+                    {
+                        var validNames = 0;
+                        for (var i = 0; i < Math.Min(count, 12); i++)
+                            if (TryReadMemory(candidate.First + i * stride, out StdWString nameHeader))
+                            {
+                                var name = ReadStdWString(nameHeader).Trim();
+                                if (name.Length > 0 && name.Length <= 80 && !name.Any(char.IsControl)) validNames++;
+                            }
+                        if (validNames >= Math.Min(2, count)) { entries = candidate; found = true; break; }
+                    }
+                }
+                if (depth >= 42) continue;
+                var ui = ReadMemory<UiElementBaseOffset>(address);
+                foreach (var child in ReadVector<IntPtr>(ui.ChildrensPtr))
+                    if (IsUserPointer(child)) queue.Enqueue((child, depth + 1));
+            }
+            catch { }
+        }
+        if (!found) return mappings;
+
+        var inventorySets = inventories.ToDictionary(
+            inv => inv.Id,
+            inv => inv.Items.Select(item => item.Entity).Where(entity => entity != 0).ToHashSet());
+        var entryCount = (int)((entries.Last.ToInt64() - entries.First.ToInt64()) / stride);
+        for (var tabIndex = 0; tabIndex < entryCount; tabIndex++)
+        {
+            var entry = entries.First + tabIndex * stride;
+            if (!TryReadMemory(entry + 0x80, out IntPtr panel) || !IsUserPointer(panel)) continue;
+            var uiEntities = new HashSet<long>();
+            var scan = new Queue<(IntPtr Address, int Depth)>();
+            var seen = new HashSet<long>();
+            scan.Enqueue((panel, 0));
+            while (scan.Count > 0 && seen.Count < 2400)
+            {
+                var (address, depth) = scan.Dequeue();
+                if (!IsUserPointer(address) || !seen.Add(address.ToInt64())) continue;
+                try
+                {
+                    var entity = FindItemAddress(address);
+                    if (IsUserPointer(entity)) uiEntities.Add(entity.ToInt64());
+                    if (depth >= 28) continue;
+                    var ui = ReadMemory<UiElementBaseOffset>(address);
+                    foreach (var child in ReadVector<IntPtr>(ui.ChildrensPtr))
+                        if (IsUserPointer(child)) scan.Enqueue((child, depth + 1));
+                }
+                catch { }
+            }
+            if (uiEntities.Count == 0) continue;
+            var candidates = inventorySets
+                .Where(pair => uiEntities.All(pair.Value.Contains))
+                .Select(pair => pair.Key).Distinct().ToArray();
+            if (candidates.Length == 1) mappings[tabIndex] = candidates[0];
+        }
+        return mappings;
+    }
+
+    /// <summary>Returns deduplicated server-side item entity pointers for one inventory.</summary>
+    public HashSet<long> DiscoverServerInventoryItemEntities(IntPtr areaInstance, int inventoryId)
+    {
+        var inventory = ReadAffinityInventories(areaInstance, []).FirstOrDefault(candidate => candidate.Id == inventoryId);
+        return inventory == null ? [] :
+            inventory.Items.Select(item => item.Entity).Where(entity => entity != 0).ToHashSet();
+    }
