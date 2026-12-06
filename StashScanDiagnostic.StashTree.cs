@@ -317,95 +317,23 @@ internal sealed partial class StashScanDiagnostic
             .OrderBy(x => x.node.Path, StringComparer.Ordinal)
             .ToArray();
         var result = new List<ModFinderStashPanel>();
-        var cache = new Dictionary<long, IntPtr>();
-        var entitySets = selected.ToDictionary(
-            x => x.node.Address.ToInt64(),
-            x => CollectDescendantItemEntities(x.index, nodes, cache));
-        // Collapse duplicate representations of the same inventory. Exact matches
-        // retain the deeper view. Some nested UI copies omit a small number of slots,
-        // so also suppress a descendant when its non-empty entity set is a strict
-        // subset of its ancestor's set and both candidates have effectively identical
-        // grid dimensions. This is deliberately ancestor-only: sibling panels (such
-        // as the 16 real Maps panels) are never compared or merged.
-        selected = selected.Where(candidate =>
-        {
-            var address = candidate.node.Address.ToInt64();
-            var ownItems = entitySets[address];
-            if (ownItems.Count == 0) return true;
-            return !selected.Any(other =>
-            {
-                if (other.node.Address == candidate.node.Address ||
-                    !other.node.Path.StartsWith(candidate.node.Path + "/", StringComparison.Ordinal))
-                    return false;
-
-                var otherItems = entitySets[other.node.Address.ToInt64()];
-                if (otherItems.Count == 0) return false;
-
-                // Existing exact-set rule: prefer the deeper, more specific view.
-                if (otherItems.SetEquals(ownItems)) return true;
-
-                // Strict-subset rule: only apply to same-sized grid candidates,
-                // where the descendant is a near-complete duplicate of the ancestor.
-                var sameGridSize =
-                    Math.Abs(candidate.node.Width - other.node.Width) <= 8 &&
-                    Math.Abs(candidate.node.Height - other.node.Height) <= 8;
-                return sameGridSize &&
-                       ownItems.Count < otherItems.Count &&
-                       ownItems.IsSubsetOf(otherItems) &&
-                       ownItems.Count >= Math.Ceiling(otherItems.Count * 0.90);
-            });
-        }).ToArray();
-
         for (var i = 0; i < selected.Length; i++)
         {
             var candidate = selected[i];
-            var entities = entitySets[candidate.node.Address.ToInt64()];
-            // Paths and UI class fingerprints survive item-count and viewport-size changes.
-            // Runtime addresses are deliberately excluded from persisted identity.
+            // Paths and UI class fingerprints survive viewport and item-count changes.
+            // Catalogue discovery is structural only; visible item scanning owns all
+            // item enumeration and matching.
             var fingerprint = $"view:{candidate.node.Path}|class:{candidate.node.Vtable:X}";
             result.Add(new ModFinderStashPanel
             {
                 Key = $"{tabKey}/{fingerprint}", DisplayName = $"Panel {i + 1}",
                 StructuralPath = candidate.node.Path, Width = candidate.node.Width,
                 Height = candidate.node.Height, SlotCount = candidate.node.ChildCount,
-                // A zero here means no item-view entities were instantiated
-                // beneath this panel in the current UI snapshot. It is not proof
-                // that the server-side inventory is empty (inactive pages are lazy).
-                ItemCount = entities.Count > 0 ? entities.Count : -1
+                ItemCount = -1
             });
         }
+
         return result;
     }
 
-    private HashSet<long> CollectDescendantItemEntities(
-        int rootIndex,
-        List<(IntPtr Address, string Path, int Parent, int Depth, int ChildCount, float Width, float Height, long Vtable)> nodes,
-        Dictionary<long, IntPtr> cache)
-    {
-        var childrenByParent = new Dictionary<int, List<int>>();
-        for (var i = 0; i < nodes.Count; i++)
-        {
-            var parent = nodes[i].Parent;
-            if (parent < 0) continue;
-            if (!childrenByParent.TryGetValue(parent, out var children))
-                childrenByParent[parent] = children = [];
-            children.Add(i);
-        }
-        var result = new HashSet<long>();
-        var queue = new Queue<int>();
-        var visited = new HashSet<int>();
-        queue.Enqueue(rootIndex);
-        while (queue.Count > 0)
-        {
-            var index = queue.Dequeue();
-            if (!visited.Add(index)) continue;
-            var address = nodes[index].Address;
-            if (!cache.TryGetValue(address.ToInt64(), out var entity))
-                cache[address.ToInt64()] = entity = FindItemAddress(address);
-            if (IsUserPointer(entity)) result.Add(entity.ToInt64());
-            if (childrenByParent.TryGetValue(index, out var children))
-                foreach (var child in children) queue.Enqueue(child);
-        }
-        return result;
-    }
 }
