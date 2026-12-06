@@ -1339,6 +1339,28 @@ internal sealed partial class StashScanDiagnostic
                     if (item.TryGetComponent<Mods>(out var mods))
                         rarity = mods.Rarity.ToString();
                     detailsText = $"valid={item.IsValid},path=[{item.Path}],base=[{baseName}],internal=[{internalName}],rarity=[{rarity}]";
+                    output.Add($"  ITEM-VALIDATION valid={item.IsValid}; path=[{item.Path}]; base=[{baseName}]; internal=[{internalName}]; rarity=[{rarity}]");
+
+                    // Collection cards are real Item entities, so read the same
+                    // modifier-bearing components used by the normal stash scanner.
+                    // Keep every source separate: Mods and ObjectMagicProperties
+                    // are distinct component representations and must not be merged.
+                    if (item.TryGetComponent<Mods>(out var itemMods))
+                    {
+                        AppendUniqueComponentMods(output, "Implicit", itemMods.ImplicitMods);
+                        AppendUniqueComponentMods(output, "Explicit", itemMods.ExplicitMods);
+                        AppendUniqueComponentMods(output, "Enchant", itemMods.EnchantMods);
+                        AppendUniqueComponentMods(output, "Hellscape/Crucible", itemMods.HellscapeMods);
+                    }
+                    else
+                    {
+                        output.Add("  COMPONENT Mods: absent");
+                    }
+
+                    if (item.TryGetComponent<ObjectMagicProperties>(out var magicProperties))
+                        AppendUniqueComponentMods(output, "ObjectMagicProperties", magicProperties.Mods);
+                    else
+                        output.Add("  COMPONENT ObjectMagicProperties: absent");
                 }
             }
             catch (Exception ex)
@@ -1361,6 +1383,22 @@ internal sealed partial class StashScanDiagnostic
             }
         }
         output.Add("END UNIQUES ITEM IDENTITY / NEIGHBOUR PROBE");
+    }
+
+    private static void AppendUniqueComponentMods(
+        List<string> output,
+        string label,
+        List<(string name, (float value0, float value1) values)>? mods)
+    {
+        if (mods == null || mods.Count == 0)
+        {
+            output.Add($"  COMPONENT {label}: present, no modifiers");
+            return;
+        }
+
+        output.Add($"  COMPONENT {label}: {mods.Count} modifier(s)");
+        foreach (var mod in mods)
+            output.Add($"    MOD [{label}] {mod.name} | values=({FormatFloat(mod.values.value0)}, {FormatFloat(mod.values.value1)})");
     }
 
     private void AppendUniqueDeepReferenceProbe(IntPtr uniquePanel, List<string> output)
