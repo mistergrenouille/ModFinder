@@ -1023,6 +1023,7 @@ internal sealed partial class StashScanDiagnostic
         // Record both sides independently; do not assume a one-to-one mapping.
         AppendUniqueCategoryAndPageProbe(uniquePanel, areaInstance, output);
         AppendUniqueEntityInventoryCorrelationProbe(uniquePanel, areaInstance, output);
+        AppendUniqueDeepReferenceProbe(uniquePanel, output);
 
         output.Add("--- UNIQUES GLOBAL COUNTER TEXT SEARCH (LEFT PANEL) ---");
         var globalQueue = new Queue<(IntPtr Address, string Path, int Depth)>();
@@ -1254,6 +1255,94 @@ internal sealed partial class StashScanDiagnostic
             foreach (var view in rawViews)
                 output.Add($"  UNIQUES-RAW-VIEW page={pageIndex} {view}");
         }
+    }
+
+
+    /// <summary>
+    /// Broad read-only reference scan for the Uniques collection. The normal item
+    /// resolver intentionally stops at the first candidate in a limited field
+    /// window; this probe records every valid item-entity pointer across a wider
+    /// range and follows one level of referenced objects to expose alternate
+    /// collection records/view wrappers.
+    /// </summary>
+    private void AppendUniqueDeepReferenceProbe(IntPtr uniquePanel, List<string> output)
+    {
+        output.Add("--- UNIQUES DEEP ITEM / VIEW REFERENCE SCAN ---");
+        var pageRoot = ResolvePath(uniquePanel, new[] { 0, 1 });
+        if (!IsUserPointer(pageRoot))
+        {
+            output.Add("Deep scan: page root unavailable.");
+            return;
+        }
+
+        var pages = ReadVector<IntPtr>(ReadMemory<UiElementBaseOffset>(pageRoot).ChildrensPtr);
+        var totalNodes = 0;
+        var totalEntities = 0;
+        for (var pageIndex = 0; pageIndex < pages.Length; pageIndex++)
+        {
+            var page = pages[pageIndex];
+            if (!IsUserPointer(page)) continue;
+            var queue = new Queue<(IntPtr Address, string Path, int Depth)>();
+            var visited = new HashSet<long>();
+            var found = new Dictionary<long, List<string>>();
+            var backlinkCandidates = new List<string>();
+            queue.Enqueue((page, $"Unq/0/1/{pageIndex}", 0));
+
+            while (queue.Count > 0 && visited.Count < 3000)
+            {
+                var (address, path, depth) = queue.Dequeue();
+                if (!IsUserPointer(address) || !visited.Add(address.ToInt64())) continue;
+                try
+                {
+                    var ui = ReadMemory<UiElementBaseOffset>(address);
+                    // Do not rely on FindItemAddress: collect all valid item pointers
+                    // and preserve their exact owning field offsets.
+                    for (var offset = 0x20; offset + IntPtr.Size <= 0xA00; offset += IntPtr.Size)
+                    {
+                        if (!TryReadMemory(address + offset, out IntPtr candidate) ||
+                            !IsValidItemEntity(candidate))
+                            continue;
+                        var key = candidate.ToInt64();
+                        if (!found.TryGetValue(key, out var locations))
+                            found[key] = locations = new List<string>();
+                        locations.Add($"{path}+0x{offset:X}");
+                    }
+
+                    // Record plausible pointer/scalar pairs around the known view
+                    // fields, but do not assume the standard offsets are universal.
+                    for (var offset = 0x300; offset <= 0xA00; offset += 8)
+                    {
+                        if (!TryReadMemory(address + offset, out IntPtr candidate) ||
+                            !IsUserPointer(candidate))
+                            continue;
+                        if (TryReadMemory(candidate + 0x150, out int cols) &&
+                            TryReadMemory(candidate + 0x154, out int rows) &&
+                            cols is >= 1 and <= 128 && rows is >= 1 and <= 128 &&
+                            TryReadMemory(candidate + 0x170, out StdVector items) &&
+                            IsPlausibleVector(items, IntPtr.Size, 0, 16384))
+                        {
+                            uint id = 0;
+                            TryReadMemory(address + offset + 8, out id);
+                            backlinkCandidates.Add($"{path}+0x{offset:X}:ptr=0x{candidate.ToInt64():X},nextU32={id},grid={cols}x{rows},itemCount={(items.Last.ToInt64()-items.First.ToInt64())/IntPtr.Size}");
+                        }
+                    }
+
+                    if (depth >= 28) continue;
+                    foreach (var child in ReadVector<IntPtr>(ui.ChildrensPtr))
+                        if (IsUserPointer(child)) queue.Enqueue((child, path + "/?", depth + 1));
+                }
+                catch { }
+            }
+
+            totalNodes += visited.Count;
+            totalEntities += found.Count;
+            output.Add($"UNIQUES-DEEP-PAGE index={pageIndex} nodes={visited.Count} entities={found.Count} backlinkCandidates={backlinkCandidates.Count}");
+            foreach (var entity in found.OrderBy(x => x.Key))
+                output.Add($"  UNIQUES-DEEP-ENTITY page={pageIndex} ptr=0x{entity.Key:X} refs=[{string.Join(",", entity.Value.Take(12))}]");
+            foreach (var candidate in backlinkCandidates.Distinct().Take(80))
+                output.Add($"  UNIQUES-DEEP-BACKLINK page={pageIndex} {candidate}");
+        }
+        output.Add($"UNIQUES-DEEP-SUMMARY pages={pages.Length} nodes={totalNodes} distinctEntities={totalEntities}");
     }
 
     private int DiscoverEntitiesInSubtree(IntPtr root, int maxNodes, int maxDepth)
