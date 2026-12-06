@@ -187,6 +187,8 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     private readonly Dictionary<long, HashSet<uint>> matchedStashItemColors = new();
     private readonly List<(Vector2 Min, Vector2 Max, uint Color)> stashHighlightRects = [];
     private DateTime nextStashHighlightScanUtc = DateTime.MinValue;
+    private string stashHighlightDiagnostic = "No stash highlight search has run.";
+
 
 
     public override string GetDescription() =>
@@ -544,6 +546,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             stashSearchStatus = "Results cleared.";
         }
         ImGui.TextWrapped(stashSearchStatus);
+        ImGui.TextWrapped($"Visual highlights: {stashHighlightDiagnostic}");
         foreach (var result in stashSearchResults)
             ImGui.BulletText(result);
     }
@@ -1540,6 +1543,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         matchedStashItemColors.Clear();
         stashHighlightRects.Clear();
         nextStashHighlightScanUtc = DateTime.MinValue;
+        stashHighlightDiagnostic = "Search running; waiting for UI slot scan.";
         try
         {
             if (handle == null) InitializeReader();
@@ -3540,7 +3544,11 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     public override void DrawUI()
     {
         if (matchedStashItemColors.Count == 0)
+        {
+            if (stashHighlightDiagnostic.StartsWith("Search running", StringComparison.Ordinal))
+                stashHighlightDiagnostic = "Search returned no matching stash items; nothing to outline.";
             return;
+        }
 
         if (DateTime.UtcNow >= nextStashHighlightScanUtc)
         {
@@ -3553,10 +3561,18 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 var matchedRects = new HashSet<(long Address, int X, int Y, int W, int H)>();
                 CollectMatchedStashItemRects(gameUi.LeftPanel, visited, matchedRects, 0);
                 CollectMatchedStashItemRects(gameUi.RightPanel, visited, matchedRects, 0);
+                stashHighlightDiagnostic =
+                    $"search matches={matchedStashItemColors.Count}; UI nodes={visited.Count}; matched slots={matchedRects.Count}; rectangles={stashHighlightRects.Count}.";
+            }
+            else
+            {
+                stashHighlightDiagnostic = $"search matches={matchedStashItemColors.Count}; GameUi unavailable.";
             }
         }
 
-        var drawList = ImGui.GetForegroundDrawList();
+        // GameHelper's plugin contract places HUD primitives on the background
+        // draw list so its own management/settings windows remain above them.
+        var drawList = ImGui.GetBackgroundDrawList();
         foreach (var rect in stashHighlightRects)
             drawList.AddRect(rect.Min, rect.Max, rect.Color, 0f, ImDrawFlags.None, 2f);
     }
