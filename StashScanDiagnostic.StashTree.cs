@@ -113,7 +113,6 @@ internal sealed partial class StashScanDiagnostic
             }
 
             var catalog = StashTabCatalog.ResolveType(detectedType);
-            var catalog = StashTabCatalog.ResolveType(detectedType);
             result.Add(new ModFinderStashTab
             {
                 Key = key, Index = i,
