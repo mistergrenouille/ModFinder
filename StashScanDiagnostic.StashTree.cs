@@ -56,22 +56,53 @@ internal sealed partial class StashScanDiagnostic
         {
             var entry = entries.First + i * stride;
             if (!TryReadMemory(entry, out StdWString header) ||
-                !TryReadMemory(entry + 0x80, out IntPtr panel) || !IsUserPointer(panel)) continue;
+                !TryReadMemory(entry + 0x80, out IntPtr cataloguePanel) || !IsUserPointer(cataloguePanel)) continue;
             var name = ReadStdWString(header).Trim();
             if (name.Length > 80 || name.Any(char.IsControl)) name = string.Empty;
             var key = $"index:{i}";
+
+            // Discover panels from the same tab-content tree that the search scanner
+            // reads. The catalogue entry's panel pointer is a separate UI representation
+            // and its descendants do not reliably correspond to the visible inventory
+            // slots (notably for multi-panel tabs such as Maps).
+            var contentPanel = TryGetTabContentRoot(leftPanel, i);
+            var panelRoot = IsUserPointer(contentPanel) ? contentPanel : cataloguePanel;
             result.Add(new ModFinderStashTab
             {
                 Key = key, Index = i,
                 Name = string.IsNullOrWhiteSpace(name) ? $"Tab {i + 1}" : name,
                 Type = "Unknown", InventoryId = -1,
-                Panels = DiscoverChildPanels(panel, key)
+                Panels = DiscoverChildPanels(panelRoot, key)
             });
         }
         return result;
     }
 
-    private List<ModFinderStashPanel> DiscoverChildPanels(IntPtr panel, string tabKey)
+    private IntPtr TryGetTabContentRoot(IntPtr leftPanel, int tabIndex)
+    {
+        var candidatePaths = new[]
+        {
+            new[] { 3, 0, 0, 0, 2 },
+            new[] { 2, 0, 0, 0, 1, 1 },
+            new[] { 2, 0, 0, 0, 0, 1, 1 }
+        };
+        foreach (var path in candidatePaths)
+        {
+            try
+            {
+                var container = ResolvePath(leftPanel, path);
+                if (!IsUserPointer(container)) continue;
+                var children = ReadVector<IntPtr>(ReadMemory<UiElementBaseOffset>(container).ChildrensPtr);
+                if (tabIndex < 0 || tabIndex >= children.Length) continue;
+                var tabRoot = children[tabIndex];
+                if (IsUserPointer(tabRoot)) return tabRoot;
+            }
+            catch { }
+        }
+        return IntPtr.Zero;
+    }
+
+    private List<ModFinderStashPanel>(IntPtr panel, string tabKey)
     {
         const int maxNodes = 3200, maxDepth = 28;
         var nodes = new List<(IntPtr Address, string Path, int Parent, int Depth, int ChildCount, float Width, float Height, long Vtable)>();
