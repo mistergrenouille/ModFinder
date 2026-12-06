@@ -318,7 +318,6 @@ internal sealed partial class StashScanDiagnostic
         }
         return output;
     }
-}
 
 
     /// <summary>
@@ -413,3 +412,5 @@ internal sealed partial class StashScanDiagnostic
         return inventory == null ? [] :
             inventory.Items.Select(item => item.Entity).Where(entity => entity != 0).ToHashSet();
     }
+
+}
