@@ -1357,11 +1357,13 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             return;
         }
 
+        // Fixed column sizing prevents captured-item status text and other
+        // changing content elsewhere in the builder from resizing this table.
         if (!ImGui.BeginTable("builder-selected-modifiers", 4,
-                ImGuiTableFlags.BordersInnerV | ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingStretchProp))
+                ImGuiTableFlags.BordersInnerV | ImGuiTableFlags.RowBg | ImGuiTableFlags.SizingFixedFit))
             return;
 
-        ImGui.TableSetupColumn("Modifier", ImGuiTableColumnFlags.WidthStretch);
+        ImGui.TableSetupColumn("Modifier", ImGuiTableColumnFlags.WidthFixed, 520);
         ImGui.TableSetupColumn("Target", ImGuiTableColumnFlags.WidthFixed, 250);
         ImGui.TableSetupColumn("Value", ImGuiTableColumnFlags.WidthFixed, 125);
         ImGui.TableSetupColumn("", ImGuiTableColumnFlags.WidthFixed, 72);
@@ -3552,7 +3554,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
 
         if (DateTime.UtcNow >= nextStashHighlightScanUtc)
         {
-            nextStashHighlightScanUtc = DateTime.UtcNow.AddMilliseconds(100);
+            nextStashHighlightScanUtc = DateTime.UtcNow.AddMilliseconds(250);
             stashHighlightRects.Clear();
             var gameUi = Core.States.InGameStateObject?.GameUi;
             if (gameUi != null)
@@ -3583,8 +3585,8 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         HashSet<(long Address, int X, int Y, int W, int H)> matchedRects,
         int depth)
     {
-        if (node == null || node.Address == IntPtr.Zero || depth > 16 ||
-            visited.Count >= 2400 || !visited.Add(node.Address.ToInt64()))
+        if (node == null || node.Address == IntPtr.Zero || depth > 28 ||
+            visited.Count >= 12000 || !visited.Add(node.Address.ToInt64()))
             return;
 
         try
