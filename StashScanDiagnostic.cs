@@ -489,10 +489,21 @@ internal sealed partial class StashScanDiagnostic
         var contentItems = DiscoverTabContentItemEntities(
             leftPanel, tabIndex, selectedPanelPaths,
             out var contentChildCount, out var contentPathsResolved, out var contentDetail);
+        // Panel discovery deliberately compares both UI representations and may
+        // select the richer catalogue branch. If the chosen structural path does
+        // not exist in the tab-content branch, continue below and resolve that same
+        // path against the catalogue root instead of returning an empty scan.
+        var hasPanelSelection = selectedPanelPaths != null && selectedPanelPaths.Count > 0;
+        var contentPathsResolved = 0;
         if (contentDetail.StartsWith("tabContentChild=", StringComparison.Ordinal))
         {
-            scanDetail = $"requestedIndex={tabIndex} ({requestedTabName}); catalogue={tabCount} tabs; catalogueSelectedIndex={catalogueSelectedIndex} ({catalogueSelectedName}); sourceTree=tab-content; {contentDetail}";
-            return contentItems;
+            var match = System.Text.RegularExpressions.Regex.Match(contentDetail, @"paths=\d+/(\d+)");
+            if (match.Success) int.TryParse(match.Groups[1].Value, out contentPathsResolved);
+            if (!hasPanelSelection || contentPathsResolved > 0)
+            {
+                scanDetail = $"requestedIndex={tabIndex} ({requestedTabName}); catalogue={tabCount} tabs; catalogueSelectedIndex={catalogueSelectedIndex} ({catalogueSelectedName}); sourceTree=tab-content; {contentDetail}";
+                return contentItems;
+            }
         }
 
         var roots = new List<IntPtr>();
