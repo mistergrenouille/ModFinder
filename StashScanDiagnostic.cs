@@ -964,7 +964,7 @@ internal sealed partial class StashScanDiagnostic
     /// </summary>
 
     /// <summary>
-    /// Read-only structural probe for the specialised Uniques collection UI.
+    /// Read-only structural probe for the specialised Uniques collection UI (Build 320).
     /// Geometry is reported as evidence only; no category-to-inventory mapping is inferred.
     /// </summary>
     private void AppendUniqueTabStructureProbe(IntPtr leftPanel, IntPtr uniquePanel, List<string> output)
