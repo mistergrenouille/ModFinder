@@ -60,25 +60,38 @@ internal sealed partial class StashScanDiagnostic
             var name = ReadStdWString(header).Trim();
             if (name.Length > 80 || name.Any(char.IsControl)) name = string.Empty;
             var key = $"index:{i}";
-
-            // Discover panels from the same tab-content tree that the search scanner
-            // reads. The catalogue entry's panel pointer is a separate UI representation
-            // and its descendants do not reliably correspond to the visible inventory
-            // slots (notably for multi-panel tabs such as Maps).
-            var contentPanel = TryGetTabContentRoot(leftPanel, i);
-            var contentPanels = IsUserPointer(contentPanel)
-                ? DiscoverChildPanels(contentPanel, key)
-                : [];
-            // The catalogue entry and tab-content slot are distinct UI
-            // representations. Some stash families expose their nested views
-            // only in the catalogue branch, while others expose them only in
-            // the content tree. Probe both without opening the individual tab
-            // and prefer the tree that actually contains the richer panel set.
-            var cataloguePanels = DiscoverChildPanels(cataloguePanel, key);
-            var discoveredPanels = cataloguePanels.Count > contentPanels.Count
-                ? cataloguePanels
-                : contentPanels;
             var displayName = string.IsNullOrWhiteSpace(name) ? $"Tab {i + 1}" : name;
+
+            // The Uniques collection is a specialised collection browser, not a
+            // conventional stash inventory with nested selectable panels. Its
+            // internal page/category controls were being misidentified as dozens
+            // of stash panels (for example 73 false panels). Mod Finder exposes
+            // it through the dedicated "Uniques collection" source instead.
+            var isUniquesCollection =
+                name.Equals("Unq", StringComparison.OrdinalIgnoreCase) ||
+                name.Equals("Uniques", StringComparison.OrdinalIgnoreCase);
+
+            List<ModFinderStashPanel> discoveredPanels = [];
+            if (!isUniquesCollection)
+            {
+                // Discover panels from the same tab-content tree that the search scanner
+                // reads. The catalogue entry's panel pointer is a separate UI representation
+                // and its descendants do not reliably correspond to the visible inventory
+                // slots (notably for multi-panel tabs such as Maps).
+                var contentPanel = TryGetTabContentRoot(leftPanel, i);
+                var contentPanels = IsUserPointer(contentPanel)
+                    ? DiscoverChildPanels(contentPanel, key)
+                    : [];
+                // The catalogue entry and tab-content slot are distinct UI
+                // representations. Some stash families expose their nested views
+                // only in the catalogue branch, while others expose them only in
+                // the content tree. Probe both without opening the individual tab
+                // and prefer the tree that actually contains the richer panel set.
+                var cataloguePanels = DiscoverChildPanels(cataloguePanel, key);
+                discoveredPanels = cataloguePanels.Count > contentPanels.Count
+                    ? cataloguePanels
+                    : contentPanels;
+            }
 
             // Never classify a tab from its visible catalogue label: Premium tabs
             // can be renamed freely. Use only evidence from the tab's own UI tree.
