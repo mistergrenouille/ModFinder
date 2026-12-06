@@ -205,6 +205,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     private readonly Dictionary<long, LiveStashItemCacheEntry> liveStashItemCache = new();
     private const int LiveStashScanIntervalMs = 300;
     private double lastLiveStashScanMilliseconds;
+    private string liveProfileConfigurationFingerprint = string.Empty;
 
 
 
@@ -3623,6 +3624,17 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 matchedStashItemColors.Clear(); stashHighlightRects.Clear();
                 stashSearchStatus = "No enabled saved profiles for " + liveStashSearchCategory + ".";
                 return;
+            }
+
+            // Profile edits do not change item signatures; invalidate cached matches when
+            // the effective enabled profile set (criteria or colours) changes.
+            var profileFingerprint = System.Text.Json.JsonSerializer.Serialize(profiles);
+            if (!string.Equals(profileFingerprint, liveProfileConfigurationFingerprint, StringComparison.Ordinal))
+            {
+                liveProfileConfigurationFingerprint = profileFingerprint;
+                liveStashItemCache.Clear();
+                matchedStashItemColors.Clear();
+                stashHighlightRects.Clear();
             }
 
             var rects = new List<(Vector2 Min, Vector2 Max, uint Color)>();
