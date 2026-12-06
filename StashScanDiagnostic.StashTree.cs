@@ -66,13 +66,24 @@ internal sealed partial class StashScanDiagnostic
             // and its descendants do not reliably correspond to the visible inventory
             // slots (notably for multi-panel tabs such as Maps).
             var contentPanel = TryGetTabContentRoot(leftPanel, i);
-            var panelRoot = IsUserPointer(contentPanel) ? contentPanel : cataloguePanel;
+            var contentPanels = IsUserPointer(contentPanel)
+                ? DiscoverChildPanels(contentPanel, key)
+                : [];
+            // The catalogue entry and tab-content slot are distinct UI
+            // representations. Some stash families expose their nested views
+            // only in the catalogue branch, while others expose them only in
+            // the content tree. Probe both without opening the individual tab
+            // and prefer the tree that actually contains the richer panel set.
+            var cataloguePanels = DiscoverChildPanels(cataloguePanel, key);
+            var discoveredPanels = cataloguePanels.Count > contentPanels.Count
+                ? cataloguePanels
+                : contentPanels;
             result.Add(new ModFinderStashTab
             {
                 Key = key, Index = i,
                 Name = string.IsNullOrWhiteSpace(name) ? $"Tab {i + 1}" : name,
                 Type = "Unknown", InventoryId = -1,
-                Panels = DiscoverChildPanels(panelRoot, key)
+                Panels = discoveredPanels
             });
         }
         return result;
@@ -240,10 +251,30 @@ internal sealed partial class StashScanDiagnostic
             .ToArray();
         var result = new List<ModFinderStashPanel>();
         var cache = new Dictionary<long, IntPtr>();
+        var entitySets = selected.ToDictionary(
+            x => x.node.Address.ToInt64(),
+            x => CollectDescendantItemEntities(x.index, nodes, cache));
+        // A wrapper and its actual inventory child can both satisfy the broad
+        // geometry/grouping heuristics. When an ancestor and descendant expose
+        // exactly the same non-empty item set, retain the deeper (more specific)
+        // view; otherwise the same logical inventory is listed twice (e.g. 32
+        // candidates for 16 real map panels). Empty panels are not collapsed:
+        // their equality is not evidence that they represent the same view.
+        selected = selected.Where(candidate =>
+        {
+            var address = candidate.node.Address.ToInt64();
+            var ownItems = entitySets[address];
+            if (ownItems.Count == 0) return true;
+            return !selected.Any(other =>
+                other.node.Address != candidate.node.Address &&
+                other.node.Path.StartsWith(candidate.node.Path + "/", StringComparison.Ordinal) &&
+                entitySets[other.node.Address.ToInt64()].SetEquals(ownItems));
+        }).ToArray();
+
         for (var i = 0; i < selected.Length; i++)
         {
             var candidate = selected[i];
-            var entities = CollectDescendantItemEntities(candidate.index, nodes, cache);
+            var entities = entitySets[candidate.node.Address.ToInt64()];
             // Paths and UI class fingerprints survive item-count and viewport-size changes.
             // Runtime addresses are deliberately excluded from persisted identity.
             var fingerprint = $"view:{candidate.node.Path}|class:{candidate.node.Vtable:X}";
