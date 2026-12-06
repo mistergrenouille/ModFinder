@@ -951,7 +951,7 @@ internal sealed partial class StashScanDiagnostic
                 tabName.Equals("Uniques", StringComparison.OrdinalIgnoreCase))
             {
                 if (TryReadMemory(tabEntry + inventoryPanelOffset, out IntPtr uniquePanel) && IsUserPointer(uniquePanel))
-                    AppendUniqueTabStructureProbe(leftPanel, uniquePanel, output);
+                    AppendUniqueTabStructureProbe(leftPanel, uniquePanel, areaInstance, output);
             }
         }
         return output;
@@ -967,7 +967,7 @@ internal sealed partial class StashScanDiagnostic
     /// Read-only structural probe for the specialised Uniques collection UI (Build 320).
     /// Geometry is reported as evidence only; no category-to-inventory mapping is inferred.
     /// </summary>
-    private void AppendUniqueTabStructureProbe(IntPtr leftPanel, IntPtr uniquePanel, List<string> output)
+    private void AppendUniqueTabStructureProbe(IntPtr leftPanel, IntPtr uniquePanel, IntPtr areaInstance, List<string> output)
     {
         output.Add("");
         output.Add("=== UNIQUES CATEGORY / COLLECTION COUNTER STRUCTURE PROBE ===");
@@ -1015,7 +1015,14 @@ internal sealed partial class StashScanDiagnostic
             }
             catch { }
         }
+
         output.Add($"UNIQUES-PANEL-SUMMARY nodes={nodeCount} textNodes={textCount} squareControlCandidates={squareCandidates} truncated={(queue.Count > 0)}");
+
+        // The current captures show two distinct children below the Uniques panel:
+        // /0/1 contains 11 content-page roots and /0/2 contains 22 category controls.
+        // Record both sides independently; do not assume a one-to-one mapping.
+        AppendUniqueCategoryAndPageProbe(uniquePanel, areaInstance, output);
+
         output.Add("--- UNIQUES GLOBAL COUNTER TEXT SEARCH (LEFT PANEL) ---");
         var globalQueue = new Queue<(IntPtr Address, string Path, int Depth)>();
         var globalVisited = new HashSet<long>();
@@ -1040,6 +1047,124 @@ internal sealed partial class StashScanDiagnostic
             catch { }
         }
         output.Add($"UNIQUES-LEFT-PANEL-SUMMARY nodes={globalNodes} truncated={(globalQueue.Count > 0)}");
+    }
+
+
+    /// <summary>
+    /// Correlates the specialised Uniques category controls, content pages and
+    /// the inventory pointer exposed by the collection panel. All reads are
+    /// observational; no category/page relationship is inferred from index alone.
+    /// </summary>
+    private void AppendUniqueCategoryAndPageProbe(IntPtr uniquePanel, IntPtr areaInstance, List<string> output)
+    {
+        output.Add("--- UNIQUES CATEGORY / PAGE / INVENTORY LINK PROBE ---");
+        var categoryRoot = ResolvePath(uniquePanel, new[] { 0, 2 });
+        var pageRoot = ResolvePath(uniquePanel, new[] { 0, 1 });
+
+        var categoryChildren = IsUserPointer(categoryRoot)
+            ? ReadVector<IntPtr>(ReadMemory<UiElementBaseOffset>(categoryRoot).ChildrensPtr)
+            : Array.Empty<IntPtr>();
+        output.Add($"UNIQUES-CATEGORY-ROOT valid={IsUserPointer(categoryRoot)} children={categoryChildren.Length}");
+        for (var index = 0; index < categoryChildren.Length; index++)
+        {
+            var address = categoryChildren[index];
+            if (!IsUserPointer(address)) continue;
+            try
+            {
+                var data = ReadMemory<UiElementBaseOffset>(address);
+                var children = ReadVector<IntPtr>(data.ChildrensPtr);
+                output.Add($"UNIQUES-CATEGORY index={index} addr=0x{address.ToInt64():X} size={data.UnscaledSize.X:0.##}x{data.UnscaledSize.Y:0.##} children={children.Length} visible={IsElementVisible(address)} flags=0x{data.Flags:X8}");
+                for (var childIndex = 0; childIndex < children.Length; childIndex++)
+                {
+                    var child = children[childIndex];
+                    if (!IsUserPointer(child)) continue;
+                    var childData = ReadMemory<UiElementBaseOffset>(child);
+                    output.Add($"  CATEGORY-CHILD index={childIndex} addr=0x{child.ToInt64():X} size={childData.UnscaledSize.X:0.##}x{childData.UnscaledSize.Y:0.##} children={ReadVector<IntPtr>(childData.ChildrensPtr).Length} visible={IsElementVisible(child)} flags=0x{childData.Flags:X8}");
+                }
+            }
+            catch { output.Add($"UNIQUES-CATEGORY index={index} unreadable"); }
+        }
+
+        var pageChildren = IsUserPointer(pageRoot)
+            ? ReadVector<IntPtr>(ReadMemory<UiElementBaseOffset>(pageRoot).ChildrensPtr)
+            : Array.Empty<IntPtr>();
+        output.Add($"UNIQUES-PAGE-ROOT valid={IsUserPointer(pageRoot)} children={pageChildren.Length}");
+        var inventoryIds = ReadServerInventoryPointerIds(areaInstance, output);
+        for (var index = 0; index < pageChildren.Length; index++)
+        {
+            var page = pageChildren[index];
+            if (!IsUserPointer(page)) continue;
+            try
+            {
+                var pageData = ReadMemory<UiElementBaseOffset>(page);
+                var pageViews = CollectPanelInventoryViewContainers(page, 1800, 24);
+                var backlinks = pageViews.Keys
+                    .Select(pointer => inventoryIds.TryGetValue(pointer, out var id) ? id.ToString() : "not-in-server-vector")
+                    .Distinct(StringComparer.Ordinal)
+                    .OrderBy(value => value, StringComparer.Ordinal)
+                    .ToArray();
+                var entityCount = DiscoverEntitiesInSubtree(page, 1800, 24);
+                output.Add($"UNIQUES-PAGE index={index} addr=0x{page.ToInt64():X} size={pageData.UnscaledSize.X:0.##}x{pageData.UnscaledSize.Y:0.##} children={ReadVector<IntPtr>(pageData.ChildrensPtr).Length} visible={IsElementVisible(page)} viewContainers={pageViews.Count} backlinks=[{(backlinks.Length == 0 ? "none" : string.Join(",", backlinks))}] uniqueEntities={entityCount}");
+            }
+            catch { output.Add($"UNIQUES-PAGE index={index} unreadable"); }
+        }
+
+        // A separate inventory reference was observed at Unq/0/2/0/0 +0x3D8.
+        // Validate its pointer and inventory layout before enumerating its entities.
+        var linkOwner = ResolvePath(uniquePanel, new[] { 0, 2, 0, 0 });
+        if (IsUserPointer(linkOwner) && TryReadMemory(linkOwner + 0x3D8, out IntPtr linkedInventory) && IsUserPointer(linkedInventory))
+        {
+            var linkedId = inventoryIds.TryGetValue(linkedInventory.ToInt64(), out var id) ? id.ToString() : "not-in-server-vector";
+            if (TryReadMemory(linkedInventory + 0x150, out int columns) &&
+                TryReadMemory(linkedInventory + 0x154, out int rows) &&
+                TryReadMemory(linkedInventory + 0x170, out IntPtr first) &&
+                TryReadMemory(linkedInventory + 0x178, out IntPtr last))
+            {
+                long bytes = last.ToInt64() - first.ToInt64();
+                bool valid = columns is >= 1 and <= 64 && rows is >= 1 and <= 64 &&
+                    IsUserPointer(first) && bytes >= 0 && bytes % IntPtr.Size == 0 &&
+                    bytes / IntPtr.Size <= 1024;
+                var entities = new HashSet<long>();
+                var cells = valid ? (int)(bytes / IntPtr.Size) : 0;
+                for (var cellIndex = 0; cellIndex < cells; cellIndex++)
+                {
+                    var cellAddress = new IntPtr(first.ToInt64() + cellIndex * IntPtr.Size);
+                    if (TryReadMemory(cellAddress, out IntPtr cell) && IsUserPointer(cell) &&
+                        TryReadMemory(cell, out IntPtr entity) && IsUserPointer(entity))
+                        entities.Add(entity.ToInt64());
+                }
+                output.Add($"UNIQUES-LINKED-INVENTORY owner=Unq/0/2/0/0 offset=0x3D8 ptr=0x{linkedInventory.ToInt64():X} id={linkedId} grid={columns}x{rows} cells={cells} valid={valid} uniqueEntities={entities.Count}");
+                foreach (var entity in entities.OrderBy(value => value))
+                    output.Add($"  UNIQUES-INVENTORY-ENTITY ptr=0x{entity:X}");
+            }
+            else output.Add($"UNIQUES-LINKED-INVENTORY ptr=0x{linkedInventory.ToInt64():X} id={linkedId} layout=unreadable");
+        }
+        else output.Add("UNIQUES-LINKED-INVENTORY reference at Unq/0/2/0/0 +0x3D8 unavailable or invalid");
+    }
+
+    private int DiscoverEntitiesInSubtree(IntPtr root, int maxNodes, int maxDepth)
+    {
+        if (!IsUserPointer(root)) return 0;
+        var entities = new HashSet<long>();
+        var queue = new Queue<(IntPtr Address, int Depth)>();
+        var visited = new HashSet<long>();
+        queue.Enqueue((root, 0));
+        while (queue.Count > 0 && visited.Count < maxNodes)
+        {
+            var (address, depth) = queue.Dequeue();
+            if (!IsUserPointer(address) || !visited.Add(address.ToInt64())) continue;
+            try
+            {
+                var entity = FindItemAddress(address);
+                if (IsUserPointer(entity)) entities.Add(entity.ToInt64());
+                if (depth >= maxDepth) continue;
+                var ui = ReadMemory<UiElementBaseOffset>(address);
+                foreach (var child in ReadVector<IntPtr>(ui.ChildrensPtr))
+                    if (IsUserPointer(child)) queue.Enqueue((child, depth + 1));
+            }
+            catch { }
+        }
+        return entities.Count;
     }
 
     private void AppendTabIdentityMetadataProbe(StdVector entries, int countEntries, List<string> output)
