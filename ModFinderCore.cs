@@ -17,6 +17,7 @@ using System.Collections;
 using System.Text.RegularExpressions;
 using System.Text.Json.Nodes;
 using System.Collections.Concurrent;
+using System.Threading.Tasks;
 
 internal sealed class NaturalStringComparer : IComparer<string>
 {
@@ -176,6 +177,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     private List<StashScanDiagnostic.StashTabInfo> availableStashTabs = [];
     private int cachedActiveStashTabIndex = -1;
     private DateTime nextActiveStashTabPollUtc = DateTime.MinValue;
+    // Discovery results are computed off the UI thread and committed only after root validation.
     private string stashTabDiscoveryStatus = "Open the stash to discover its structure.";
     private IntPtr lastObservedStashRoot = IntPtr.Zero;
     private List<ModFinderStashTab> availableStashTree = [];
@@ -887,6 +889,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
 
     private void TryAutoDiscoverStashTree()
     {
+        UpdateStashDiscoveryTask();
         try
         {
             if (handle == null) InitializeReader();
@@ -1045,8 +1048,28 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         }
     }
 
+    private sealed record StashDiscoveryResult(
+        IntPtr Root,
+        List<ModFinderStashTab> Tree,
+        List<StashScanDiagnostic.StashTabInfo> Tabs,
+        Dictionary<int, int> InventoryMappings,
+        int ActiveInventoryId,
+        int InventoryTabIndex,
+        int MatchedEntityCount,
+        double WorkerMilliseconds);
+
+    private Task<StashDiscoveryResult>? stashDiscoveryTask;
+    private bool stashDiscoveryClearEmptyPanels;
+    private DateTime stashDiscoveryStartedUtc;
+
     private void RefreshAvailableStashTabs(bool clearEmptyPanelSnapshots = false)
     {
+        if (stashDiscoveryTask is { IsCompleted: false })
+        {
+            stashTabDiscoveryStatus = "Stash discovery is already running.";
+            return;
+        }
+
         try
         {
             if (handle == null)
@@ -1060,10 +1083,9 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             var root = GetStashRoot();
             if (root == IntPtr.Zero)
             {
-                availableStashTabs = Settings.CachedStashTabs
+                availableStashTabs = (Settings.CachedStashTabs ?? [])
                     .Select(tab => new StashScanDiagnostic.StashTabInfo(tab.Index, tab.Type, tab.Name, false, tab.InventoryId))
-                    .OrderBy(tab => tab.Index)
-                    .ToList();
+                    .OrderBy(tab => tab.Index).ToList();
                 cachedActiveStashTabIndex = -1;
                 stashTabDiscoveryStatus = availableStashTabs.Count > 0
                     ? $"Stash closed — {availableStashTabs.Count} saved tab(s) available."
@@ -1071,8 +1093,77 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 return;
             }
 
-            var scanner = new StashScanDiagnostic(handle);
-            var discoveredTree = scanner.DiscoverStashTree(root);
+            var reader = handle;
+            var areaAddress = Core.States.InGameStateObject.CurrentAreaInstance.Address;
+            stashDiscoveryClearEmptyPanels = clearEmptyPanelSnapshots;
+            stashDiscoveryStartedUtc = DateTime.UtcNow;
+            stashTabDiscoveryStatus = "Discovering stash structure in background; cached catalogue remains available.";
+            stashDiscoveryTask = Task.Run(() =>
+            {
+                var timer = System.Diagnostics.Stopwatch.StartNew();
+                var scanner = new StashScanDiagnostic(reader);
+                var tree = scanner.DiscoverStashTree(root);
+                var tabs = scanner.DiscoverTabs(root);
+                var mappings = tabs.Count > 0
+                    ? scanner.DiscoverCatalogueInventoryMappings(root, areaAddress)
+                    : new Dictionary<int, int>();
+                var activeInventoryId = -1;
+                var inventoryTabIndex = -1;
+                var matchedEntityCount = 0;
+                if (tabs.Count > 0)
+                    activeInventoryId = scanner.DiscoverActiveTabInventoryId(
+                        root, areaAddress, out inventoryTabIndex, out matchedEntityCount, out _);
+                timer.Stop();
+                return new StashDiscoveryResult(root, tree, tabs, mappings,
+                    activeInventoryId, inventoryTabIndex, matchedEntityCount, timer.Elapsed.TotalMilliseconds);
+            });
+        }
+        catch (Exception ex)
+        {
+            stashDiscoveryTask = null;
+            stashTabDiscoveryStatus = $"Could not start stash discovery: {ex.GetType().Name}: {ex.Message}";
+        }
+    }
+
+    private void UpdateStashDiscoveryTask()
+    {
+        var task = stashDiscoveryTask;
+        if (task == null || !task.IsCompleted)
+            return;
+
+        stashDiscoveryTask = null;
+        if (task.IsCanceled || task.IsFaulted)
+        {
+            var error = task.Exception?.GetBaseException();
+            stashTabDiscoveryStatus = task.IsCanceled
+                ? "Stash discovery was cancelled; cached catalogue retained."
+                : $"Stash discovery failed: {error?.GetType().Name}: {error?.Message}. Cached catalogue retained.";
+            return;
+        }
+
+        var result = task.Result;
+        // Never apply a snapshot captured from an old UI instance after the stash
+        // was closed/reopened or its root was replaced while the worker was running.
+        if (GetStashRoot() != result.Root)
+        {
+            stashTabDiscoveryStatus = "Stash UI changed during discovery; discarded the stale snapshot and kept the cache.";
+            return;
+        }
+
+        ApplyStashDiscoveryResult(result, stashDiscoveryClearEmptyPanels);
+    }
+
+    private void ApplyStashDiscoveryResult(StashDiscoveryResult result, bool clearEmptyPanelSnapshots)
+    {
+        try
+        {
+            var discoveredTree = result.Tree;
+            var discovered = result.Tabs;
+            var catalogueInventoryMappings = result.InventoryMappings;
+            var activeInventoryId = result.ActiveInventoryId;
+            var inventoryTabIndex = result.InventoryTabIndex;
+            var matchedEntityCount = result.MatchedEntityCount;
+            var workerMilliseconds = result.WorkerMilliseconds;
             if (discoveredTree.Count > 0)
             {
                 var oldByIndex = (Settings.CachedStashTabs ?? []).ToDictionary(x => x.Index, x => x);
@@ -1187,24 +1278,14 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 availableStashTree = discoveredTree;
                 SaveSettings();
             }
-            var discovered = scanner.DiscoverTabs(root);
             if (discovered.Count > 0)
             {
-                // Resolve all populated catalogue tabs in one pass, not only the active tab.
-                var catalogueInventoryMappings = scanner.DiscoverCatalogueInventoryMappings(
-                    root, Core.States.InGameStateObject.CurrentAreaInstance.Address);
                 if (catalogueInventoryMappings.Count > 0)
                     discovered = discovered.Select(tab =>
                         catalogueInventoryMappings.TryGetValue(tab.Index, out var mappedInventoryId)
                             ? tab with { InventoryId = mappedInventoryId }
                             : tab).ToList();
 
-                var activeInventoryId = scanner.DiscoverActiveTabInventoryId(
-                    root,
-                    Core.States.InGameStateObject.CurrentAreaInstance.Address,
-                    out var inventoryTabIndex,
-                    out var matchedEntityCount,
-                    out var completeMatchCount);
                 if (activeInventoryId >= 0)
                 {
                     discovered = discovered
@@ -1212,16 +1293,8 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                             ? tab with { InventoryId = activeInventoryId }
                             : tab)
                         .ToList();
-                    stashTabDiscoveryStatus = $"Active tab linked to server inventory {activeInventoryId} ({matchedEntityCount} item matches).";
-                }
-                else
-                {
-                    stashTabDiscoveryStatus = "Active tab found; server inventory link not yet conclusive.";
                 }
 
-                // Preserve selected stash sources across reorder/rename when both catalogue
-                // snapshots have a unique, verified ServerData inventory ID. Unresolved or
-                // ambiguous tabs deliberately retain their existing index-based selection.
                 RemapSelectedSourcesByInventoryId(Settings.CachedStashTabs ?? [], discovered);
                 MergeDiscoveredStashTabs(discovered);
                 cachedActiveStashTabIndex = discovered.FirstOrDefault(tab => tab.IsActive)?.Index ?? -1;
@@ -1229,14 +1302,15 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             nextActiveStashTabPollUtc = DateTime.UtcNow.AddMilliseconds(100);
             stashTabDiscoveryStatus = discovered.Count == 0
                 ? "No tabs found; the previous saved list was retained."
-                : discovered.Any(tab => tab.IsActive && tab.InventoryId >= 0)
-                    ? $"{discovered.Count} tab(s) refreshed; active tab linked to server inventory {discovered.First(tab => tab.IsActive).InventoryId}."
-                    : $"{discovered.Count} tab(s) refreshed; active server inventory link is not yet conclusive.";
+                : $"Discovery complete: {discovered.Count} tabs, {discoveredTree.Sum(tab => tab.Panels.Count)} panels; " +
+                  $"worker {workerMilliseconds:0} ms, applied on UI thread.";
         }
         catch (Exception ex)
         {
-            stashTabDiscoveryStatus = $"Discovery failed: {ex.GetType().Name}: {ex.Message}";
+            stashTabDiscoveryStatus = $"Discovery apply failed: {ex.GetType().Name}: {ex.Message}";
         }
+    }
+
     }
 
     private int GetActiveStashTabIndex()
