@@ -1136,11 +1136,40 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                         .Where(key => !string.IsNullOrWhiteSpace(key))
                         .ToHashSet(StringComparer.Ordinal);
 
-                    // A non-empty live discovery is authoritative. Never append cached
-                    // candidates: old selector/page controls can share paths with the
-                    // current collection and would otherwise survive as phantom panels.
-                    // Only the empty-snapshot case above retains the last known tree.
+                    // Keep user-selected panel sources across stash close/reopen.
+                    // Rediscovery can be partial even when it returns some panels (for
+                    // example, lazily-created tabs may expose only part of their panel
+                    // tree on the first frame). Dropping every cached panel not present
+                    // in that snapshot silently deletes the user's saved source selection.
+                    // Retain only previously selected panels missing from this snapshot;
+                    // unselected stale candidates are still discarded.
+                    var retainedSelectedPanels = new List<ModFinderStashPanel>();
+                    var previousTabKey = previous.Key;
+                    foreach (var category in Settings.CategoryStashSourceKeys.Keys)
+                    {
+                        var selectedSources = Settings.CategoryStashSourceKeys[category] ?? [];
+                        if (!selectedSources.Any(key =>
+                                key.StartsWith(previousTabKey + "/path:", StringComparison.Ordinal) ||
+                                key.StartsWith(previousTabKey + "/view:", StringComparison.Ordinal)))
+                            continue;
+
+                        foreach (var selectedPanel in previous.Panels)
+                        {
+                            if (!selectedSources.Contains(selectedPanel.Key, StringComparer.Ordinal))
+                                continue;
+                            if (currentPanels.Any(panel =>
+                                    string.Equals(panel.Key, selectedPanel.Key, StringComparison.Ordinal)))
+                                continue;
+                            if (!retainedSelectedPanels.Any(panel =>
+                                    string.Equals(panel.Key, selectedPanel.Key, StringComparison.Ordinal)))
+                                retainedSelectedPanels.Add(selectedPanel);
+                        }
+                    }
+
                     tab.Panels = currentPanels
+                        .Concat(retainedSelectedPanels)
+                        .GroupBy(panel => panel.Key, StringComparer.Ordinal)
+                        .Select(group => group.First())
                         .OrderBy(panel => panel.DisplayName, NaturalStringComparer.OrdinalIgnoreCase)
                         .ToList();
                 }
