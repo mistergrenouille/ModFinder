@@ -2151,6 +2151,33 @@ internal sealed partial class StashScanDiagnostic
                     output.Add($"  TabRecords+0x{entry.Offset:X4} -> record 0x{entry.Record.ToInt64():X} -> \"{entry.Name}\" | header={header}");
                 }
 
+                // Exploratory structure dump: the name field is known, but the
+                // record's identity-bearing fields are not. Capture raw aligned
+                // qwords and any independently valid std::wstring fields without
+                // assigning semantics to offsets. This lets us compare records
+                // across rename/reorder/reopen captures before choosing an ID.
+                output.Add("Record field survey (raw evidence only; offsets are not interpreted):");
+                foreach (var entry in found.OrderBy(x => x.Offset))
+                {
+                    output.Add($"  RECORD name=\"{entry.Name}\" arenaOffset=0x{entry.Offset:X4} ptr=0x{entry.Record.ToInt64():X}");
+                    for (var fieldOffset = 0; fieldOffset <= 0x80; fieldOffset += IntPtr.Size)
+                    {
+                        if (!TryReadMemory(entry.Record + fieldOffset, out long raw))
+                        {
+                            output.Add($"    +0x{fieldOffset:X2}: <unreadable>");
+                            continue;
+                        }
+
+                        var pointer = new IntPtr(raw);
+                        var pointerText = IsUserPointer(pointer) ? $" ptr=0x{raw:X}" : string.Empty;
+                        var stringText = TryReadRecordString(entry.Record, fieldOffset, out var stringHeader);
+                        if (stringText.Length > 0)
+                            output.Add($"    +0x{fieldOffset:X2}: 0x{raw:X16}{pointerText} std::wstring=\"{stringText}\" ({stringHeader})");
+                        else
+                            output.Add($"    +0x{fieldOffset:X2}: 0x{raw:X16}{pointerText}");
+                    }
+                }
+
                 if (found.Count > 1)
                 {
                     var gaps = new Dictionary<int, int>();
