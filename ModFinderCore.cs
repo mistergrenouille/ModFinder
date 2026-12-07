@@ -1325,8 +1325,6 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         }
     }
 
-    }
-
     private int GetActiveStashTabIndex()
     {
         if (DateTime.UtcNow < nextActiveStashTabPollUtc)
