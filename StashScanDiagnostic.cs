@@ -2152,7 +2152,7 @@ internal sealed partial class StashScanDiagnostic
                 }
 
                 // Exploratory structure dump: the name field is known, but the
-                // record's identity-bearing fields are not. Capture raw aligned
+                // record's identity-bearing fields are not. Capture a wider 0x200-byte window of aligned
                 // qwords and any independently valid std::wstring fields without
                 // assigning semantics to offsets. This lets us compare records
                 // across rename/reorder/reopen captures before choosing an ID.
@@ -2160,7 +2160,7 @@ internal sealed partial class StashScanDiagnostic
                 foreach (var entry in found.OrderBy(x => x.Offset))
                 {
                     output.Add($"  RECORD name=\"{entry.Name}\" arenaOffset=0x{entry.Offset:X4} ptr=0x{entry.Record.ToInt64():X}");
-                    for (var fieldOffset = 0; fieldOffset <= 0x80; fieldOffset += IntPtr.Size)
+                    for (var fieldOffset = 0; fieldOffset <= 0x200; fieldOffset += IntPtr.Size)
                     {
                         if (!TryReadMemory(entry.Record + fieldOffset, out long raw))
                         {
