@@ -181,7 +181,7 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
     private List<ModFinderStashTab> availableStashTree = [];
     private int lastDiscoveredActiveTabIndex = -1;
     private readonly List<string> stashSearchResults = [];
-    private string stashSearchStatus = "Choose stash sources and click Search selected stash.";
+    private string stashSearchStatus = "Automatic live search is enabled; waiting for the stash.";
     // Matched stash items are rendered as colored outlines in DrawUI. Geometry is
     // refreshed at a low rate; drawing itself remains cheap and runs every frame.
     private readonly Dictionary<long, HashSet<uint>> matchedStashItemColors = new();
@@ -232,6 +232,10 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             .Select(tab => new StashScanDiagnostic.StashTabInfo(tab.Index, tab.Type, tab.Name, false, tab.InventoryId))
             .OrderBy(tab => tab.Index)
             .ToList();
+        // Live search is the default. It remains idle until the stash is visible
+        // and the active tab has selected sources plus enabled profiles.
+        stashSearchLiveEnabled = true;
+        liveStashSearchCategory = builderCategory;
         InitializeReader();
         StartLatestOrUpdateDataLoad();
     }
@@ -554,36 +558,19 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         ImGui.TextWrapped("This evaluates one captured item only. It does not search the stash or inventory automatically.");
 
         ImGui.Separator();
-        ImGui.TextUnformatted("6. Search selected stash sources");
-        ImGui.TextDisabled("Searches enabled saved profiles in the selected source tabs/panels.");
-        if (ImGui.Button("Search selected stash##builder"))
-        {
-            liveStashSearchCategory = builderCategory;
-            stashSearchResults.Clear();
-            matchedStashItemColors.Clear();
-            stashHighlightRects.Clear();
-            stashSearchLiveEnabled = true;
-            nextAutomaticStashSearchUtc = DateTime.MinValue;
-            stashSearchStatus = "Starting visible-stash scanner...";
-        }
-        ImGui.SameLine();
-        var liveSearch = stashSearchLiveEnabled;
-        if (ImGui.Checkbox("Live refresh##stash-live", ref liveSearch))
-        {
-            stashSearchLiveEnabled = liveSearch;
-            nextAutomaticStashSearchUtc = DateTime.UtcNow.AddMilliseconds(500);
-        }
-        ImGui.SameLine();
+        ImGui.TextUnformatted("6. Automatic live stash search");
+        ImGui.TextDisabled("Enabled by default. Searches enabled profiles whenever their selected stash source is active.");
+        liveStashSearchCategory = builderCategory;
         if (ImGui.Button("Clear results##builder"))
         {
-            stashSearchLiveEnabled = false;
             stashSearchResults.Clear();
             matchedStashItemColors.Clear();
             stashHighlightRects.Clear();
-            stashSearchStatus = "Results cleared; live refresh stopped.";
+            liveStashItemCache.Clear();
+            stashSearchStatus = "Results cleared; automatic live search remains enabled.";
+            nextAutomaticStashSearchUtc = DateTime.UtcNow;
         }
-        if (stashSearchLiveEnabled)
-            ImGui.TextDisabled("Live scanner inspects the visible selected stash tab every 100 ms; cached slot rectangles draw every frame.");
+        ImGui.TextDisabled("Live search pauses automatically when the stash is closed or the active tab is not selected.");
         ImGui.TextWrapped(stashSearchStatus);
         ImGui.TextWrapped($"Visual highlights: {stashHighlightDiagnostic}");
         foreach (var result in stashSearchResults)
@@ -911,13 +898,22 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
                 lastDiscoveredActiveTabIndex = -1;
                 return;
             }
-            if (root != lastObservedStashRoot || availableStashTree.Count == 0)
+            if (root != lastObservedStashRoot)
             {
+                // Opening/closing the stash must not synchronously rebuild the full
+                // recursive catalogue and correlate every server inventory on the
+                // UI thread. Keep the persisted catalogue and use lightweight active
+                // tab polling here; the user can request a full refresh explicitly.
                 lastObservedStashRoot = root;
                 lastDiscoveredActiveTabIndex = -1;
                 cachedActiveStashTabIndex = -1;
                 nextActiveStashTabPollUtc = DateTime.MinValue;
-                RefreshAvailableStashTabs();
+                liveStashItemCache.Clear();
+                matchedStashItemColors.Clear();
+                stashHighlightRects.Clear();
+                stashSearchStatus = "Stash opened; live search is checking the active tab.";
+                if (availableStashTree.Count == 0)
+                    stashTabDiscoveryStatus = "Open stash structure not yet cached — use Refresh stash structure to discover tabs.";
             }
 
             // Poll the selected catalogue entry from the settings UI itself.
