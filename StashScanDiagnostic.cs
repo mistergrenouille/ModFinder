@@ -2178,6 +2178,51 @@ internal sealed partial class StashScanDiagnostic
                     }
                 }
 
+                // Follow a bounded set of pointer-shaped fields from each candidate record.
+                // This is a read-only structural probe: target pointers are accepted only
+                // when they lead to additional pointer/string evidence, never as IDs by shape.
+                output.Add("Nested pointer-target survey (bounded; raw evidence only):");
+                foreach (var entry in found.OrderBy(x => x.Offset))
+                {
+                    var targets = new HashSet<long>();
+                    var emitted = 0;
+                    for (var fieldOffset = 0; fieldOffset <= 0x200 && emitted < 16; fieldOffset += IntPtr.Size)
+                    {
+                        if (!TryReadMemory(entry.Record + fieldOffset, out IntPtr target) ||
+                            !IsUserPointer(target) || !targets.Add(target.ToInt64()))
+                            continue;
+
+                        var targetFields = new List<string>();
+                        var stringFields = new List<string>();
+                        var pointerFields = 0;
+                        for (var nestedOffset = 0; nestedOffset <= 0xA0; nestedOffset += IntPtr.Size)
+                        {
+                            if (!TryReadMemory(target + nestedOffset, out long raw))
+                                continue;
+                            var nestedPointer = new IntPtr(raw);
+                            if (IsUserPointer(nestedPointer))
+                                pointerFields++;
+                            var nestedString = TryReadRecordString(target, nestedOffset, out _);
+                            if (nestedString.Length > 0)
+                                stringFields.Add($"+0x{nestedOffset:X2}=\"{nestedString}\"");
+                            if (raw != 0 && targetFields.Count < 12)
+                                targetFields.Add($"+0x{nestedOffset:X2}=0x{raw:X}");
+                        }
+
+                        // Skip isolated pointer-like values with no corroborating structure.
+                        if (pointerFields < 2 && stringFields.Count == 0)
+                            continue;
+
+                        emitted++;
+                        output.Add($"  RECORD \"{entry.Name}\" field +0x{fieldOffset:X2} -> 0x{target.ToInt64():X} | pointerFields={pointerFields}");
+                        if (stringFields.Count > 0)
+                            output.Add($"    strings: {string.Join(" | ", stringFields.Take(8))}");
+                        output.Add($"    qwords: {string.Join(" | ", targetFields)}");
+                    }
+                    if (emitted == 0)
+                        output.Add($"  RECORD \"{entry.Name}\": no corroborated nested pointer targets.");
+                }
+
                 if (found.Count > 1)
                 {
                     var gaps = new Dictionary<int, int>();
