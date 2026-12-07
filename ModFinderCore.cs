@@ -1056,6 +1056,10 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
         int ActiveInventoryId,
         int InventoryTabIndex,
         int MatchedEntityCount,
+        double TreeMilliseconds,
+        double TabMilliseconds,
+        double InventoryMappingMilliseconds,
+        double ActiveCorrelationMilliseconds,
         double WorkerMilliseconds);
 
     private Task<StashDiscoveryResult>? stashDiscoveryTask;
@@ -1102,20 +1106,29 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             {
                 var timer = System.Diagnostics.Stopwatch.StartNew();
                 var scanner = new StashScanDiagnostic(reader);
+                var stage = System.Diagnostics.Stopwatch.StartNew();
                 var tree = scanner.DiscoverStashTree(root);
+                var treeMs = stage.Elapsed.TotalMilliseconds;
+                stage.Restart();
                 var tabs = scanner.DiscoverTabs(root);
+                var tabsMs = stage.Elapsed.TotalMilliseconds;
+                stage.Restart();
                 var mappings = tabs.Count > 0
                     ? scanner.DiscoverCatalogueInventoryMappings(root, areaAddress)
                     : new Dictionary<int, int>();
+                var mappingsMs = stage.Elapsed.TotalMilliseconds;
                 var activeInventoryId = -1;
                 var inventoryTabIndex = -1;
                 var matchedEntityCount = 0;
+                stage.Restart();
                 if (tabs.Count > 0)
                     activeInventoryId = scanner.DiscoverActiveTabInventoryId(
                         root, areaAddress, out inventoryTabIndex, out matchedEntityCount, out _);
+                var activeMs = stage.Elapsed.TotalMilliseconds;
                 timer.Stop();
                 return new StashDiscoveryResult(root, tree, tabs, mappings,
-                    activeInventoryId, inventoryTabIndex, matchedEntityCount, timer.Elapsed.TotalMilliseconds);
+                    activeInventoryId, inventoryTabIndex, matchedEntityCount,
+                    treeMs, tabsMs, mappingsMs, activeMs, timer.Elapsed.TotalMilliseconds);
             });
         }
         catch (Exception ex)
@@ -1303,7 +1316,8 @@ public sealed class ModFinderCore : PCore<ModFinderSettings>
             stashTabDiscoveryStatus = discovered.Count == 0
                 ? "No tabs found; the previous saved list was retained."
                 : $"Discovery complete: {discovered.Count} tabs, {discoveredTree.Sum(tab => tab.Panels.Count)} panels; " +
-                  $"worker {workerMilliseconds:0} ms, applied on UI thread.";
+                  $"worker {workerMilliseconds:0} ms (tree {result.TreeMilliseconds:0}, tabs {result.TabMilliseconds:0}, " +
+                  $"inventory map {result.InventoryMappingMilliseconds:0}, active link {result.ActiveCorrelationMilliseconds:0} ms).";
         }
         catch (Exception ex)
         {
