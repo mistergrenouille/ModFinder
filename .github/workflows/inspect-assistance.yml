@@ -26,7 +26,9 @@ jobs:
           dotnet-version: "8.0.x"
 
       - name: Install ILSpy command line
-        run: dotnet tool install ilspycmd --tool-path "$RUNNER_TEMP/dotnet-tools"
+        run: |
+          dotnet tool install ilspycmd --tool-path "$RUNNER_TEMP/dotnet-tools"
+          echo "$RUNNER_TEMP/dotnet-tools" >> "$GITHUB_PATH"
 
       - name: Download upstream distribution
         id: upstream
@@ -48,7 +50,7 @@ jobs:
           if [ -f research/poe2-assistance/latest.sha256 ]; then
             OLD="$(tr -d '\r\n' < research/poe2-assistance/latest.sha256)"
           fi
-          if [ "$OLD" = "\${{ steps.upstream.outputs.sha256 }}" ]; then
+          if [ "$OLD" = "${{ steps.upstream.outputs.sha256 }}" ]; then
             echo "value=false" >> "$GITHUB_OUTPUT"
             echo "The upstream archive is unchanged."
           else
@@ -58,13 +60,11 @@ jobs:
 
       - name: Extract and inspect binaries
         if: steps.changed.outputs.value == 'true'
-        env:
-          PATH: \${{ runner.temp }}/dotnet-tools:\${{ env.PATH }}
         run: |
           python3 tools/assistance-inspector/analyze.py \
             "$RUNNER_TEMP/assistance/assistant.zip" \
             "$RUNNER_TEMP/assistance/manifest" \
-            "\${{ steps.upstream.outputs.commit }}"
+            "${{ steps.upstream.outputs.commit }}"
 
       - name: Publish concise report
         if: steps.changed.outputs.value == 'true'
