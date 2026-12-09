@@ -34,6 +34,9 @@ jobs:
           dotnet tool install ilspycmd --tool-path "$RUNNER_TEMP/dotnet-tools"
           echo "$RUNNER_TEMP/dotnet-tools" >> "$GITHUB_PATH"
 
+      - name: Install PE inspection dependency
+        run: python3 -m pip install pefile
+
       - name: Download upstream distribution
         id: upstream
         shell: bash
