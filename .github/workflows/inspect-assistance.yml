@@ -53,11 +53,14 @@ jobs:
         id: changed
         shell: bash
         run: |
-          OLD=""
+          OLD_ARCHIVE=""
+          OLD_ANALYZER=""
           if [ -f research/poe2-assistance/latest.sha256 ]; then
-            OLD="$(tr -d '\r\n' < research/poe2-assistance/latest.sha256)"
+            OLD_ARCHIVE="$(sed -n '1p' research/poe2-assistance/latest.sha256)"
+            OLD_ANALYZER="$(sed -n '2p' research/poe2-assistance/latest.sha256)"
           fi
-          if [ "$OLD" = "${{ steps.upstream.outputs.sha256 }}" ]; then
+          CURRENT_ANALYZER="$(sha256sum tools/assistance-inspector/analyze.py | cut -d' ' -f1)"
+          if [ "$OLD_ARCHIVE" = "${{ steps.upstream.outputs.sha256 }}" ] && [ "$OLD_ANALYZER" = "$CURRENT_ANALYZER" ]; then
             echo "value=false" >> "$GITHUB_OUTPUT"
             echo "The upstream archive is unchanged."
           else
