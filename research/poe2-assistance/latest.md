@@ -1,14 +1,14 @@
 # POE-2-Assistance binary inspection
 
-- Upstream commit: `239a05ef3fd5206254cc108ddab24a3db34ba195`
-- Archive SHA-256: `520b34f83e79204bb6fb0d82e9d40275a4aeb2962b32317c803a903580a208a5`
+- Upstream commit: \`239a05ef3fd5206254cc108ddab24a3db34ba195\`
+- Archive SHA-256: \`520b34f83e79204bb6fb0d82e9d40275a4aeb2962b32317c803a903580a208a5\`
 - Archive size: 9,593,084 bytes
-- Files extracted: 95
-- DLL/EXE candidates: 9
+- Extracted files: 95
+- EXE/DLL candidates: 9
 
 ## Upstream manifest
 
-```text
+\`\`\`text
 ﻿6.4
 updater_true
 min_updater_version=1.4
@@ -377,117 +377,26 @@ MAX RUNTIME in Minutes added to the UI - leading limit if on!
 
     - CLEANUP
       - removed everything no longer needed
-```
+\`\`\`
 
-## Archive inventory
+## Binary inventory
 
-| File | Size (bytes) |
-|---|---:|
-| `KeyListController.txt` | 570 |
-| `THREAD_AUTOPOT.AHK` | 14,332 |
-| `THREAD_CHARGED_STAFF.AHK` | 690 |
-| `THREAD_CUSTOM_1.AHK` | 393 |
-| `THREAD_CUSTOM_2.AHK` | 393 |
-| `THREAD_CUSTOM_3.AHK` | 393 |
-| `THREAD_CUSTOM_4.AHK` | 393 |
-| `THREAD_DEBUG.AHK` | 958 |
-| `THREAD_KEYSTATE.AHK` | 1,322 |
-| `config.ini` | 778 |
-| `cports.exe` | 195,280 |
-| `dependencies/ViGEmBusX/ViGEmWrapper.dll` | 44,032 |
-| `dependencies/ViGEmBusX/_virtualGamepadPoe2.exe` | 669,184 |
-| `dependencies/ViGEmBusX/allow_virtualGamepadPoe2exe_to_start_always_as_admin` | 0 |
-| `dependencies/ViGEmBusX/virtualGamepadPoe2.exe` | 686,080 |
-| `dependencies/ggpxeditor/GgpXeditUI.exe` | 1,758,450 |
-| `dependencies/ggpxeditor/oo2core.dll` | 645,400 |
-| `dependencies/includes/_FUNCTIONS.AHK` | 5,748 |
-| `dependencies/includes/_INCLUDES_GLOBAL` | 172 |
-| `dependencies/includes/_INCLUDES_THREAD` | 2,119 |
-| `dependencies/media/always_enemy_hp.png` | 5,392 |
-| `dependencies/media/always_enemy_hp_a.png` | 5,460 |
-| `dependencies/media/always_enemy_hp_acn.png` | 4,987 |
-| `dependencies/media/always_enemy_hpcn.png` | 5,052 |
-| `dependencies/media/close.png` | 4,222 |
-| `dependencies/media/close_altered.png` | 4,217 |
-| `dependencies/media/close_alteredcn.png` | 4,965 |
-| `dependencies/media/closecn.png` | 5,007 |
-| `dependencies/media/dashboard.png` | 4,909 |
-| `dependencies/media/dashboard_a.png` | 4,929 |
-| `dependencies/media/dc.png` | 4,509 |
-| `dependencies/media/dc_altered.png` | 4,714 |
-| `dependencies/media/dock_settings.png` | 2,240 |
-| `dependencies/media/dock_settings_a.png` | 2,897 |
-| `dependencies/media/exit.png` | 4,317 |
-| `dependencies/media/exit.wav` | 589,898 |
-| `dependencies/media/exit_altered.png` | 4,312 |
-| `dependencies/media/exit_alteredcn.png` | 4,591 |
-| `dependencies/media/exitcn.png` | 4,607 |
-| `dependencies/media/gamepad_wnd.png` | 15,084 |
-| `dependencies/media/ggpx_editor.png` | 4,238 |
-| `dependencies/media/ggpx_editor_a.png` | 4,245 |
-| `dependencies/media/kook.png` | 24,019 |
-| `dependencies/media/kook_a.png` | 20,541 |
-| `dependencies/media/minimap.png` | 1,540 |
-| `dependencies/media/minimap_altered.png` | 1,572 |
-| `dependencies/media/minimap_alteredcn.png` | 4,763 |
-| `dependencies/media/minimapcn.png` | 4,817 |
-| `dependencies/media/notify.wav` | 247,758 |
-| `dependencies/media/overlay.png` | 4,632 |
-| `dependencies/media/overlay_a.png` | 4,648 |
-| `dependencies/media/pp.png` | 5,005 |
-| `dependencies/media/pp_altered.png` | 4,858 |
-| `dependencies/media/remove_delirium_fog.png` | 4,959 |
-| `dependencies/media/remove_delirium_fog_a.png` | 4,965 |
-| `dependencies/media/remove_delirium_fog_acn.png` | 5,234 |
-| `dependencies/media/remove_delirium_fogcn.png` | 5,290 |
-| `dependencies/media/restore.png` | 4,749 |
-| `dependencies/media/restore_altered.png` | 4,840 |
-| `dependencies/media/restore_alteredcn.png` | 5,070 |
-| `dependencies/media/restorecn.png` | 5,154 |
-| `dependencies/media/save.png` | 4,572 |
-| `dependencies/media/save.wav` | 313,422 |
-| `dependencies/media/save_altered.png` | 4,615 |
-| `dependencies/media/save_alteredcn.png` | 4,560 |
-| `dependencies/media/savecn.png` | 4,584 |
-| `dependencies/media/tradebot.png` | 4,580 |
-| `dependencies/media/tradebot_a.png` | 4,612 |
-| `dependencies/media/virtualgamepad.png` | 4,791 |
-| `dependencies/media/virtualgamepad_altered.png` | 4,807 |
-| `dependencies/media/zoomout13.png` | 4,588 |
-| `dependencies/media/zoomout13_altered.png` | 4,706 |
-| `dependencies/media/zoomout13_alteredcn.png` | 4,775 |
-| `dependencies/media/zoomout13cn.png` | 4,848 |
-| `dependencies/media/zoomout16.png` | 4,633 |
-| `dependencies/media/zoomout16_altered.png` | 4,721 |
-| `dependencies/media/zoomout16_alteredcn.png` | 4,816 |
-| `dependencies/media/zoomout16cn.png` | 4,872 |
-| `dependencies/media/zoomout19.png` | 4,642 |
-| `dependencies/media/zoomout19_altered.png` | 4,737 |
-| `dependencies/media/zoomout19_alteredcn.png` | 4,809 |
-| `dependencies/media/zoomout19cn.png` | 4,872 |
-| `dependencies/overlay/overlayapp.exe` | 8,602,196 |
-| `dependencies/tradebot/BuyBot.exe` | 1,222,637 |
-| `main.exe` | 3,073,024 |
-| `readme.txt` | 689 |
-| `scripts/POE1_DPS_FLASKS_THREAD_CUSTOM.AHK` | 1,224 |
-| `scripts/POE1_QUICKSILVER_FLASKS_THREAD_CUSTOM.AHK` | 2,194 |
-| `scripts/POE2_ELEMENTAL_INVOCATION_THREAD_CUSTOM.AHK` | 561 |
-| `scripts/POE2_FLICKER_CHARGED_STAFF_THREAD_CUSTOM.AHK` | 1,100 |
-| `scripts/POE2_TEMPESTBELL_THREAD_CUSTOM.AHK` | 809 |
-| `scripts/POE2_TEMPORALRIFT_THREAD_CUSTOM.AHK` | 1,358 |
-| `scripts/POE2_UNBOUND_AVATAR_THREAD_CUSTOM.AHK` | 591 |
-| `scripts/readme.txt` | 381 |
-| `version` | 6 |
+| File | Size (bytes) | SHA-256 | PE type | Machine |
+|---|---:|---|---|---|
+| \`cports.exe\` | 195,280 | \`a82c70fe52f0142b\` | PE32+ | x64 |
+| \`dependencies/ViGEmBusX/ViGEmWrapper.dll\` | 44,032 | \`9828b5e6c7a5c8e3\` | PE32 | x86 |
+| \`dependencies/ViGEmBusX/_virtualGamepadPoe2.exe\` | 669,184 | \`9f18e298b1b8d140\` | PE32+ | x64 |
+| \`dependencies/ViGEmBusX/virtualGamepadPoe2.exe\` | 686,080 | \`cff1a09cdaf01e35\` | PE32+ | x64 |
+| \`dependencies/ggpxeditor/GgpXeditUI.exe\` | 1,758,450 | \`c01da8e57c3ba97b\` | PE32+ | x64 |
+| \`dependencies/ggpxeditor/oo2core.dll\` | 645,400 | \`4758c7901cbd68df\` | PE32+ | x64 |
+| \`dependencies/overlay/overlayapp.exe\` | 8,602,196 | \`41d428e39b30c911\` | PE32+ | x64 |
+| \`dependencies/tradebot/BuyBot.exe\` | 1,222,637 | \`9892439628d4e68b\` | PE32+ | x64 |
+| \`main.exe\` | 3,073,024 | \`d60ec5d9a640d41c\` | PE32+ | x64 |
 
-## .NET / managed assembly assessment
+## Managed .NET assemblies
 
-`ilspycmd` recognized **1 managed assembly candidate(s)**:
-- `dependencies/ViGEmBusX/ViGEmWrapper.dll`
-
-### Type/class listings
-
-#### `ViGEmWrapper.dll`
-```text
+### \`dependencies/ViGEmBusX/ViGEmWrapper.dll\`
+\`\`\`text
 Class <Module>
 Class ViGEmWrapper.Client
 Class ViGEmWrapper.Ds4
@@ -496,18 +405,901 @@ Class ViGEmWrapper.Xb360
 Class ViGEmWrapper.Xb360+<>o__9
 Class Costura.AssemblyLoader
 Class ProcessedByFody
-```
+\`\`\`
 
-## Offset / memory-related source matches
+## Native PE inspection
 
-Showing 1 matching source lines (maximum 500):
+### \`cports.exe\`
+- Type: PE32+, machine: x64, image base: \`0x140000000\`
+- Entry point RVA: \`0x1FE50\`
+- Sections: 5, imported DLLs: 10, extracted strings: 1419
 
-| Decompiled file | Line | Match |
-|---|---:|---|
-| `ViGEmWrapper.dll/ViGEmWrapper/Ds4.cs` | 19 | `private string _lastLightBarColor = "0x000000";` |
+**Sections and entropy**
 
-## Interpretation notes
+| Section | Virtual size | Raw size | Shannon entropy (bits) |
+|---|---:|---:|---:|
+| \`.text\` | 128,599 | 129,024 | 6.31 |
+| \`.rdata\` | 23,450 | 23,552 | 5.35 |
+| \`.data\` | 16,824 | 2,560 | 1.20 |
+| \`.pdata\` | 4,284 | 4,608 | 4.98 |
+| \`.rsrc\` | 22,412 | 22,528 | 4.77 |
 
-- Successful decompilation proves only that the selected assembly is readable as managed .NET; it does not prove that its offsets are static or directly exposed.
-- No match is not proof that offsets are absent: values may be generated, encrypted, compressed, native, or resolved dynamically.
-- This report deliberately publishes findings and inventory, not the complete decompiled source.
+**Imports of interest**
+
+- \`KERNEL32.dll!DeviceIoControl\`
+- \`KERNEL32.dll!ReadProcessMemory\`
+- \`KERNEL32.dll!LoadLibraryExA\`
+- \`KERNEL32.dll!OpenProcess\`
+- \`KERNEL32.dll!GetProcAddress\`
+- \`KERNEL32.dll!LoadLibraryA\`
+
+**Memory / PoE / offset-related strings**
+
+- \`ResolveAddresses\`
+- \`DisplayPortInAddress\`
+- \`%Process_ID.5% %Process_Name.20% %Protocol.5% %Local_Address.25% %Remote_Address.35% %User_Name.40%\`
+- \`Exception %8.8X at address %16.16I64X in module %s\`
+- \`NtOpenProcess\`
+- \`OpenProcessToken\`
+- \`RtlIpv6AddressToStringA\`
+- \`Module32First\`
+- \`Module32Next\`
+- \`GetModuleBaseNameA\`
+- \`EnumProcessModules\`
+- \`GetModuleFileNameExA\`
+- \`GetModuleInformation\`
+- \`OpenProcess\`
+- \`GetProcAddress\`
+- \`GetModuleHandleA\`
+- \`SetFilePointer\`
+- \`GetModuleFileNameA\`
+- \`GetCurrentProcessId\`
+- \`ReadProcessMemory\`
+- \`GetWindowThreadProcessId\`
+- \`      <assemblyIdentity type="Win32" name="Microsoft.Windows.Common-Controls" version="6.0.0.0" processorArchitecture="amd64" publicKeyToken="6595b64144ccf1df" language="*"></assemblyIdentity>\`
+- \`\Device\PhysicalMemory\`
+- \`Copy Remote &IP Address\`
+- \`Display Items Without Remote Address\`
+- \`Hide Items With Loopback Address\`
+- \`Display Port In The address\`
+- \`Resolve IP Addresses\`
+- \`Selected Remote Addresses\`
+- \`Selected Remote Addresses\`
+- \`Copy Remote &IP Address\`
+- \`Local Address\`
+- \`Remote Address\`
+- \`Module Filename\`
+### \`dependencies/ViGEmBusX/ViGEmWrapper.dll\`
+- Type: PE32, machine: x86, image base: \`0x400000\`
+- Entry point RVA: \`0xC26E\`
+- Sections: 3, imported DLLs: 1, extracted strings: 386
+
+**Sections and entropy**
+
+| Section | Virtual size | Raw size | Shannon entropy (bits) |
+|---|---:|---:|---:|
+| \`.text\` | 41,588 | 41,984 | 7.77 |
+| \`.rsrc\` | 1,024 | 1,024 | 2.90 |
+| \`.reloc\` | 12 | 512 | 0.08 |
+
+**Imports of interest**
+
+- No obvious process-memory API imports found in the PE import table.
+
+**Memory / PoE / offset-related strings**
+
+- \`<Module>\`
+- \`MemoryStream\`
+- \`0x000000\`
+- **Packing/compression clue:** at least one section has entropy above 7.2 bits/byte. This is only a heuristic, not proof of packing.
+### \`dependencies/ViGEmBusX/_virtualGamepadPoe2.exe\`
+- Type: PE32+, machine: x64, image base: \`0x140000000\`
+- Entry point RVA: \`0x16B392\`
+- Sections: 3, imported DLLs: 14, extracted strings: 1983
+
+**Sections and entropy**
+
+| Section | Virtual size | Raw size | Shannon entropy (bits) |
+|---|---:|---:|---:|
+| \`.MPRESS1\` | 1,482,752 | 442,368 | 8.00 |
+| \`.MPRESS2\` | 3,724 | 4,096 | 5.71 |
+| \`.rsrc\` | 222,068 | 222,208 | 3.32 |
+
+**Imports of interest**
+
+- \`KERNEL32!GetProcAddress\`
+
+**Memory / PoE / offset-related strings**
+
+- \`GetModuleHandleA\`
+- \`GetProcAddress\`
+- \`GetModuleBaseNameW\`
+- \`<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0" xmlns:v3="urn:schemas-microsoft-com:asm.v3"><assemblyIdentity version="1.1.00.00" name="AutoHotkey" type="win32" /><dependency><dependentAssembly><assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls" version="6.0.0.0" processorArchitecture="*" publicKeyToken=\`
+- **Packing/compression clue:** at least one section has entropy above 7.2 bits/byte. This is only a heuristic, not proof of packing.
+### \`dependencies/ViGEmBusX/virtualGamepadPoe2.exe\`
+- Type: PE32+, machine: x64, image base: \`0x140000000\`
+- Entry point RVA: \`0x16FFF0\`
+- Sections: 3, imported DLLs: 14, extracted strings: 2055
+
+**Sections and entropy**
+
+| Section | Virtual size | Raw size | Shannon entropy (bits) |
+|---|---:|---:|---:|
+| \`UPX0\` | 1,044,480 | 0 | 0.00 |
+| \`UPX1\` | 462,848 | 461,824 | 8.00 |
+| \`.rsrc\` | 225,280 | 223,232 | 3.33 |
+
+**Imports of interest**
+
+- \`KERNEL32.DLL!LoadLibraryA\`
+- \`KERNEL32.DLL!GetProcAddress\`
+- \`KERNEL32.DLL!VirtualProtect\`
+
+**Memory / PoE / offset-related strings**
+
+- \`<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0" xmlns:v3="urn:schemas-microsoft-com:asm.v3"><assemblyIdentity version="1.1.00.00" name="AutoHotkey" type="win32" /><dependency><dependentAssembly><assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls" version="6.0.0.0" processorArchitecture="*" publicKeyToken=\`
+- \`GetProcAddress\`
+- \`GetModuleBaseNameW\`
+- **Packing/compression clue:** at least one section has entropy above 7.2 bits/byte. This is only a heuristic, not proof of packing.
+### \`dependencies/ggpxeditor/GgpXeditUI.exe\`
+- Type: PE32+, machine: x64, image base: \`0x140000000\`
+- Entry point RVA: \`0x11AD0\`
+- Sections: 6, imported DLLs: 12, extracted strings: 22178
+
+**Sections and entropy**
+
+| Section | Virtual size | Raw size | Shannon entropy (bits) |
+|---|---:|---:|---:|
+| \`.text\` | 90,780 | 91,136 | 6.35 |
+| \`.rdata\` | 48,414 | 48,640 | 4.84 |
+| \`.data\` | 6,200 | 2,560 | 2.41 |
+| \`.pdata\` | 5,148 | 5,632 | 4.85 |
+| \`.reloc\` | 824 | 1,024 | 4.81 |
+| \`.rsrc\` | 1,460 | 1,536 | 4.23 |
+
+**Imports of interest**
+
+- \`KERNEL32.dll!LoadLibraryExW\`
+- \`KERNEL32.dll!LoadLibraryA\`
+- \`KERNEL32.dll!GetProcAddress\`
+
+**Memory / PoE / offset-related strings**
+
+- \`address family not supported\`
+- \`address in use\`
+- \`address not available\`
+- \`bad address\`
+- \`destination address required\`
+- \`no such device or address\`
+- \`not enough memory\`
+- \``vbase destructor'\`
+- \``vector deleting destructor'\`
+- \``default constructor closure'\`
+- \``scalar deleting destructor'\`
+- \``vector constructor iterator'\`
+- \``vector destructor iterator'\`
+- \``vector vbase constructor iterator'\`
+- \``eh vector constructor iterator'\`
+- \``eh vector destructor iterator'\`
+- \``eh vector vbase constructor iterator'\`
+- \``copy constructor closure'\`
+- \``local vftable constructor closure'\`
+- \``managed vector constructor iterator'\`
+- \``managed vector destructor iterator'\`
+- \``eh vector copy constructor iterator'\`
+- \``eh vector vbase copy constructor iterator'\`
+- \``dynamic atexit destructor for '\`
+- \``vector copy constructor iterator'\`
+- \``vector vbase copy constructor iterator'\`
+- \``managed vector copy constructor iterator'\`
+- \`GetProcAddress\`
+- \`GetModuleHandleW\`
+- \`GetModuleHandleExW\`
+- \`GetModuleFileNameW\`
+- \`EncodePointer\`
+- \`DecodePointer\`
+- \`GetCurrentProcessId\`
+- \`  <assemblyIdentity version="1.0.0.0" name="MyApplication.app"/>\`
+- \`<Module>\`
+- \`<Module>{72886CF6-165C-4D5C-848A-50EFB4F22219}\`
+- \`<Module>{812f789d-b9ab-4172-b119-77a7c48c2c73}\`
+- \`InitializeComponent\`
+- \`Deconstruct\`
+- \`System.Windows.Markup.IComponentConnector.Connect\`
+- \`IComponentConnector\`
+- \`System.ComponentModel\`
+- \`FrameworkPropertyMetadata\`
+- \`FrameworkPropertyMetadataOptions\`
+- \`get_LauncherProcessId\`
+- \`LauncherProcessId\`
+- \`System.ComponentModel.TypeConverter\`
+- \`PtrToStructure\`
+- \`StructureToPtr\`
+- \`Ko0xbCApT5\`
+- \`ReadOnlyMemory`1\`
+- \`TextPointer\`
+- \`MemoryStream\`
+- \`get_MetadataToken\`
+- \`get_Module\`
+- \`Module\`
+- \`GetDelegateForFunctionPointer\`
+- \`GetProcAddress\`
+- \`get_ManifestModule\`
+- \`get_ModuleVersionId\`
+- \`Pointer\`
+- \`ProcessModule\`
+- \`get_ModuleHandle\`
+- \`ModuleHandle\`
+- \`GetModules\`
+- \`get_Modules\`
+- \`ProcessModuleCollection\`
+- \`get_BaseAddress\`
+- \`GetFunctionPointerForDelegate\`
+- \`get_ModuleName\`
+- \`lpAddress\`
+- \`dwProcessId\`
+- \`lpBaseAddress\`
+- \`offset\`
+- \`GetRuntimeTypeHandleFromMetadataToken\`
+- \`GetRuntimeFieldHandleFromMetadataToken\`
+- \`PropertyMetadata\`
+- \`Ke6p5aObBj\`
+- \`LoadComponent\`
+- \`OverrideMetadata\`
+- \`get_MainModule\`
+- \`Component\`
+- \`System.ComponentModel.Primitives\`
+- \`UnmanagedFunctionPointerAttribute\`
+- \`  <assemblyIdentity version="1.0.0.0" name="MyApplication.app"/>\`
+- \`      "System.Reflection.Metadata.MetadataUpdater.IsSupported": false,\`
+- \`MemoryEnumerable`1\`
+- \`PointerMemoryManager`1\`
+- \`ReadOnlyMemory`1\`
+- \`<memory>5__3\`
+- \`<Module>\`
+- \`<memory>P\`
+- \`ReadAtOffsetAsync\`
+- \`WriteAtOffsetAsync\`
+- \`<Offset>k__BackingField\`
+- \`<EndOffset>k__BackingField\`
+- \`GetOffsetAndEnd\`
+- \`MemoryHandle\`
+- \`AssemblyMetadataAttribute\`
+- \`get_HasComponentSize\`
+- \`GetOffsetAndLength\`
+- \`MemoryMarshal\`
+- \`System.ComponentModel\`
+- \`MemoryStream\`
+- \`IsAddressLessThan\`
+- \`ConstructorInfo\`
+- \`AsPointer\`
+- \`pointer\`
+- \`constructor\`
+- \`MemoryExtensions\`
+- \`Deconstruct\`
+- \`get_Offset\`
+- \`set_Offset\`
+- \`get_EndOffset\`
+- \`set_EndOffset\`
+- \`ByteOffset\`
+- \`SeekCheckOffset\`
+- \`ReadAtOffset\`
+- \`WriteAtOffset\`
+- \`GetOffset\`
+- \`offset\`
+- \`System.Memory\`
+- \`AsMemory\`
+- \`GetMemory\`
+- \`AsReadOnlyMemory\`
+- \`memory\`
+- \`RefStructs\`
+- \`Offset\`
+- \`Offset\`
+- \`ReadOnlyMemory`1\`
+- \`<Module>\`
+- \`metadata\`
+- \`OodleLZDecoder_MemorySizeNeeded\`
+- \`<Offset>k__BackingField\`
+- \`AssemblyMetadataAttribute\`
+- \`decoderMemorySize\`
+- \`GetOffsetAndLength\`
+- \`MemoryMarshal\`
+- \`System.ComponentModel\`
+- \`MemoryStream\`
+- \`IsAddressLessThan\`
+- \`AsPointer\`
+- \`MemoryExtensions\`
+- \`get_Offset\`
+- \`set_Offset\`
+- \`AddByteOffset\`
+- \`offset\`
+- \`System.Memory\`
+- \`preAllocatedMemory\`
+- \`decoderMemory\`
+- \`NLibrary for bundles in Content.ggpk of game PathOfExile (Rewrite of LibBundle)\`
+- \`preAllocatedMemory\`
+- \`<Module>\`
+- \`AssemblyMetadataAttribute\`
+- \`get_BaseAddress\`
+- \`set_BaseAddress\`
+- \`ILibrary for Content.ggpk of game PathOfExile with LibGGPK3 and LibBundle3\`
+- \`ReadOnlyMemory`1\`
+- \`<Module>\`
+- (truncated; 2312 additional matching strings omitted)
+### \`dependencies/ggpxeditor/oo2core.dll\`
+- Type: PE32+, machine: x64, image base: \`0x180000000\`
+- Entry point RVA: \`0x825B4\`
+- Sections: 5, imported DLLs: 4, extracted strings: 3701
+
+**Sections and entropy**
+
+| Section | Virtual size | Raw size | Shannon entropy (bits) |
+|---|---:|---:|---:|
+| \`.text\` | 534,759 | 535,040 | 6.46 |
+| \`.rdata\` | 91,322 | 91,648 | 5.58 |
+| \`.data\` | 2,808 | 1,024 | 4.11 |
+| \`.pdata\` | 8,640 | 8,704 | 5.79 |
+| \`.reloc\` | 320 | 512 | 3.61 |
+
+**Imports of interest**
+
+- No obvious process-memory API imports found in the PE import table.
+
+**Memory / PoE / offset-related strings**
+
+- \`OODLE ERROR : corruption : offsets_count == offsets_count_2\`
+- \`oo2::vector_storage_a<struct oo2::newlz_encoder_parse>::needmakefit\`
+- \`OODLE ERROR : corruption : (UINTa)neg_offset >= (UINTa) (window_base - to_ptr)\`
+- \`OODLE ERROR : corruption : offsets_ptr == offsets_end\`
+- \`OODLE ERROR : newLZ_get_offsets_excesses failed\`
+- \`oo2::vector_storage_a<struct oo2::newlzhc_encoder_parse>::needmakefit\`
+- \`OODLE ERROR : corruption : (SINTa)off24 <= max_offset\`
+- \`OODLE ERROR : corruption : (escape_offset_ptr < escape_offset_end)\`
+- \`oo2::vector_storage_a<struct oo2::newlzf_encoder_parse>::needmakefit\`
+- \`OODLE ERROR : corruption : ((SINTa)off24 <= max_offset)\`
+- \` identity\`
+- \`oo2::vector_storage_a<struct oo2::indexed_interval>::needmakefit\`
+- \`oo2::vector_storage_a<struct oo2::entropyset>::needmakefit\`
+- \`oo2::vector_storage_a<struct oo2::entropyset_codelens_U16_256>::needmakefit\`
+- \`v:\devel\projects\oodle2\core\newlz_offsets.cpp\`
+- \`OODLE ERROR : offsets_alt_comp_len1 failed!\`
+- \`OODLE ERROR : offsets_alt_comp_len2 failed!\`
+- \`oo2::LRMScanner_Init\`
+- \`oo2::vector_storage<struct oo2::LRMEntry>::makefit1\`
+- \`oo2::vector_storage<struct oo2::LRM *>::makefit1\`
+- \`oo2::vector_storage_a<struct oo2::lazy_merge_candidate>::needmakefit\`
+- \`Oodle wants to allocate memory but memory allocations are disabled!\`
+- \`OODLE ERROR : OodleLZDecoder_MemorySizeNeeded: legacy compressors not supported!\`
+- \`or write-combined memory! This is extremely slow. See "How do I\`
+- \`decompress to graphics memory quickly?" in the Oodle FAQ.\`
+- \`OODLE ERROR : Heterogenous compressor file with insufficient decoder memory size!\`
+- \`OODLE ERROR : LZ corruption : wholematch offset too large!\`
+- \`OODLE ERROR : OodleLZ_Decompress: asked for threaded decode but decoderMemory < OodleLZ_ThreadPhased_BlockDecoderMemorySizeNeeded\`
+- \`OODLE ERROR : OodleLZ_Decompress : decoder memory given, but too small!\`
+- \`OODLE ERROR : dictionary offset must be a multiple of OODLELZ_BLOCK_LEN\`
+- \`OODLE ERROR : OodleKraken_Decode_Headerless : decoder memory given, but too small!\`
+- \`OODLE ERROR : OodleKraken_Decode_Headerless : decoder memory allocation failed!\`
+- \`OODLE ERROR : LZ corruption : LZB offset out of bounds\`
+- \`oo2::vector_storage<struct oo2::UnpackedMatchPair>::makefit1\`
+- \`OodleLZDecoder_MemorySizeNeeded\`
+- \`OodleLZ_GetSeekTableMemorySizeNeeded\`
+- \`OodleLZ_ThreadPhased_BlockDecoderMemorySizeNeeded\`
+- \`GetCurrentProcessId\`
+### \`dependencies/overlay/overlayapp.exe\`
+- Type: PE32+, machine: x64, image base: \`0x140000000\`
+- Entry point RVA: \`0x11AD0\`
+- Sections: 6, imported DLLs: 12, extracted strings: 84403
+
+**Sections and entropy**
+
+| Section | Virtual size | Raw size | Shannon entropy (bits) |
+|---|---:|---:|---:|
+| \`.text\` | 90,780 | 91,136 | 6.35 |
+| \`.rdata\` | 48,414 | 48,640 | 4.84 |
+| \`.data\` | 6,200 | 2,560 | 2.39 |
+| \`.pdata\` | 5,148 | 5,632 | 4.85 |
+| \`.reloc\` | 824 | 1,024 | 4.81 |
+| \`.rsrc\` | 1,508 | 1,536 | 4.25 |
+
+**Imports of interest**
+
+- \`KERNEL32.dll!LoadLibraryExW\`
+- \`KERNEL32.dll!LoadLibraryA\`
+- \`KERNEL32.dll!GetProcAddress\`
+
+**Memory / PoE / offset-related strings**
+
+- \`address family not supported\`
+- \`address in use\`
+- \`address not available\`
+- \`bad address\`
+- \`destination address required\`
+- \`no such device or address\`
+- \`not enough memory\`
+- \``vbase destructor'\`
+- \``vector deleting destructor'\`
+- \``default constructor closure'\`
+- \``scalar deleting destructor'\`
+- \``vector constructor iterator'\`
+- \``vector destructor iterator'\`
+- \``vector vbase constructor iterator'\`
+- \``eh vector constructor iterator'\`
+- \``eh vector destructor iterator'\`
+- \``eh vector vbase constructor iterator'\`
+- \``copy constructor closure'\`
+- \``local vftable constructor closure'\`
+- \``managed vector constructor iterator'\`
+- \``managed vector destructor iterator'\`
+- \``eh vector copy constructor iterator'\`
+- \``eh vector vbase copy constructor iterator'\`
+- \``dynamic atexit destructor for '\`
+- \``vector copy constructor iterator'\`
+- \``vector vbase copy constructor iterator'\`
+- \``managed vector copy constructor iterator'\`
+- \`GetProcAddress\`
+- \`GetModuleHandleW\`
+- \`GetModuleHandleExW\`
+- \`GetModuleFileNameW\`
+- \`EncodePointer\`
+- \`DecodePointer\`
+- \`GetCurrentProcessId\`
+- \`  <assemblyIdentity version="1.0.0.0" name="MyApplication.app"/>\`
+- \`<Module>\`
+- \`AtlasIconCache\`
+- \`EntityDrawRules\`
+- \`AtlasRoutePoint\`
+- \`AtlasRouteFrame\`
+- \`AtlasMark\`
+- \`AtlasIconFiles\`
+- \`AtlasLiveSnapshot\`
+- \`AtlasLiveNode\`
+- \`AtlasMirror\`
+- \`AtlasMirrorView\`
+- \`AtlasRouteView\`
+- \`AtlasMirrorNode\`
+- \`EntityFilters\`
+- \`LandmarkPattern\`
+- \`LandmarkPatterns\`
+- \`PoeMemory\`
+- \`AtlasNodePattern\`
+- \`AtlasSettings\`
+- \`<Module>{C59B35C6-B76A-4CC5-96AA-A67EC124886D}\`
+- \`<Module>{0caf9624-7850-413f-9677-9c3dfa9b55ee}\`
+- \`get_entityCount\`
+- \`get_remoteOffsetsSynced\`
+- \`entityCount\`
+- \`remoteOffsetsSynced\`
+- \`<entityCount>j__TPar\`
+- \`<remoteOffsetsSynced>j__TPar\`
+- \`get_metadata\`
+- \`metadata\`
+- \`<metadata>j__TPar\`
+- \`get_patterns\`
+- \`patterns\`
+- \`<patterns>j__TPar\`
+- \`get_hiddenTableOffsetX\`
+- \`get_hiddenTableOffsetY\`
+- \`get_trialLabelOffsetX\`
+- \`get_trialLabelOffsetY\`
+- \`get_markOffsetX\`
+- \`get_markOffsetY\`
+- \`hiddenTableOffsetX\`
+- \`hiddenTableOffsetY\`
+- \`trialLabelOffsetX\`
+- \`trialLabelOffsetY\`
+- \`markOffsetX\`
+- \`markOffsetY\`
+- \`<hiddenTableOffsetX>j__TPar\`
+- \`<hiddenTableOffsetY>j__TPar\`
+- \`<trialLabelOffsetX>j__TPar\`
+- \`<trialLabelOffsetY>j__TPar\`
+- \`<markOffsetX>j__TPar\`
+- \`<markOffsetY>j__TPar\`
+- \`get_xpHudOffsetX\`
+- \`get_xpHudOffsetY\`
+- \`get_groundUniqueOffsetX\`
+- \`get_groundUniqueOffsetY\`
+- \`xpHudOffsetX\`
+- \`xpHudOffsetY\`
+- \`groundUniqueOffsetX\`
+- \`groundUniqueOffsetY\`
+- \`<xpHudOffsetX>j__TPar\`
+- \`<xpHudOffsetY>j__TPar\`
+- \`<groundUniqueOffsetX>j__TPar\`
+- \`<groundUniqueOffsetY>j__TPar\`
+- \`get_atlasNodePatterns\`
+- \`get_drawOffsetX\`
+- \`get_drawOffsetY\`
+- \`get_atlasContentIcons\`
+- \`get_atlasContentIconSize\`
+- \`get_atlasContentIconsAlways\`
+- \`atlasNodePatterns\`
+- \`drawOffsetX\`
+- \`drawOffsetY\`
+- \`atlasContentIcons\`
+- \`atlasContentIconSize\`
+- \`atlasContentIconsAlways\`
+- \`<atlasNodePatterns>j__TPar\`
+- \`<drawOffsetX>j__TPar\`
+- \`<drawOffsetY>j__TPar\`
+- \`<atlasContentIcons>j__TPar\`
+- \`<atlasContentIconSize>j__TPar\`
+- \`<atlasContentIconsAlways>j__TPar\`
+- \`MemoryReader\`
+- \`Pattern\`
+- \`AobPatterns\`
+- \`AobScanner\`
+- \`ScanForResolvedAddresses\`
+- \`GameStatesPattern\`
+- \`FileRootPattern2\`
+- \`FileRootPattern\`
+- \`AreaChangeCounterPattern\`
+- \`EntityDot\`
+- \`EntityCategory\`
+- \`Deconstruct\`
+- \`GetFunctionPointerForDelegate\`
+- \`OffsetX\`
+- \`OffsetY\`
+- \`get_OffsetX\`
+- \`set_OffsetX\`
+- \`get_OffsetY\`
+- \`set_OffsetY\`
+- \`AtlasOpen\`
+- \`AtlasNodes\`
+- \`AtlasZoom\`
+- \`AtlasRoute\`
+- \`get_AtlasOpen\`
+- \`set_AtlasOpen\`
+- \`get_AtlasNodes\`
+- \`set_AtlasNodes\`
+- \`get_AtlasZoom\`
+- \`set_AtlasZoom\`
+- \`get_AtlasRoute\`
+- \`set_AtlasRoute\`
+- \`XpHudOffsetX\`
+- \`XpHudOffsetY\`
+- \`GroundUniqueOffsetX\`
+- \`GroundUniqueOffsetY\`
+- \`AtlasScale\`
+- \`AtlasScaleY\`
+- \`AtlasOffX\`
+- \`AtlasOffY\`
+- \`AtlasScaleCorrectionX\`
+- \`AtlasShearX\`
+- \`AtlasShearY\`
+- \`AtlasPersX\`
+- \`AtlasPersY\`
+- (truncated; 5227 additional matching strings omitted)
+### \`dependencies/tradebot/BuyBot.exe\`
+- Type: PE32+, machine: x64, image base: \`0x140000000\`
+- Entry point RVA: \`0x11AD0\`
+- Sections: 6, imported DLLs: 12, extracted strings: 11301
+
+**Sections and entropy**
+
+| Section | Virtual size | Raw size | Shannon entropy (bits) |
+|---|---:|---:|---:|
+| \`.text\` | 90,780 | 91,136 | 6.35 |
+| \`.rdata\` | 48,414 | 48,640 | 4.84 |
+| \`.data\` | 6,200 | 2,560 | 2.38 |
+| \`.pdata\` | 5,148 | 5,632 | 4.85 |
+| \`.reloc\` | 824 | 1,024 | 4.81 |
+| \`.rsrc\` | 1,420 | 1,536 | 4.11 |
+
+**Imports of interest**
+
+- \`KERNEL32.dll!LoadLibraryExW\`
+- \`KERNEL32.dll!LoadLibraryA\`
+- \`KERNEL32.dll!GetProcAddress\`
+
+**Memory / PoE / offset-related strings**
+
+- \`address family not supported\`
+- \`address in use\`
+- \`address not available\`
+- \`bad address\`
+- \`destination address required\`
+- \`no such device or address\`
+- \`not enough memory\`
+- \``vbase destructor'\`
+- \``vector deleting destructor'\`
+- \``default constructor closure'\`
+- \``scalar deleting destructor'\`
+- \``vector constructor iterator'\`
+- \``vector destructor iterator'\`
+- \``vector vbase constructor iterator'\`
+- \``eh vector constructor iterator'\`
+- \``eh vector destructor iterator'\`
+- \``eh vector vbase constructor iterator'\`
+- \``copy constructor closure'\`
+- \``local vftable constructor closure'\`
+- \``managed vector constructor iterator'\`
+- \``managed vector destructor iterator'\`
+- \``eh vector copy constructor iterator'\`
+- \``eh vector vbase copy constructor iterator'\`
+- \``dynamic atexit destructor for '\`
+- \``vector copy constructor iterator'\`
+- \``vector vbase copy constructor iterator'\`
+- \``managed vector copy constructor iterator'\`
+- \`GetProcAddress\`
+- \`GetModuleHandleW\`
+- \`GetModuleHandleExW\`
+- \`GetModuleFileNameW\`
+- \`EncodePointer\`
+- \`DecodePointer\`
+- \`GetCurrentProcessId\`
+- \`  <assemblyIdentity version="1.0.0.0" name="MyApplication.app"/>\`
+- \`<Module>\`
+- \`<GoToHideoutAsync>d__63\`
+- \`<Module>{7639B25D-5C75-494F-9840-B8A9C158D401}\`
+- \`<Module>{1f807521-88da-4d3e-875e-c01086ba601c}\`
+- \`InitializeComponent\`
+- \`get_BackToHideout\`
+- \`set_BackToHideout\`
+- \`BackToHideout\`
+- \`get_OffsetX\`
+- \`set_OffsetX\`
+- \`get_OffsetY\`
+- \`set_OffsetY\`
+- \`OffsetX\`
+- \`OffsetY\`
+- \`BackToHideoutToggle\`
+- \`System.Windows.Markup.IComponentConnector.Connect\`
+- \`IComponentConnector\`
+- \`GetWindowThreadProcessId\`
+- \`cjgO0Xe3fi\`
+- \`MemoryStream\`
+- \`get_MetadataToken\`
+- \`get_Module\`
+- \`Module\`
+- \`GetDelegateForFunctionPointer\`
+- \`GetProcAddress\`
+- \`get_ManifestModule\`
+- \`get_ModuleVersionId\`
+- \`Pointer\`
+- \`ProcessModule\`
+- \`get_ModuleHandle\`
+- \`ModuleHandle\`
+- \`GetModules\`
+- \`get_Modules\`
+- \`ProcessModuleCollection\`
+- \`get_BaseAddress\`
+- \`GetFunctionPointerForDelegate\`
+- \`get_ModuleName\`
+- \`lpAddress\`
+- \`dwProcessId\`
+- \`lpBaseAddress\`
+- \`offset\`
+- \`GetRuntimeTypeHandleFromMetadataToken\`
+- \`GetRuntimeFieldHandleFromMetadataToken\`
+- \`LoadComponent\`
+- \`get_MainModule\`
+- \`System.ComponentModel\`
+- \`UnmanagedFunctionPointerAttribute\`
+- \`backToHideout\`
+- \`+BuyBot.Orchestrator+<GoToHideoutAsync>d__63\`
+- \`  <assemblyIdentity version="1.0.0.0" name="MyApplication.app"/>\`
+- \`      "System.Reflection.Metadata.MetadataUpdater.IsSupported": false,\`
+- \`<GdipGetPenDashOffset>g____PInvoke\|241_0\`
+- \`<GdipPrivateAddMemoryFont>g____PInvoke\|191_0\`
+- \`<GdipSetPenDashOffset>g____PInvoke\|242_0\`
+- \`<OffsetViewportOrgEx>g____PInvoke\|53_0\`
+- \`<GdipSetPixelOffsetMode>g____PInvoke\|266_0\`
+- \`<GdipIsMatrixIdentity>g____PInvoke\|296_0\`
+- \`<GdipGetPixelOffsetMode>g____PInvoke\|267_0\`
+- \`PNGSignature1\`
+- \`PNGSignature2\`
+- \`<Module>\`
+- \`s_memoryBMP\`
+- \`STG_E_INVALIDPOINTER\`
+- \`PHYSICALOFFSETX\`
+- \`get_OffsetX\`
+- \`offsetX\`
+- \`PHYSICALOFFSETY\`
+- \`get_OffsetY\`
+- \`offsetY\`
+- \`<TransformOffset>k__BackingField\`
+- \`get_PixelOffsetMode\`
+- \`set_PixelOffsetMode\`
+- \`GdipGetPixelOffsetMode\`
+- \`GdipSetPixelOffsetMode\`
+- \`pixelOffsetMode\`
+- \`get_Module\`
+- \`dSignature\`
+- \`HasPngSignature\`
+- \`PtrToStructure\`
+- \`GetFunctionPointerForDelegate\`
+- \`AssemblyMetadataAttribute\`
+- \`__offsetX_native\`
+- \`__offsetY_native\`
+- \`__pixelOffsetMode_native\`
+- \`__memorydash_native\`
+- \`__firstTabOffset_native\`
+- \`__dwOffset_native\`
+- \`__offset_native\`
+- \`__dashoffset_native\`
+- \`__memory_native\`
+- \`lStructSize\`
+- \`WmfOffsetViewportOrg\`
+- \`WmfOffsetWindowOrg\`
+- \`memorydash\`
+- \`WmfDibCreatePatternBrush\`
+- \`WmfCreatePatternBrush\`
+- \`MemoryMarshal\`
+- \`System.ComponentModel\`
+- \`MemoryStream\`
+- \`EmfOffsetClipRgn\`
+- \`WmfOffsetCilpRgn\`
+- \`System.ComponentModel.Design.Serialization\`
+- \`OutOfMemoryException\`
+- \`SigPattern\`
+- \`get_DashPattern\`
+- \`set_DashPattern\`
+- \`EnsureValidDashPattern\`
+- \`get_InvalidDashPattern\`
+- \`ConstructorInfo\`
+- \`OffsetClip\`
+- \`get_MemoryBmp\`
+- \`System.Drawing.DefaultComponent.bmp\`
+- \`pointerToBuffer\`
+- \`ValueTypePointer\`
+- \`GetDelegateForFunctionPointer\`
+- \`ToPointer\`
+- \`System.ComponentModel.TypeConverter\`
+- \`GetConstructor\`
+- \`_createdByDefaultConstructor\`
+- \`StructureToPtr\`
+- \`System.ComponentModel.Primitives\`
+- \`get_SignatureMasks\`
+- \`set_SignatureMasks\`
+- \`_signatureMasks\`
+- \`MemoryExtensions\`
+- (truncated; 56 additional matching strings omitted)
+### \`main.exe\`
+- Type: PE32+, machine: x64, image base: \`0x140000000\`
+- Entry point RVA: \`0xC86C4\`
+- Sections: 5, imported DLLs: 16, extracted strings: 14096
+
+**Sections and entropy**
+
+| Section | Virtual size | Raw size | Shannon entropy (bits) |
+|---|---:|---:|---:|
+| \`.text\` | 946,040 | 946,176 | 6.53 |
+| \`.rdata\` | 259,764 | 260,096 | 5.09 |
+| \`.data\` | 46,052 | 16,384 | 3.34 |
+| \`.pdata\` | 30,996 | 31,232 | 6.04 |
+| \`.rsrc\` | 1,817,916 | 1,818,112 | 7.99 |
+
+**Imports of interest**
+
+- \`KERNEL32.dll!LoadLibraryA\`
+- \`KERNEL32.dll!WriteProcessMemory\`
+- \`KERNEL32.dll!ReadProcessMemory\`
+- \`KERNEL32.dll!OpenProcess\`
+- \`KERNEL32.dll!DeviceIoControl\`
+- \`KERNEL32.dll!CreateToolhelp32Snapshot\`
+- \`KERNEL32.dll!Process32FirstW\`
+- \`KERNEL32.dll!Process32NextW\`
+- \`KERNEL32.dll!LoadLibraryExW\`
+- \`KERNEL32.dll!GetProcAddress\`
+- \`KERNEL32.dll!LoadLibraryW\`
+- \`KERNEL32.dll!VirtualProtect\`
+- \`ADVAPI32.dll!OpenProcessToken\`
+
+**Memory / PoE / offset-related strings**
+
+- \``vbase destructor'\`
+- \``vector deleting destructor'\`
+- \``default constructor closure'\`
+- \``scalar deleting destructor'\`
+- \``vector constructor iterator'\`
+- \``vector destructor iterator'\`
+- \``vector vbase constructor iterator'\`
+- \``eh vector constructor iterator'\`
+- \``eh vector destructor iterator'\`
+- \``eh vector vbase constructor iterator'\`
+- \``copy constructor closure'\`
+- \``local vftable constructor closure'\`
+- \``managed vector constructor iterator'\`
+- \``managed vector destructor iterator'\`
+- \``eh vector copy constructor iterator'\`
+- \``eh vector vbase copy constructor iterator'\`
+- \``dynamic atexit destructor for '\`
+- \``vector copy constructor iterator'\`
+- \``vector vbase copy constructor iterator'\`
+- \``managed vector copy constructor iterator'\`
+- \`Failed to allocate memory\`
+- \`Can get memory only of a memory-mapped zip\`
+- \`Not enough space allocated for memory zip\`
+- \`\ at end of pattern\`
+- \`\c at end of pattern\`
+- \`reference to non-existent subpattern\`
+- \`erroffset passed as NULL\`
+- \`failed to get memory\`
+- \`syntax error in subpattern name (missing terminator)\`
+- \`two named subpatterns have the same name\`
+- \`subpattern name is too long (maximum 32 characters)\`
+- \`too many named subpatterns (maximum 10000)\`
+- \`repeated subpattern is too long\`
+- \`internal error: previously-checked referenced subpattern not found\`
+- \`subpattern name expected\`
+- \`different names for subpatterns of the same number are not allowed\`
+- \`disallowed Unicode code point (>= 0xd800 && <= 0xdfff)\`
+- \`AutoHotkey.MemoryModule.temp.manifest\`
+- \`GetProcessId\`
+- \`failed to get memory\`
+- \`GetModuleBaseNameW\`
+- \`GetModuleFileNameExW\`
+- \`GetModuleHandleA\`
+- \`GetModuleFileNameA\`
+- \`GetProcAddress\`
+- \`GetModuleHandleW\`
+- \`SetFilePointerEx\`
+- \`SetFilePointer\`
+- \`FlushInstructionCache\`
+- \`GetModuleFileNameW\`
+- \`WriteProcessMemory\`
+- \`ReadProcessMemory\`
+- \`GetCurrentProcessId\`
+- \`OpenProcess\`
+- \`GetWindowThreadProcessId\`
+- \`CreatePatternBrush\`
+- \`OpenProcessToken\`
+- \`EncodePointer\`
+- \`GetModuleHandleExW\`
+- \`.?AVMetaObject@@\`
+- \`.?AVEnumerator@Struct@@\`
+- \`.?AVStruct@@\`
+- \`<assemblyIdentity\`
+- \`<assemblyIdentity\`
+- \`ERROR : Unable to initialize critical section in CAtlBaseModule\`
+- \`Invalid memory read/write.\`
+- \` {address: 0x%IX}\`
+- \`Out of memory.\`
+- \`Struct\`
+- \`GlobalStruct\`
+- \`IPAddress1\`
+- \`IPAddress2\`
+- \`IPAddress3\`
+- \`IPAddress4\`
+- \`MemoryModule\`
+- \`ModuleHandle\`
+- \`ScriptStruct\`
+- \`MemoryLoadLibrary\`
+- \`MemoryCallEntryPoint\`
+- \`MemoryGetProcAddress\`
+- \`MemoryFreeLibrary\`
+- \`MemoryFindResource\`
+- \`MemorySizeOfResource\`
+- \`MemoryLoadResource\`
+- \`MemoryLoadString\`
+- \`ZipRawMemory\`
+- \`UnZipRawMemory\`
+- \`GetAddress\`
+- \`Out of memory.  The current thread will exit.\`
+- \`Invalid Control Type or Component Type\`
+- \`Mixer Doesn't Support This Component Type\`
+- \`Mixer Doesn't Have That Many of That Component Type\`
+- \`Component Doesn't Support This Control Type\`
+- \`Compile error %d at offset %d: %hs\`
+- \`lMemory limit reached (see #MaxMem in the help file).\`
+- \`i)^(union\|struct)?\s*(\{\|\})\s*\K\`
+- \`struct\`
+- \`Invalid structure definition.\`
+- \`Bit field must not be a pointer\`
+- \`Struct.Enumerator\`
+- \` PTR SHORT INT INT8 INT16 INT32 INT64 CHAR ACCESS_MASK PVOID VOID HALF_PTR BOOL LONG LONG32 LONGLONG LONG64 USN INT_PTR LONG_PTR POINTER_64 POINTER_SIGNED SIGNED SSIZE_T WPARAM __int64 \`
+- \`GetPointer\`
+- \`IsPointer\`
+- \`Offset\`
+- \` INT64 UINT64 DOUBLE __int64 LONGLONG LONG64 USN DWORDLONG DWORD64 ULONGLONG ULONG64 PTR UPTR PINT8 PINT16 PINT32 INT_PTR LONG_PTR POINTER_64 POINTER_SIGNED SSIZE_T WPARAM PBOOL PBOOLEAN PBYTE PCHAR PCSTR PCTSTR PCWSTR PDWORD PDWORDLONG PDWORD_PTR PDWORD32 PDWORD64 PFLOAT PHALF_PTR DWORD_PTR HACCEL HANDLE HBITMAP HBRUSH HCOLORSPACE HCONV HCONVLIST \`
+- \`Could not commit memory for DllImport.\`
+- **Packing/compression clue:** at least one section has entropy above 7.2 bits/byte. This is only a heuristic, not proof of packing.
+
+## Interpretation and limits
+
+- PE headers, import tables, section entropy and strings are static indicators; no executable was launched.
+- A missing memory API import does not rule out memory access: calls can be dynamically resolved, wrapped, delegated to a driver, or hidden in another module.
+- High section entropy can indicate compression, encryption or simply dense binary data; it is not conclusive evidence of packing.
+- Static string matches are leads, not confirmed offsets. Any candidate offset must be validated against the game and cross-checked with GH2.
+- This report publishes concise findings, not the complete decompiled source.
