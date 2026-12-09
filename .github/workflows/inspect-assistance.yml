@@ -1,6 +1,10 @@
 name: Inspect POE-2-Assistance updates
 
 on:
+  push:
+    paths:
+      - '.github/workflows/inspect-assistance.yml'
+      - 'tools/assistance-inspector/**'
   workflow_dispatch:
   schedule:
     - cron: "17 */6 * * *"
