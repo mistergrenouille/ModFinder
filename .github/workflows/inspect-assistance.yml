@@ -76,6 +76,10 @@ jobs:
             "$RUNNER_TEMP/assistance/manifest" \
             "${{ steps.upstream.outputs.commit }}"
 
+      - name: Extract embedded resources and inspect overlays
+        if: steps.changed.outputs.value == 'true'
+        run: python3 tools/assistance-inspector/deep_extract.py
+
       - name: Publish concise report
         if: steps.changed.outputs.value == 'true'
         shell: bash
