@@ -1,0 +1,81 @@
+name: Inspect POE-2-Assistance updates
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 */6 * * *"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: assistance-inspector
+  cancel-in-progress: false
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout ModFinder repository
+        uses: actions/checkout@v4
+
+      - name: Install .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Install ILSpy command line
+        run: dotnet tool install ilspycmd --tool-path "$RUNNER_TEMP/dotnet-tools"
+
+      - name: Download upstream distribution
+        id: upstream
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/assistance"
+          curl -fL --retry 3 https://raw.githubusercontent.com/KintaroEB/POE-2-Assistance/main/assistant.zip -o "$RUNNER_TEMP/assistance/assistant.zip"
+          curl -fL --retry 3 https://raw.githubusercontent.com/KintaroEB/POE-2-Assistance/main/manifest -o "$RUNNER_TEMP/assistance/manifest"
+          COMMIT="$(curl -fsSL https://api.github.com/repos/KintaroEB/POE-2-Assistance/commits/main | python3 -c 'import json,sys; print(json.load(sys.stdin)["sha"])')"
+          echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
+          echo "sha256=$(sha256sum "$RUNNER_TEMP/assistance/assistant.zip" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - name: Skip if the distribution has not changed
+        id: changed
+        shell: bash
+        run: |
+          OLD=""
+          if [ -f research/poe2-assistance/latest.sha256 ]; then
+            OLD="$(tr -d '\r\n' < research/poe2-assistance/latest.sha256)"
+          fi
+          if [ "$OLD" = "\${{ steps.upstream.outputs.sha256 }}" ]; then
+            echo "value=false" >> "$GITHUB_OUTPUT"
+            echo "The upstream archive is unchanged."
+          else
+            echo "value=true" >> "$GITHUB_OUTPUT"
+            echo "The upstream archive changed; starting inspection."
+          fi
+
+      - name: Extract and inspect binaries
+        if: steps.changed.outputs.value == 'true'
+        env:
+          PATH: \${{ runner.temp }}/dotnet-tools:\${{ env.PATH }}
+        run: |
+          python3 tools/assistance-inspector/analyze.py \
+            "$RUNNER_TEMP/assistance/assistant.zip" \
+            "$RUNNER_TEMP/assistance/manifest" \
+            "\${{ steps.upstream.outputs.commit }}"
+
+      - name: Publish concise report
+        if: steps.changed.outputs.value == 'true'
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add research/poe2-assistance/latest.md research/poe2-assistance/latest.sha256
+          if git diff --cached --quiet; then
+            echo "No report changes to publish."
+          else
+            git commit -m "Update POE-2-Assistance binary inspection"
+            git push
+          fi
