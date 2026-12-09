@@ -146,5 +146,6 @@ report += [
 ]
 Path("research/poe2-assistance").mkdir(parents=True, exist_ok=True)
 Path("research/poe2-assistance/latest.md").write_text("\n".join(report), encoding="utf-8")
-Path("research/poe2-assistance/latest.sha256").write_text(digest + "\n", encoding="ascii")
+analyzer_hash = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+Path("research/poe2-assistance/latest.sha256").write_text(digest + "\n" + analyzer_hash + "\n", encoding="ascii")
 print(f"Inspected {len(files)} files; valid PE binaries: {len(native_summaries)}; managed assemblies: {len(managed)}")
