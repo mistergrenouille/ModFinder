@@ -21,18 +21,18 @@ def run(args):
 
 report = [
     "# POE-2-Assistance binary inspection", "",
-    f"- Upstream commit: \`{upstream_commit}\`",
-    f"- Archive SHA-256: \`{digest}\`",
+    f"- Upstream commit: `{upstream_commit}`",
+    f"- Archive SHA-256: `{digest}`",
     f"- Archive size: {archive.stat().st_size:,} bytes",
     f"- Files extracted: {len(files)}",
     f"- DLL/EXE candidates: {len(assemblies)}", "",
-    "## Upstream manifest", "", " \`\`\`text".strip(),
+    "## Upstream manifest", "", " ```text".strip(),
     manifest.read_text(encoding="utf-8", errors="replace")[:12000].rstrip(),
-    "\`\`\`", "", "## Archive inventory", "",
+    "```", "", "## Archive inventory", "",
     "| File | Size (bytes) |", "|---|---:|"
 ]
 for p in files:
-    report.append(f"| \`{p.relative_to(extract).as_posix()}\` | {p.stat().st_size:,} |")
+    report.append(f"| `{p.relative_to(extract).as_posix()}` | {p.stat().st_size:,} |")
 
 managed, class_listing = [], []
 for assembly in assemblies:
@@ -47,14 +47,14 @@ for assembly in assemblies:
 
 report += ["", "## .NET / managed assembly assessment", ""]
 if not managed:
-    report.append("No DLL/EXE was successfully recognized by \`ilspycmd\` as a managed .NET assembly. The distribution may be native, packed, or use another format; this is not proof that no offsets are present.")
+    report.append("No DLL/EXE was successfully recognized by `ilspycmd` as a managed .NET assembly. The distribution may be native, packed, or use another format; this is not proof that no offsets are present.")
 else:
-    report.append(f"\`ilspycmd\` recognized **{len(managed)} managed assembly candidate(s)**:")
+    report.append(f"`ilspycmd` recognized **{len(managed)} managed assembly candidate(s)**:")
     for p in managed:
-        report.append(f"- \`{p.relative_to(extract).as_posix()}\`")
+        report.append(f"- `{p.relative_to(extract).as_posix()}`")
     report += ["", "### Type/class listings", ""]
     for p, listing in class_listing:
-        report += [f"#### \`{p.name}\`", "\`\`\`text", listing.rstrip()[:12000], "\`\`\`"]
+        report += [f"#### `{p.name}`", "```text", listing.rstrip()[:12000], "```"]
 
 terms = re.compile(r"(?i)\b(offset|pointer|pattern|signature|aob|memory|component|atlas|hideout|entity|address|struct|worldarea|poememory)\b|0x[0-9a-f]{2,}")
 matches = []
@@ -71,8 +71,8 @@ if matches:
     report.append(f"Showing {len(matches)} matching source lines (maximum 500):")
     report += ["", "| Decompiled file | Line | Match |", "|---|---:|---|"]
     for path, line_no, line in matches:
-        safe = line.replace("|", "\\|").replace("\`", "'")[:500]
-        report.append(f"| \`{path}\` | {line_no} | \`{safe}\` |")
+        safe = line.replace("|", "\\|").replace("`", "'")[:500]
+        report.append(f"| `{path}` | {line_no} | `{safe}` |")
 else:
     report.append("No matching source lines were found in successfully decompiled C# output.")
 report += [
