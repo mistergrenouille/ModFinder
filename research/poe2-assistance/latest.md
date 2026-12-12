@@ -1,15 +1,15 @@
 # POE-2-Assistance binary inspection
 
-- Upstream commit: \`1c940050672ee58674b47a8ae9f8a2c415a4bb9c\`
-- Archive SHA-256: \`13b5d417db61c3ce5f98729aee00d4a4d93690dbc5a135217c9b9cf88a2946a1\`
-- Archive size: 9,690,736 bytes
+- Upstream commit: \`13667ea94e467a9da1ce9c60337c58273b21b402\`
+- Archive SHA-256: \`8760bae047a7b8bbac5a6e5f422a75bc87cfef885e3e5ca7071e229582ab1b0d\`
+- Archive size: 9,700,692 bytes
 - Extracted files: 95
 - EXE/DLL candidates: 9
 
 ## Upstream manifest
 
 \`\`\`text
-﻿6.7
+﻿6.8
 updater_true
 min_updater_version=1.4
 
@@ -19,6 +19,17 @@ min_updater_version=1.4
 
 #--- LINE 9
 Changelog
+6.8
+--- OVERLAY ---
+  - FIXED skill cooldowns; correct keys are shown now
+
+--- EDITOR ---
+  - fixed NULL ATLAS FOG; removal of the ATLAS FOG works again like before
+    - added a tiny TINT to the FOG for 'style points'
+  - fixed a crash in ACT 5 with zoomout
+
+  ---> ALL CLIENT work with DX12
+
 6.7
 --- OVERLAY ---
   - UPDATED for 1.0 <3
@@ -377,13 +388,7 @@ MAX RUNTIME in Minutes added to the UI - leading limit if on!
     - this is the much much easier setup!
     - and we can use proper BUTTON NAMES
 
-    _CTRL_KEYS := { DpadUp, DpadDown, DpadLeft, DpadRight
-                  , Triangle, Circle, Cross, Square
-                  , ButtonA, ButtonB, ButtonX, ButtonY
-                  , L1, R1, L2, R2
-                  , LB, RB, LT, RT
-                  , L3, R3, LS, RS
-                  , Share, Back, Options, Start
+    _CTRL_KEYS := { DpadUp, DpadDown,
 \`\`\`
 
 ## Binary inventory
@@ -394,11 +399,11 @@ MAX RUNTIME in Minutes added to the UI - leading limit if on!
 | \`dependencies/ViGEmBusX/ViGEmWrapper.dll\` | 44,032 | \`9828b5e6c7a5c8e3\` | PE32 | x86 |
 | \`dependencies/ViGEmBusX/_virtualGamepadPoe2.exe\` | 669,184 | \`9f18e298b1b8d140\` | PE32+ | x64 |
 | \`dependencies/ViGEmBusX/virtualGamepadPoe2.exe\` | 686,080 | \`cff1a09cdaf01e35\` | PE32+ | x64 |
-| \`dependencies/ggpxeditor/GgpXeditUI.exe\` | 2,300,146 | \`0416c9d9577108dd\` | PE32+ | x64 |
+| \`dependencies/ggpxeditor/GgpXeditUI.exe\` | 2,325,746 | \`2620ae8f0731c005\` | PE32+ | x64 |
 | \`dependencies/ggpxeditor/oo2core.dll\` | 645,400 | \`4758c7901cbd68df\` | PE32+ | x64 |
-| \`dependencies/overlay/overlayapp.exe\` | 8,670,804 | \`942805cd36c5133c\` | PE32+ | x64 |
-| \`dependencies/tradebot/BuyBot.exe\` | 1,226,733 | \`620642e8c74eddd0\` | PE32+ | x64 |
-| \`main.exe\` | 3,073,024 | \`282e7e45d03ada67\` | PE32+ | x64 |
+| \`dependencies/overlay/overlayapp.exe\` | 8,670,804 | \`9940939b0e70cdc7\` | PE32+ | x64 |
+| \`dependencies/tradebot/BuyBot.exe\` | 1,222,637 | \`c374eb1a1ac90298\` | PE32+ | x64 |
+| \`main.exe\` | 3,073,024 | \`48f6a8dbeee373ad\` | PE32+ | x64 |
 
 ## Managed .NET assemblies
 
@@ -551,7 +556,7 @@ Class ProcessedByFody
 ### \`dependencies/ggpxeditor/GgpXeditUI.exe\`
 - Type: PE32+, machine: x64, image base: \`0x140000000\`
 - Entry point RVA: \`0x11AD0\`
-- Sections: 6, imported DLLs: 12, extracted strings: 25285
+- Sections: 6, imported DLLs: 12, extracted strings: 25771
 
 **Sections and entropy**
 
@@ -559,7 +564,7 @@ Class ProcessedByFody
 |---|---:|---:|---:|
 | \`.text\` | 90,780 | 91,136 | 6.35 |
 | \`.rdata\` | 48,414 | 48,640 | 4.84 |
-| \`.data\` | 6,200 | 2,560 | 2.39 |
+| \`.data\` | 6,200 | 2,560 | 2.40 |
 | \`.pdata\` | 5,148 | 5,632 | 4.85 |
 | \`.reloc\` | 824 | 1,024 | 4.81 |
 | \`.rsrc\` | 1,460 | 1,536 | 4.22 |
@@ -608,9 +613,9 @@ Class ProcessedByFody
 - \`GetCurrentProcessId\`
 - \`  <assemblyIdentity version="1.0.0.0" name="MyApplication.app"/>\`
 - \`<Module>\`
-- \`<Module>{22227E14-F77B-4A50-AD6A-D404E361BA54}\`
-- \`<Module>{ce8dc9d4-1fbf-4dd4-9c13-42e4a7d607b5}\`
-- \`j0VOqKc1UuymK0X0c1C\`
+- \`<Module>{EE327E95-1AB5-415E-9ABE-1B50B51D4FA9}\`
+- \`<Module>{14a89aa4-1d35-4926-b12c-9b507091470d}\`
+- \`WaOBnoGtdt0hqWb1pEA\`
 - \`InitializeComponent\`
 - \`Deconstruct\`
 - \`System.Windows.Markup.IComponentConnector.Connect\`
@@ -623,11 +628,8 @@ Class ProcessedByFody
 - \`System.ComponentModel.TypeConverter\`
 - \`PtrToStructure\`
 - \`StructureToPtr\`
-- \`mRHxBAyAoB\`
+- \`sH0XACAAye\`
 - \`ReadOnlyMemory`1\`
-- \`wVkoZAoB2O\`
-- \`E4OnLkB0x0b4qdXIwET\`
-- \`rGekaoBEqh0b3lVml8j\`
 - \`TextPointer\`
 - \`MemoryStream\`
 - \`get_MetadataToken\`
@@ -646,6 +648,7 @@ Class ProcessedByFody
 - \`ProcessModuleCollection\`
 - \`get_BaseAddress\`
 - \`GetFunctionPointerForDelegate\`
+- \`OIM5wb9fbH10X680Moh\`
 - \`get_ModuleName\`
 - \`lpAddress\`
 - \`dwProcessId\`
@@ -732,7 +735,9 @@ Class ProcessedByFody
 - \`AssemblyMetadataAttribute\`
 - \`get_BaseAddress\`
 - \`set_BaseAddress\`
-- (truncated; 2364 additional matching strings omitted)
+- \`ILibrary for Content.ggpk of game PathOfExile with LibGGPK3 and LibBundle3\`
+- \`ReadOnlyMemory`1\`
+- (truncated; 2376 additional matching strings omitted)
 ### \`dependencies/ggpxeditor/oo2core.dll\`
 - Type: PE32+, machine: x64, image base: \`0x180000000\`
 - Entry point RVA: \`0x825B4\`
@@ -795,7 +800,7 @@ Class ProcessedByFody
 ### \`dependencies/overlay/overlayapp.exe\`
 - Type: PE32+, machine: x64, image base: \`0x140000000\`
 - Entry point RVA: \`0x11AD0\`
-- Sections: 6, imported DLLs: 12, extracted strings: 85184
+- Sections: 6, imported DLLs: 12, extracted strings: 85222
 
 **Sections and entropy**
 
@@ -803,10 +808,10 @@ Class ProcessedByFody
 |---|---:|---:|---:|
 | \`.text\` | 90,780 | 91,136 | 6.35 |
 | \`.rdata\` | 48,414 | 48,640 | 4.84 |
-| \`.data\` | 6,200 | 2,560 | 2.39 |
+| \`.data\` | 6,200 | 2,560 | 2.40 |
 | \`.pdata\` | 5,148 | 5,632 | 4.85 |
 | \`.reloc\` | 824 | 1,024 | 4.81 |
-| \`.rsrc\` | 1,508 | 1,536 | 4.24 |
+| \`.rsrc\` | 1,508 | 1,536 | 4.26 |
 
 **Imports of interest**
 
@@ -870,8 +875,10 @@ Class ProcessedByFody
 - \`PoeMemory\`
 - \`AtlasNodePattern\`
 - \`AtlasSettings\`
-- \`<Module>{6A34368A-3A9F-4535-9EF0-04DE080575BE}\`
-- \`<Module>{4d551b20-ff2c-4b2b-9798-37954c4a46db}\`
+- \`<Module>{C19F9CE5-1EE1-4BE5-8085-DD3A4E7B30A2}\`
+- \`<Module>{4ce0e9b0-0d85-42f2-9207-77ffcf80d69f}\`
+- \`NyGP2cBn1CO0x80dEPKW\`
+- \`SD0saOB6VQxSdIvR5alH\`
 - \`get_entityCount\`
 - \`get_remoteOffsetsSynced\`
 - \`entityCount\`
@@ -942,6 +949,7 @@ Class ProcessedByFody
 - \`FileRootPattern\`
 - \`AreaChangeCounterPattern\`
 - \`AreaChangeCounterPattern2\`
+- \`MawIaoBwKyZJyKQ440ek\`
 - \`EntityDot\`
 - \`EntityCategory\`
 - \`Deconstruct\`
@@ -973,14 +981,11 @@ Class ProcessedByFody
 - \`AtlasOffX\`
 - \`AtlasOffY\`
 - \`AtlasScaleCorrectionX\`
-- \`AtlasShearX\`
-- \`AtlasShearY\`
-- \`AtlasPersX\`
-- (truncated; 5847 additional matching strings omitted)
+- (truncated; 5848 additional matching strings omitted)
 ### \`dependencies/tradebot/BuyBot.exe\`
 - Type: PE32+, machine: x64, image base: \`0x140000000\`
 - Entry point RVA: \`0x11AD0\`
-- Sections: 6, imported DLLs: 12, extracted strings: 11271
+- Sections: 6, imported DLLs: 12, extracted strings: 11306
 
 **Sections and entropy**
 
@@ -1038,8 +1043,9 @@ Class ProcessedByFody
 - \`  <assemblyIdentity version="1.0.0.0" name="MyApplication.app"/>\`
 - \`<Module>\`
 - \`<GoToHideoutAsync>d__63\`
-- \`<Module>{8E0A929F-6304-4DD9-928E-17F484E8081B}\`
-- \`<Module>{f39da2d4-4411-403d-8e3f-bf8318403545}\`
+- \`<Module>{B22A4C88-C86C-45A8-BDC4-F69C0ABA83FE}\`
+- \`OX1mUuOScCZAob2h4c7\`
+- \`<Module>{ed924d30-9da3-4dea-b26d-97b2d8d10f7a}\`
 - \`InitializeComponent\`
 - \`get_BackToHideout\`
 - \`set_BackToHideout\`
@@ -1071,8 +1077,8 @@ Class ProcessedByFody
 - \`ProcessModuleCollection\`
 - \`get_BaseAddress\`
 - \`GetFunctionPointerForDelegate\`
-- \`ztxNcLCqTO3s7dAobjo\`
 - \`get_ModuleName\`
+- \`gxUdaOBVuJe2vrtAuCN\`
 - \`lpAddress\`
 - \`dwProcessId\`
 - \`lpBaseAddress\`
@@ -1160,12 +1166,11 @@ Class ProcessedByFody
 - \`get_SignatureMasks\`
 - \`set_SignatureMasks\`
 - \`_signatureMasks\`
-- \`MemoryExtensions\`
-- (truncated; 56 additional matching strings omitted)
+- (truncated; 57 additional matching strings omitted)
 ### \`main.exe\`
 - Type: PE32+, machine: x64, image base: \`0x140000000\`
 - Entry point RVA: \`0xC86C4\`
-- Sections: 5, imported DLLs: 16, extracted strings: 14135
+- Sections: 5, imported DLLs: 16, extracted strings: 14060
 
 **Sections and entropy**
 
