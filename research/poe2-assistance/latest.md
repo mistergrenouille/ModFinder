@@ -1,15 +1,15 @@
 # POE-2-Assistance binary inspection
 
-- Upstream commit: \`13667ea94e467a9da1ce9c60337c58273b21b402\`
-- Archive SHA-256: \`8760bae047a7b8bbac5a6e5f422a75bc87cfef885e3e5ca7071e229582ab1b0d\`
-- Archive size: 9,700,692 bytes
+- Upstream commit: \`c131f5c3de15aa4aefd530678ec6995553eef8ba\`
+- Archive SHA-256: \`6433835f31606332b224f7168a5fce94d291037c32debfa647d0878338be278c\`
+- Archive size: 9,762,820 bytes
 - Extracted files: 95
 - EXE/DLL candidates: 9
 
 ## Upstream manifest
 
 \`\`\`text
-﻿6.8
+﻿6.9
 updater_true
 min_updater_version=1.4
 
@@ -19,6 +19,10 @@ min_updater_version=1.4
 
 #--- LINE 9
 Changelog
+6.9
+  - VULKAN supported
+  - A LOT MORE ^^
+
 6.8
 --- OVERLAY ---
   - FIXED skill cooldowns; correct keys are shown now
@@ -386,9 +390,7 @@ MAX RUNTIME in Minutes added to the UI - leading limit if on!
     - the controller KEY-Presses now work fully on their own
     - BUT we need 'HidHide'
     - this is the much much easier setup!
-    - and we can use proper BUTTON NAMES
-
-    _CTRL_KEYS := { DpadUp, DpadDown,
+    - and we can use proper BUTTON N
 \`\`\`
 
 ## Binary inventory
@@ -398,12 +400,12 @@ MAX RUNTIME in Minutes added to the UI - leading limit if on!
 | \`cports.exe\` | 195,280 | \`a82c70fe52f0142b\` | PE32+ | x64 |
 | \`dependencies/ViGEmBusX/ViGEmWrapper.dll\` | 44,032 | \`9828b5e6c7a5c8e3\` | PE32 | x86 |
 | \`dependencies/ViGEmBusX/_virtualGamepadPoe2.exe\` | 669,184 | \`9f18e298b1b8d140\` | PE32+ | x64 |
-| \`dependencies/ViGEmBusX/virtualGamepadPoe2.exe\` | 686,080 | \`cff1a09cdaf01e35\` | PE32+ | x64 |
-| \`dependencies/ggpxeditor/GgpXeditUI.exe\` | 2,325,746 | \`2620ae8f0731c005\` | PE32+ | x64 |
+| \`dependencies/ViGEmBusX/virtualGamepadPoe2.exe\` | 686,592 | \`06fcbc1eac9fb3b7\` | PE32+ | x64 |
+| \`dependencies/ggpxeditor/GgpXeditUI.exe\` | 2,548,978 | \`b5157d43ee7ea67a\` | PE32+ | x64 |
 | \`dependencies/ggpxeditor/oo2core.dll\` | 645,400 | \`4758c7901cbd68df\` | PE32+ | x64 |
-| \`dependencies/overlay/overlayapp.exe\` | 8,670,804 | \`9940939b0e70cdc7\` | PE32+ | x64 |
-| \`dependencies/tradebot/BuyBot.exe\` | 1,222,637 | \`c374eb1a1ac90298\` | PE32+ | x64 |
-| \`main.exe\` | 3,073,024 | \`48f6a8dbeee373ad\` | PE32+ | x64 |
+| \`dependencies/overlay/overlayapp.exe\` | 8,695,380 | \`d3f1bbb3f9bcb936\` | PE32+ | x64 |
+| \`dependencies/tradebot/BuyBot.exe\` | 1,222,637 | \`32dbe25ad2d3b163\` | PE32+ | x64 |
+| \`main.exe\` | 3,073,024 | \`8ae13152beac2714\` | PE32+ | x64 |
 
 ## Managed .NET assemblies
 
@@ -530,15 +532,15 @@ Class ProcessedByFody
 - **Packing/compression clue:** at least one section has entropy above 7.2 bits/byte. This is only a heuristic, not proof of packing.
 ### \`dependencies/ViGEmBusX/virtualGamepadPoe2.exe\`
 - Type: PE32+, machine: x64, image base: \`0x140000000\`
-- Entry point RVA: \`0x16FFF0\`
-- Sections: 3, imported DLLs: 14, extracted strings: 2055
+- Entry point RVA: \`0x16F1E0\`
+- Sections: 3, imported DLLs: 14, extracted strings: 2071
 
 **Sections and entropy**
 
 | Section | Virtual size | Raw size | Shannon entropy (bits) |
 |---|---:|---:|---:|
-| \`UPX0\` | 1,044,480 | 0 | 0.00 |
-| \`UPX1\` | 462,848 | 461,824 | 8.00 |
+| \`UPX0\` | 1,040,384 | 0 | 0.00 |
+| \`UPX1\` | 462,848 | 462,336 | 8.00 |
 | \`.rsrc\` | 225,280 | 223,232 | 3.33 |
 
 **Imports of interest**
@@ -556,7 +558,7 @@ Class ProcessedByFody
 ### \`dependencies/ggpxeditor/GgpXeditUI.exe\`
 - Type: PE32+, machine: x64, image base: \`0x140000000\`
 - Entry point RVA: \`0x11AD0\`
-- Sections: 6, imported DLLs: 12, extracted strings: 25771
+- Sections: 6, imported DLLs: 12, extracted strings: 29867
 
 **Sections and entropy**
 
@@ -613,9 +615,9 @@ Class ProcessedByFody
 - \`GetCurrentProcessId\`
 - \`  <assemblyIdentity version="1.0.0.0" name="MyApplication.app"/>\`
 - \`<Module>\`
-- \`<Module>{EE327E95-1AB5-415E-9ABE-1B50B51D4FA9}\`
-- \`<Module>{14a89aa4-1d35-4926-b12c-9b507091470d}\`
-- \`WaOBnoGtdt0hqWb1pEA\`
+- \`<Module>{890364EB-B921-4CAF-908A-4B0B914FE49F}\`
+- \`<Module>{6c76fa53-388b-4a73-9277-d34036e3e0ad}\`
+- \`AZ6jvcIC0XD9aPOaqwt\`
 - \`InitializeComponent\`
 - \`Deconstruct\`
 - \`System.Windows.Markup.IComponentConnector.Connect\`
@@ -626,9 +628,8 @@ Class ProcessedByFody
 - \`get_LauncherProcessId\`
 - \`LauncherProcessId\`
 - \`System.ComponentModel.TypeConverter\`
-- \`PtrToStructure\`
 - \`StructureToPtr\`
-- \`sH0XACAAye\`
+- \`PtrToStructure\`
 - \`ReadOnlyMemory`1\`
 - \`TextPointer\`
 - \`MemoryStream\`
@@ -648,7 +649,6 @@ Class ProcessedByFody
 - \`ProcessModuleCollection\`
 - \`get_BaseAddress\`
 - \`GetFunctionPointerForDelegate\`
-- \`OIM5wb9fbH10X680Moh\`
 - \`get_ModuleName\`
 - \`lpAddress\`
 - \`dwProcessId\`
@@ -737,7 +737,9 @@ Class ProcessedByFody
 - \`set_BaseAddress\`
 - \`ILibrary for Content.ggpk of game PathOfExile with LibGGPK3 and LibBundle3\`
 - \`ReadOnlyMemory`1\`
-- (truncated; 2376 additional matching strings omitted)
+- \`<Module>\`
+- \`<offset>P\`
+- (truncated; 2552 additional matching strings omitted)
 ### \`dependencies/ggpxeditor/oo2core.dll\`
 - Type: PE32+, machine: x64, image base: \`0x180000000\`
 - Entry point RVA: \`0x825B4\`
@@ -800,7 +802,7 @@ Class ProcessedByFody
 ### \`dependencies/overlay/overlayapp.exe\`
 - Type: PE32+, machine: x64, image base: \`0x140000000\`
 - Entry point RVA: \`0x11AD0\`
-- Sections: 6, imported DLLs: 12, extracted strings: 85222
+- Sections: 6, imported DLLs: 12, extracted strings: 84825
 
 **Sections and entropy**
 
@@ -808,7 +810,7 @@ Class ProcessedByFody
 |---|---:|---:|---:|
 | \`.text\` | 90,780 | 91,136 | 6.35 |
 | \`.rdata\` | 48,414 | 48,640 | 4.84 |
-| \`.data\` | 6,200 | 2,560 | 2.40 |
+| \`.data\` | 6,200 | 2,560 | 2.39 |
 | \`.pdata\` | 5,148 | 5,632 | 4.85 |
 | \`.reloc\` | 824 | 1,024 | 4.81 |
 | \`.rsrc\` | 1,508 | 1,536 | 4.26 |
@@ -875,10 +877,11 @@ Class ProcessedByFody
 - \`PoeMemory\`
 - \`AtlasNodePattern\`
 - \`AtlasSettings\`
-- \`<Module>{C19F9CE5-1EE1-4BE5-8085-DD3A4E7B30A2}\`
-- \`<Module>{4ce0e9b0-0d85-42f2-9207-77ffcf80d69f}\`
-- \`NyGP2cBn1CO0x80dEPKW\`
-- \`SD0saOB6VQxSdIvR5alH\`
+- \`<Module>{9E1DAFE7-CD21-467B-BF94-EB2E222BEFB5}\`
+- \`<Module>{da8e2a43-d080-4dd4-9a7b-8efd2bb2809a}\`
+- \`gVoCJio0xB1ceLP5H0d\`
+- \`C0x89dAASapKi6TJ7waK\`
+- \`VV7woZAOb2fhFOQU0s7k\`
 - \`get_entityCount\`
 - \`get_remoteOffsetsSynced\`
 - \`entityCount\`
@@ -949,7 +952,6 @@ Class ProcessedByFody
 - \`FileRootPattern\`
 - \`AreaChangeCounterPattern\`
 - \`AreaChangeCounterPattern2\`
-- \`MawIaoBwKyZJyKQ440ek\`
 - \`EntityDot\`
 - \`EntityCategory\`
 - \`Deconstruct\`
@@ -981,11 +983,11 @@ Class ProcessedByFody
 - \`AtlasOffX\`
 - \`AtlasOffY\`
 - \`AtlasScaleCorrectionX\`
-- (truncated; 5848 additional matching strings omitted)
+- (truncated; 5851 additional matching strings omitted)
 ### \`dependencies/tradebot/BuyBot.exe\`
 - Type: PE32+, machine: x64, image base: \`0x140000000\`
 - Entry point RVA: \`0x11AD0\`
-- Sections: 6, imported DLLs: 12, extracted strings: 11306
+- Sections: 6, imported DLLs: 12, extracted strings: 11297
 
 **Sections and entropy**
 
@@ -993,7 +995,7 @@ Class ProcessedByFody
 |---|---:|---:|---:|
 | \`.text\` | 90,780 | 91,136 | 6.35 |
 | \`.rdata\` | 48,414 | 48,640 | 4.84 |
-| \`.data\` | 6,200 | 2,560 | 2.39 |
+| \`.data\` | 6,200 | 2,560 | 2.38 |
 | \`.pdata\` | 5,148 | 5,632 | 4.85 |
 | \`.reloc\` | 824 | 1,024 | 4.81 |
 | \`.rsrc\` | 1,420 | 1,536 | 4.11 |
@@ -1043,9 +1045,8 @@ Class ProcessedByFody
 - \`  <assemblyIdentity version="1.0.0.0" name="MyApplication.app"/>\`
 - \`<Module>\`
 - \`<GoToHideoutAsync>d__63\`
-- \`<Module>{B22A4C88-C86C-45A8-BDC4-F69C0ABA83FE}\`
-- \`OX1mUuOScCZAob2h4c7\`
-- \`<Module>{ed924d30-9da3-4dea-b26d-97b2d8d10f7a}\`
+- \`<Module>{ED1BB9FF-1F2C-4E7F-BF78-A3A851198B6A}\`
+- \`<Module>{a1ee6264-5ebe-4546-95d0-3fc31f08a514}\`
 - \`InitializeComponent\`
 - \`get_BackToHideout\`
 - \`set_BackToHideout\`
@@ -1078,7 +1079,6 @@ Class ProcessedByFody
 - \`get_BaseAddress\`
 - \`GetFunctionPointerForDelegate\`
 - \`get_ModuleName\`
-- \`gxUdaOBVuJe2vrtAuCN\`
 - \`lpAddress\`
 - \`dwProcessId\`
 - \`lpBaseAddress\`
@@ -1166,11 +1166,13 @@ Class ProcessedByFody
 - \`get_SignatureMasks\`
 - \`set_SignatureMasks\`
 - \`_signatureMasks\`
-- (truncated; 57 additional matching strings omitted)
+- \`MemoryExtensions\`
+- \`get_SignaturePatterns\`
+- (truncated; 55 additional matching strings omitted)
 ### \`main.exe\`
 - Type: PE32+, machine: x64, image base: \`0x140000000\`
 - Entry point RVA: \`0xC86C4\`
-- Sections: 5, imported DLLs: 16, extracted strings: 14060
+- Sections: 5, imported DLLs: 16, extracted strings: 14098
 
 **Sections and entropy**
 
