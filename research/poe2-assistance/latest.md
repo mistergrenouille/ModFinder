@@ -1,15 +1,15 @@
 # POE-2-Assistance binary inspection
 
-- Upstream commit: \`eeb2bc11071f8bed24fe4f72f7d4db394734f7bd\`
-- Archive SHA-256: \`65dc1bd031c503ce8c291976470d8366e72d2fe65b20cfab10661df4e5a464bb\`
-- Archive size: 9,818,608 bytes
+- Upstream commit: \`bfc7c11a43c615065114f05835d9dcd658a763e8\`
+- Archive SHA-256: \`23f7b2c063b72d09771f2d5ac31c35fe71f920f350c3a7c73ff186c88bb6b169\`
+- Archive size: 9,870,025 bytes
 - Extracted files: 95
 - EXE/DLL candidates: 9
 
 ## Upstream manifest
 
 \`\`\`text
-﻿7.3
+﻿7.5
 updater_true
 min_updater_version=1.4
 
@@ -19,6 +19,21 @@ min_updater_version=1.4
 
 #--- LINE 9
 Changelog
+7.5
+  - BUG FIX ^^
+
+7.4
+  - OVERLAY
+    - added RUNE STONES to FORCE SHOW
+    - setup the minimum amount to get ALERTED or DRAW them differently
+
+  - LUA ENGINE
+    - added WORLD.FRIENDS so friendly UNITS can be taken into scripting
+
+  - ATLAS MIRROR
+    - the current MIRROR is saved for the character
+    - you can discard it when issues occur
+
 7.3
   - OVERLAY RANGE increase
   - OVERLAY remembers now seen things
@@ -388,16 +403,7 @@ MAX RUNTIME in Minutes added to the UI - leading limit if on!
     - added full POE1 support <3
       - GAMEPAD support as well!
     - added per zone EXPERIENCE tracker
-      - can be displayed above the experience bar in-game
-    - added TOAST alert feature on FORCE SHOW
-      - get a visual TOAST when your favorite beast shows up for example
-    - added PRELOAD feature
-      - POE + POE2 <3
-
-  - EDITOR
-    - removed remote backup
-    - removed basic restore
-    - official GGG restore is superior and seems to work flawlessly for everyone
+      - can be displayed above th
 \`\`\`
 
 ## Binary inventory
@@ -408,11 +414,11 @@ MAX RUNTIME in Minutes added to the UI - leading limit if on!
 | \`dependencies/ViGEmBusX/ViGEmWrapper.dll\` | 44,032 | \`9828b5e6c7a5c8e3\` | PE32 | x86 |
 | \`dependencies/ViGEmBusX/_virtualGamepadPoe2.exe\` | 669,184 | \`9f18e298b1b8d140\` | PE32+ | x64 |
 | \`dependencies/ViGEmBusX/virtualGamepadPoe2.exe\` | 686,592 | \`06fcbc1eac9fb3b7\` | PE32+ | x64 |
-| \`dependencies/ggpxeditor/GgpXeditUI.exe\` | 2,544,882 | \`7383cff37cdfd918\` | PE32+ | x64 |
+| \`dependencies/ggpxeditor/GgpXeditUI.exe\` | 2,548,978 | \`66ac09d1fb75dfd1\` | PE32+ | x64 |
 | \`dependencies/ggpxeditor/oo2core.dll\` | 645,400 | \`4758c7901cbd68df\` | PE32+ | x64 |
-| \`dependencies/overlay/overlayapp.exe\` | 8,806,996 | \`b12905b87984614c\` | PE32+ | x64 |
-| \`dependencies/tradebot/BuyBot.exe\` | 1,222,637 | \`5004283d72b9ace0\` | PE32+ | x64 |
-| \`main.exe\` | 3,073,024 | \`7ff2f064f05249e0\` | PE32+ | x64 |
+| \`dependencies/overlay/overlayapp.exe\` | 8,898,644 | \`eb631e143ce9dcc3\` | PE32+ | x64 |
+| \`dependencies/tradebot/BuyBot.exe\` | 1,226,733 | \`3feb8e1399e2a028\` | PE32+ | x64 |
+| \`main.exe\` | 3,073,024 | \`6286ac788ba9d03f\` | PE32+ | x64 |
 
 ## Managed .NET assemblies
 
@@ -565,7 +571,7 @@ Class ProcessedByFody
 ### \`dependencies/ggpxeditor/GgpXeditUI.exe\`
 - Type: PE32+, machine: x64, image base: \`0x140000000\`
 - Entry point RVA: \`0x11AD0\`
-- Sections: 6, imported DLLs: 12, extracted strings: 29954
+- Sections: 6, imported DLLs: 12, extracted strings: 29900
 
 **Sections and entropy**
 
@@ -573,7 +579,7 @@ Class ProcessedByFody
 |---|---:|---:|---:|
 | \`.text\` | 90,780 | 91,136 | 6.35 |
 | \`.rdata\` | 48,414 | 48,640 | 4.84 |
-| \`.data\` | 6,200 | 2,560 | 2.40 |
+| \`.data\` | 6,200 | 2,560 | 2.39 |
 | \`.pdata\` | 5,148 | 5,632 | 4.85 |
 | \`.reloc\` | 824 | 1,024 | 4.81 |
 | \`.rsrc\` | 1,460 | 1,536 | 4.22 |
@@ -622,8 +628,9 @@ Class ProcessedByFody
 - \`GetCurrentProcessId\`
 - \`  <assemblyIdentity version="1.0.0.0" name="MyApplication.app"/>\`
 - \`<Module>\`
-- \`<Module>{834C3952-0DD2-4401-8AE3-9FE251BF736C}\`
-- \`<Module>{8fef75d8-e6bc-4e57-958c-6db2a29ddbb0}\`
+- \`<Module>{5DDDC532-0ECF-40A8-B7B5-65E5A7EA14F7}\`
+- \`<Module>{32667c9b-ffd3-41e6-897f-420eb084b3e9}\`
+- \`uicCjHpc5XaoBRy0vsJ\`
 - \`InitializeComponent\`
 - \`Deconstruct\`
 - \`System.Windows.Markup.IComponentConnector.Connect\`
@@ -637,9 +644,8 @@ Class ProcessedByFody
 - \`StructureToPtr\`
 - \`PtrToStructure\`
 - \`ReadOnlyMemory`1\`
-- \`XtYkUs0laObiyDDrEkj\`
+- \`FgDP1v7SGaOBt5lc4Ev\`
 - \`TextPointer\`
-- \`FIrMLwAObn\`
 - \`MemoryStream\`
 - \`get_MetadataToken\`
 - \`get_Module\`
@@ -665,6 +671,7 @@ Class ProcessedByFody
 - \`GetRuntimeTypeHandleFromMetadataToken\`
 - \`GetRuntimeFieldHandleFromMetadataToken\`
 - \`PropertyMetadata\`
+- \`SrAOBOwVOF\`
 - \`LoadComponent\`
 - \`OverrideMetadata\`
 - \`get_MainModule\`
@@ -745,8 +752,7 @@ Class ProcessedByFody
 - \`set_BaseAddress\`
 - \`ILibrary for Content.ggpk of game PathOfExile with LibGGPK3 and LibBundle3\`
 - \`ReadOnlyMemory`1\`
-- \`<Module>\`
-- (truncated; 2553 additional matching strings omitted)
+- (truncated; 2554 additional matching strings omitted)
 ### \`dependencies/ggpxeditor/oo2core.dll\`
 - Type: PE32+, machine: x64, image base: \`0x180000000\`
 - Entry point RVA: \`0x825B4\`
@@ -809,7 +815,7 @@ Class ProcessedByFody
 ### \`dependencies/overlay/overlayapp.exe\`
 - Type: PE32+, machine: x64, image base: \`0x140000000\`
 - Entry point RVA: \`0x11AD0\`
-- Sections: 6, imported DLLs: 12, extracted strings: 86263
+- Sections: 6, imported DLLs: 12, extracted strings: 86296
 
 **Sections and entropy**
 
@@ -820,7 +826,7 @@ Class ProcessedByFody
 | \`.data\` | 6,200 | 2,560 | 2.40 |
 | \`.pdata\` | 5,148 | 5,632 | 4.85 |
 | \`.reloc\` | 824 | 1,024 | 4.81 |
-| \`.rsrc\` | 1,508 | 1,536 | 4.25 |
+| \`.rsrc\` | 1,508 | 1,536 | 4.26 |
 
 **Imports of interest**
 
@@ -878,15 +884,19 @@ Class ProcessedByFody
 - \`AtlasMirrorView\`
 - \`AtlasRouteView\`
 - \`AtlasMirrorNode\`
+- \`AtlasMirrorStore\`
+- \`AtlasMirrorFile\`
+- \`AtlasMirrorFileNode\`
 - \`EntityFilters\`
 - \`LandmarkPattern\`
 - \`LandmarkPatterns\`
 - \`PoeMemory\`
 - \`AtlasNodePattern\`
 - \`AtlasSettings\`
-- \`<Module>{627F1241-301E-4CB4-8CFB-153EF41CD84B}\`
-- \`<Module>{f7992e2b-32cd-4a8b-bcf3-55eb6a24e227}\`
-- \`swWeJyAdxlEem5c8tAOb\`
+- \`<Module>{921AAF31-F77F-42AF-A09A-7FF4C56787A2}\`
+- \`<Module>{c2b595a4-0c5a-45d0-9f3e-102f534fc01e}\`
+- \`VU85dswguAoBa6FSxK2\`
+- \`Su16Or7bzAOBFPtdV8Ab\`
 - \`get_entityCount\`
 - \`get_remoteOffsetsSynced\`
 - \`entityCount\`
@@ -929,6 +939,7 @@ Class ProcessedByFody
 - \`<xpHudOffsetY>j__TPar\`
 - \`<groundUniqueOffsetX>j__TPar\`
 - \`<groundUniqueOffsetY>j__TPar\`
+- \`vSNd0X7F9BrgsNM0XkxS\`
 - \`get_atlasNodePatterns\`
 - \`get_drawOffsetX\`
 - \`get_drawOffsetY\`
@@ -985,16 +996,11 @@ Class ProcessedByFody
 - \`GroundUniqueOffsetY\`
 - \`AtlasDraw\`
 - \`AtlasScale\`
-- \`AtlasScaleY\`
-- \`AtlasOffX\`
-- \`AtlasOffY\`
-- \`AtlasScaleCorrectionX\`
-- \`AtlasShearX\`
-- (truncated; 5859 additional matching strings omitted)
+- (truncated; 5862 additional matching strings omitted)
 ### \`dependencies/tradebot/BuyBot.exe\`
 - Type: PE32+, machine: x64, image base: \`0x140000000\`
 - Entry point RVA: \`0x11AD0\`
-- Sections: 6, imported DLLs: 12, extracted strings: 11252
+- Sections: 6, imported DLLs: 12, extracted strings: 11321
 
 **Sections and entropy**
 
@@ -1052,13 +1058,12 @@ Class ProcessedByFody
 - \`  <assemblyIdentity version="1.0.0.0" name="MyApplication.app"/>\`
 - \`<Module>\`
 - \`<GoToHideoutAsync>d__63\`
-- \`<Module>{E167B10C-9CBA-4DA5-81A7-167481F54EAD}\`
-- \`<Module>{489da5ff-e475-4207-891a-d099fdc08cf7}\`
+- \`<Module>{ACD6433A-8662-4CBC-9A69-A0C9FBC3DDE8}\`
+- \`<Module>{6f2fdaaa-2e03-4c74-b2c1-981220da5963}\`
 - \`InitializeComponent\`
 - \`get_BackToHideout\`
 - \`set_BackToHideout\`
 - \`BackToHideout\`
-- \`cdwX0x9a3\`
 - \`get_OffsetX\`
 - \`set_OffsetX\`
 - \`get_OffsetY\`
@@ -1093,6 +1098,7 @@ Class ProcessedByFody
 - \`offset\`
 - \`GetRuntimeTypeHandleFromMetadataToken\`
 - \`GetRuntimeFieldHandleFromMetadataToken\`
+- \`Hdq1JHDAOB\`
 - \`LoadComponent\`
 - \`get_MainModule\`
 - \`System.ComponentModel\`
@@ -1179,7 +1185,7 @@ Class ProcessedByFody
 ### \`main.exe\`
 - Type: PE32+, machine: x64, image base: \`0x140000000\`
 - Entry point RVA: \`0xC86C4\`
-- Sections: 5, imported DLLs: 16, extracted strings: 14089
+- Sections: 5, imported DLLs: 16, extracted strings: 14098
 
 **Sections and entropy**
 
