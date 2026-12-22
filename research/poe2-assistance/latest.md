@@ -1,15 +1,15 @@
 # POE-2-Assistance binary inspection
 
-- Upstream commit: \`e90f205e8f469781c433cdc66614d6013bf6f6c9\`
-- Archive SHA-256: \`03230b6f79c7695bebcfb3c8841ed9dcbf063d73950b26a8ed27239bea5993cc\`
-- Archive size: 10,238,364 bytes
+- Upstream commit: \`97f7966978dcb83866d951ab68d3a1bbf890de04\`
+- Archive SHA-256: \`3a359dcb030cfa7af6a3fd1f650783ee33579d8171f7adfb21f345fe40b58db8\`
+- Archive size: 10,295,786 bytes
 - Extracted files: 95
 - EXE/DLL candidates: 9
 
 ## Upstream manifest
 
 \`\`\`text
-﻿8.4
+﻿8.5
 updater_true
 min_updater_version=1.4
 
@@ -19,6 +19,33 @@ min_updater_version=1.4
 
 #--- LINE 9
 Changelog
+8.5
+  --- ATLAS MIRROR ---
+  
+  - NEW: a white frame shows the part of the Atlas you see in the game right now. It moves and zooms with you.
+  - NEW: "follow" moves the mirror along when you move the Atlas in the game. Your zoom in the mirror stays the same.
+  - NEW: switches for both under mirror settings > my view. Both are on by default.
+  - NEW: The Last Bastion has its own big icon and name.
+  - NEW: Ruins of Kingsmarch has its own big icon and name.
+  - NEW: castles have a castle icon and their name.
+  - NEW: Frozen Lake and The Sanguar Sanctuary have a bat icon and their name.
+  - NEW: Recruitment Outposts are a small shield with crossed swords.
+  - NEW: a gold edge on the shield = Veteran troop.
+  - NEW: a gold edge with a glow and a star = Elite troop.
+  - NEW: all new icons are explained in the legend below the map.
+  - CHANGED: the mirror is now turned to -45°, the real angle of the Atlas in the game.
+  - CHANGED: Recruitment Outposts no longer show their name when you zoom in. Hover one to see its troop.
+  - CHANGED: an outpost you already used is a plain dot.
+  
+  Good to know:
+  - The frame is wider at the top because the game shows the Atlas tilted.
+  - Zoomed far out, some castle names are hidden so they do not cover each other.
+
+  - NEW: a "targets" tab: Elite and Veteran outposts, castles and Citadels you have not done yet.
+  - NEW: each target shows how many maps you must run to get there. Click it to jump to it on the mirror.
+  - NEW: four switches choose what the list shows.
+  - CHANGED: the tab "hideout rewards" is now called "hideouts".
+
 8.4
   - added the option to ZONE INFO to display only the part your are in
   - added a SUMMARY listing to the RUNE STONES
@@ -346,58 +373,7 @@ OTHER ADDITIONS
 
 
 4.3
-  - OVERLAY
-    - fixed LEGION monsters to be hidden before activation
-    - <3 ; thanks for the feedback!
-
-  - generally some minor UI fixes and wording corrections
-
-4.2
-
--- OVERLAY
-Dashboard UI Update — Tabs & Cleaner Lists
-
-Now split into tabs: Entities · Navmesh · Toast Settings — no more one endless scroll
-Each entry is a single row instead of a bulky 3-line block — on/off, color, shape, size, opacity, sound alert + range, and toast!
-You can now edit a rule's path directly — click it, type, done (saves instantly)
-Force Hide now has Entities · Navmesh tabs too.
-Force Show now has filter options by TEXT and SHAPES + slightly more ONE-LINER feeling
-
-Settings split into General · Icon Styles · Icon Overrides tabs.
-Small extras: wider name field, fixed a label typo, tidier spacing.
-
-Everything is backwards compatible — your existing configs work exactly as before.
-
--- TradeBot
-MAX RUNTIME in Minutes added to the UI - leading limit if on!
-
-4.1
-  - OVERLAY
-    - fixed the need for re-opening the minimap each new zone
-
-4.0
-
-  - POE1 MEMORY UPDATE
-
-  - OVERLAY
-    - MONSTER MOD WATCHER renamed to MONSTER WATCHER
-    - allows to track RARE + UNIQUE enemies without mods now as well
-
-  - EDITOR
-    - SEARCH OPTION for LOAD GGPX
-      - easier now to find your desired MTX to swap to
-    - added several ARMOUR SETS and PORTALS for POE1
-
-    - Armour Sets
-      - Arctic Set
-      - Automaton Lightning Set
-      - Automaton Necrolord Set
-      - Black Set
-      - Celestial Necrolord Set
-      - Darkshard Set
-      - Default Set
-      - Demon Parasite Set
-      - Direblade Set
+  -
 \`\`\`
 
 ## Binary inventory
@@ -408,11 +384,11 @@ MAX RUNTIME in Minutes added to the UI - leading limit if on!
 | \`dependencies/ViGEmBusX/ViGEmWrapper.dll\` | 44,032 | \`9828b5e6c7a5c8e3\` | PE32 | x86 |
 | \`dependencies/ViGEmBusX/_virtualGamepadPoe2.exe\` | 669,184 | \`9f18e298b1b8d140\` | PE32+ | x64 |
 | \`dependencies/ViGEmBusX/virtualGamepadPoe2.exe\` | 686,592 | \`06fcbc1eac9fb3b7\` | PE32+ | x64 |
-| \`dependencies/ggpxeditor/GgpXeditUI.exe\` | 2,574,066 | \`94b3e9701a9d7c2a\` | PE32+ | x64 |
+| \`dependencies/ggpxeditor/GgpXeditUI.exe\` | 2,574,066 | \`fd15f94fa88712a3\` | PE32+ | x64 |
 | \`dependencies/ggpxeditor/oo2core.dll\` | 645,400 | \`4758c7901cbd68df\` | PE32+ | x64 |
-| \`dependencies/overlay/overlayapp.exe\` | 9,749,588 | \`278ded884a9c6578\` | PE32+ | x64 |
-| \`dependencies/tradebot/BuyBot.exe\` | 1,222,637 | \`d49ca586344cb1aa\` | PE32+ | x64 |
-| \`main.exe\` | 3,073,024 | \`d4ddea5738b98c31\` | PE32+ | x64 |
+| \`dependencies/overlay/overlayapp.exe\` | 9,823,316 | \`08d7309f6d0b0d5c\` | PE32+ | x64 |
+| \`dependencies/tradebot/BuyBot.exe\` | 1,226,733 | \`e8060a209ebd4887\` | PE32+ | x64 |
+| \`main.exe\` | 3,073,024 | \`63da30a92edb5ac3\` | PE32+ | x64 |
 
 ## Managed .NET assemblies
 
@@ -565,7 +541,7 @@ Class ProcessedByFody
 ### \`dependencies/ggpxeditor/GgpXeditUI.exe\`
 - Type: PE32+, machine: x64, image base: \`0x140000000\`
 - Entry point RVA: \`0x11AD0\`
-- Sections: 6, imported DLLs: 12, extracted strings: 30035
+- Sections: 6, imported DLLs: 12, extracted strings: 30096
 
 **Sections and entropy**
 
@@ -573,7 +549,7 @@ Class ProcessedByFody
 |---|---:|---:|---:|
 | \`.text\` | 90,780 | 91,136 | 6.35 |
 | \`.rdata\` | 48,414 | 48,640 | 4.84 |
-| \`.data\` | 6,200 | 2,560 | 2.40 |
+| \`.data\` | 6,200 | 2,560 | 2.41 |
 | \`.pdata\` | 5,148 | 5,632 | 4.85 |
 | \`.reloc\` | 824 | 1,024 | 4.81 |
 | \`.rsrc\` | 1,460 | 1,536 | 4.22 |
@@ -622,21 +598,21 @@ Class ProcessedByFody
 - \`GetCurrentProcessId\`
 - \`  <assemblyIdentity version="1.0.0.0" name="MyApplication.app"/>\`
 - \`<Module>\`
-- \`<Module>{6F67611E-3FD0-4A7F-9866-C3FCEBC5F562}\`
-- \`<Module>{7ca8b482-22b1-49dc-b598-4d964a51f6bc}\`
-- \`t7KjCGXusyZca0xC5CR\`
+- \`<Module>{E08D6263-33BC-4EA4-A4BE-E76DF86DC59F}\`
+- \`<Module>{815158e1-4ea7-4c5f-9315-d209273481b1}\`
 - \`InitializeComponent\`
 - \`Deconstruct\`
 - \`System.Windows.Markup.IComponentConnector.Connect\`
 - \`IComponentConnector\`
+- \`VvdNlEIkWZERaobab9w\`
 - \`System.ComponentModel\`
 - \`FrameworkPropertyMetadata\`
 - \`FrameworkPropertyMetadataOptions\`
 - \`get_LauncherProcessId\`
 - \`LauncherProcessId\`
 - \`System.ComponentModel.TypeConverter\`
-- \`PtrToStructure\`
 - \`StructureToPtr\`
+- \`PtrToStructure\`
 - \`ReadOnlyMemory`1\`
 - \`TextPointer\`
 - \`MemoryStream\`
@@ -657,7 +633,6 @@ Class ProcessedByFody
 - \`get_BaseAddress\`
 - \`GetFunctionPointerForDelegate\`
 - \`get_ModuleName\`
-- \`tAobpgY33b4FOtYlZx3\`
 - \`lpAddress\`
 - \`dwProcessId\`
 - \`lpBaseAddress\`
@@ -665,7 +640,6 @@ Class ProcessedByFody
 - \`GetRuntimeTypeHandleFromMetadataToken\`
 - \`GetRuntimeFieldHandleFromMetadataToken\`
 - \`PropertyMetadata\`
-- \`yPOVH0X0D8\`
 - \`LoadComponent\`
 - \`OverrideMetadata\`
 - \`get_MainModule\`
@@ -746,7 +720,9 @@ Class ProcessedByFody
 - \`set_BaseAddress\`
 - \`ILibrary for Content.ggpk of game PathOfExile with LibGGPK3 and LibBundle3\`
 - \`ReadOnlyMemory`1\`
-- (truncated; 2554 additional matching strings omitted)
+- \`<Module>\`
+- \`<offset>P\`
+- (truncated; 2552 additional matching strings omitted)
 ### \`dependencies/ggpxeditor/oo2core.dll\`
 - Type: PE32+, machine: x64, image base: \`0x180000000\`
 - Entry point RVA: \`0x825B4\`
@@ -809,7 +785,7 @@ Class ProcessedByFody
 ### \`dependencies/overlay/overlayapp.exe\`
 - Type: PE32+, machine: x64, image base: \`0x140000000\`
 - Entry point RVA: \`0x11AD0\`
-- Sections: 6, imported DLLs: 12, extracted strings: 101788
+- Sections: 6, imported DLLs: 12, extracted strings: 101972
 
 **Sections and entropy**
 
@@ -817,7 +793,7 @@ Class ProcessedByFody
 |---|---:|---:|---:|
 | \`.text\` | 90,780 | 91,136 | 6.35 |
 | \`.rdata\` | 48,414 | 48,640 | 4.84 |
-| \`.data\` | 6,200 | 2,560 | 2.40 |
+| \`.data\` | 6,200 | 2,560 | 2.39 |
 | \`.pdata\` | 5,148 | 5,632 | 4.85 |
 | \`.reloc\` | 824 | 1,024 | 4.81 |
 | \`.rsrc\` | 1,508 | 1,536 | 4.25 |
@@ -881,14 +857,18 @@ Class ProcessedByFody
 - \`AtlasMirrorStore\`
 - \`AtlasMirrorFile\`
 - \`AtlasMirrorFileNode\`
+- \`AtlasViewFrame\`
+- \`AtlasViewAnswer\`
 - \`EntityFilters\`
 - \`LandmarkPattern\`
 - \`LandmarkPatterns\`
 - \`PoeMemory\`
 - \`AtlasNodePattern\`
 - \`AtlasSettings\`
-- \`<Module>{15B53E24-9FA7-4353-8BC9-1047C4A7C50F}\`
-- \`<Module>{493f8471-0321-4789-a66c-d24e93971747}\`
+- \`<Module>{D3808B78-CB93-4685-8384-98B7C0E1A206}\`
+- \`<Module>{0a10866d-c90d-4365-a927-52743b72e9e6}\`
+- \`B4HauV0aobixdF6powAd\`
+- \`jB3WPE0XAAfcPcQhEUHT\`
 - \`get_entityCount\`
 - \`get_remoteOffsetsSynced\`
 - \`entityCount\`
@@ -901,7 +881,6 @@ Class ProcessedByFody
 - \`get_patterns\`
 - \`patterns\`
 - \`<patterns>j__TPar\`
-- \`aOBXn7Vrlcu1k2oqLZnT\`
 - \`get_hiddenTableOffsetX\`
 - \`get_hiddenTableOffsetY\`
 - \`get_trialLabelOffsetX\`
@@ -979,6 +958,7 @@ Class ProcessedByFody
 - \`set_OffsetX\`
 - \`get_OffsetY\`
 - \`set_OffsetY\`
+- \`mFaTUm0x746Ydj9rhQ93\`
 - \`AtlasOpen\`
 - \`AtlasNodes\`
 - \`AtlasZoom\`
@@ -986,15 +966,11 @@ Class ProcessedByFody
 - \`get_AtlasOpen\`
 - \`set_AtlasOpen\`
 - \`get_AtlasNodes\`
-- \`set_AtlasNodes\`
-- \`get_AtlasZoom\`
-- \`set_AtlasZoom\`
-- \`get_AtlasRoute\`
-- (truncated; 7141 additional matching strings omitted)
+- (truncated; 7153 additional matching strings omitted)
 ### \`dependencies/tradebot/BuyBot.exe\`
 - Type: PE32+, machine: x64, image base: \`0x140000000\`
 - Entry point RVA: \`0x11AD0\`
-- Sections: 6, imported DLLs: 12, extracted strings: 11350
+- Sections: 6, imported DLLs: 12, extracted strings: 11329
 
 **Sections and entropy**
 
@@ -1002,7 +978,7 @@ Class ProcessedByFody
 |---|---:|---:|---:|
 | \`.text\` | 90,780 | 91,136 | 6.35 |
 | \`.rdata\` | 48,414 | 48,640 | 4.84 |
-| \`.data\` | 6,200 | 2,560 | 2.39 |
+| \`.data\` | 6,200 | 2,560 | 2.38 |
 | \`.pdata\` | 5,148 | 5,632 | 4.85 |
 | \`.reloc\` | 824 | 1,024 | 4.81 |
 | \`.rsrc\` | 1,420 | 1,536 | 4.11 |
@@ -1052,9 +1028,10 @@ Class ProcessedByFody
 - \`  <assemblyIdentity version="1.0.0.0" name="MyApplication.app"/>\`
 - \`<Module>\`
 - \`<GoToHideoutAsync>d__63\`
-- \`<Module>{85687537-CD12-42BA-A472-39A69A595F31}\`
-- \`<Module>{0edec6f0-8617-4d53-86de-bdebecebbb6e}\`
-- \`gL9EX0X02BlQ8Y7nj4L\`
+- \`<Module>{068C7632-3531-4E85-A8A3-5EFAD96B5E1D}\`
+- \`tDrpNiRYtEpAObNjqcb\`
+- \`<Module>{d693746b-52a3-4af5-961d-a8245a07f36a}\`
+- \`ohGA2MYuTh8qmKh7aOb\`
 - \`InitializeComponent\`
 - \`get_BackToHideout\`
 - \`set_BackToHideout\`
@@ -1065,10 +1042,12 @@ Class ProcessedByFody
 - \`set_OffsetY\`
 - \`OffsetX\`
 - \`OffsetY\`
+- \`yLBVN9xye5Ey7j7AOBK\`
 - \`BackToHideoutToggle\`
 - \`System.Windows.Markup.IComponentConnector.Connect\`
 - \`IComponentConnector\`
 - \`GetWindowThreadProcessId\`
+- \`ITAhk0x83EfIpr1xukv\`
 - \`MemoryStream\`
 - \`get_MetadataToken\`
 - \`get_Module\`
@@ -1172,14 +1151,11 @@ Class ProcessedByFody
 - \`StructureToPtr\`
 - \`System.ComponentModel.Primitives\`
 - \`get_SignatureMasks\`
-- \`set_SignatureMasks\`
-- \`_signatureMasks\`
-- \`MemoryExtensions\`
-- (truncated; 56 additional matching strings omitted)
+- (truncated; 60 additional matching strings omitted)
 ### \`main.exe\`
 - Type: PE32+, machine: x64, image base: \`0x140000000\`
 - Entry point RVA: \`0xC86C4\`
-- Sections: 5, imported DLLs: 16, extracted strings: 14067
+- Sections: 5, imported DLLs: 16, extracted strings: 14102
 
 **Sections and entropy**
 
