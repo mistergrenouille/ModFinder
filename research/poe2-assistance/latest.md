@@ -1,15 +1,15 @@
 # POE-2-Assistance binary inspection
 
-- Upstream commit: \`37c1ab8b20a7448ead691778ffccc4bb0370f2a5\`
-- Archive SHA-256: \`03d9e9ed92957445c6fccbc64f9bef24518148c548e3ccf9765b071ad24fc6e5\`
-- Archive size: 10,218,270 bytes
+- Upstream commit: \`e90f205e8f469781c433cdc66614d6013bf6f6c9\`
+- Archive SHA-256: \`03230b6f79c7695bebcfb3c8841ed9dcbf063d73950b26a8ed27239bea5993cc\`
+- Archive size: 10,238,364 bytes
 - Extracted files: 95
 - EXE/DLL candidates: 9
 
 ## Upstream manifest
 
 \`\`\`text
-﻿8.3
+﻿8.4
 updater_true
 min_updater_version=1.4
 
@@ -19,6 +19,12 @@ min_updater_version=1.4
 
 #--- LINE 9
 Changelog
+8.4
+  - added the option to ZONE INFO to display only the part your are in
+  - added a SUMMARY listing to the RUNE STONES
+    - already done STONES are removed automatically
+  - added TROOP SEARCH and MARKING to ATLAS NODES / ATLAS MIRROR
+
 8.3
   - RUNE STONES has now a SUMMARY popup; off by default
   - added the option to ZONE INFO to display only the part your are in
@@ -392,17 +398,6 @@ MAX RUNTIME in Minutes added to the UI - leading limit if on!
       - Default Set
       - Demon Parasite Set
       - Direblade Set
-      - Divergence Set
-      - Dragon Set
-      - Emperor Set
-      - Eyrie Set
-      - Fire Set
-      - Fractured Dreamer Set
-      - Gargoyle Set
-      - Ghostflame Set
-      - Gloom Set
-      - Heartseeker Set
-      - Hellfire Set
 \`\`\`
 
 ## Binary inventory
@@ -413,11 +408,11 @@ MAX RUNTIME in Minutes added to the UI - leading limit if on!
 | \`dependencies/ViGEmBusX/ViGEmWrapper.dll\` | 44,032 | \`9828b5e6c7a5c8e3\` | PE32 | x86 |
 | \`dependencies/ViGEmBusX/_virtualGamepadPoe2.exe\` | 669,184 | \`9f18e298b1b8d140\` | PE32+ | x64 |
 | \`dependencies/ViGEmBusX/virtualGamepadPoe2.exe\` | 686,592 | \`06fcbc1eac9fb3b7\` | PE32+ | x64 |
-| \`dependencies/ggpxeditor/GgpXeditUI.exe\` | 2,578,162 | \`226304a2341c6530\` | PE32+ | x64 |
+| \`dependencies/ggpxeditor/GgpXeditUI.exe\` | 2,574,066 | \`94b3e9701a9d7c2a\` | PE32+ | x64 |
 | \`dependencies/ggpxeditor/oo2core.dll\` | 645,400 | \`4758c7901cbd68df\` | PE32+ | x64 |
-| \`dependencies/overlay/overlayapp.exe\` | 9,705,044 | \`22ec03867098a401\` | PE32+ | x64 |
-| \`dependencies/tradebot/BuyBot.exe\` | 1,222,637 | \`6de53db92338cf7d\` | PE32+ | x64 |
-| \`main.exe\` | 3,073,024 | \`299c4b4430092b99\` | PE32+ | x64 |
+| \`dependencies/overlay/overlayapp.exe\` | 9,749,588 | \`278ded884a9c6578\` | PE32+ | x64 |
+| \`dependencies/tradebot/BuyBot.exe\` | 1,222,637 | \`d49ca586344cb1aa\` | PE32+ | x64 |
+| \`main.exe\` | 3,073,024 | \`d4ddea5738b98c31\` | PE32+ | x64 |
 
 ## Managed .NET assemblies
 
@@ -570,7 +565,7 @@ Class ProcessedByFody
 ### \`dependencies/ggpxeditor/GgpXeditUI.exe\`
 - Type: PE32+, machine: x64, image base: \`0x140000000\`
 - Entry point RVA: \`0x11AD0\`
-- Sections: 6, imported DLLs: 12, extracted strings: 30149
+- Sections: 6, imported DLLs: 12, extracted strings: 30035
 
 **Sections and entropy**
 
@@ -627,21 +622,21 @@ Class ProcessedByFody
 - \`GetCurrentProcessId\`
 - \`  <assemblyIdentity version="1.0.0.0" name="MyApplication.app"/>\`
 - \`<Module>\`
-- \`<Module>{9D079081-59D9-4941-AA15-E9890430D3AB}\`
-- \`<Module>{72579b6e-ad32-41b4-ab78-e90632cd19be}\`
+- \`<Module>{6F67611E-3FD0-4A7F-9866-C3FCEBC5F562}\`
+- \`<Module>{7ca8b482-22b1-49dc-b598-4d964a51f6bc}\`
+- \`t7KjCGXusyZca0xC5CR\`
 - \`InitializeComponent\`
 - \`Deconstruct\`
 - \`System.Windows.Markup.IComponentConnector.Connect\`
 - \`IComponentConnector\`
 - \`System.ComponentModel\`
-- \`tjAoB3CVA9\`
 - \`FrameworkPropertyMetadata\`
 - \`FrameworkPropertyMetadataOptions\`
 - \`get_LauncherProcessId\`
 - \`LauncherProcessId\`
 - \`System.ComponentModel.TypeConverter\`
-- \`StructureToPtr\`
 - \`PtrToStructure\`
+- \`StructureToPtr\`
 - \`ReadOnlyMemory`1\`
 - \`TextPointer\`
 - \`MemoryStream\`
@@ -662,6 +657,7 @@ Class ProcessedByFody
 - \`get_BaseAddress\`
 - \`GetFunctionPointerForDelegate\`
 - \`get_ModuleName\`
+- \`tAobpgY33b4FOtYlZx3\`
 - \`lpAddress\`
 - \`dwProcessId\`
 - \`lpBaseAddress\`
@@ -669,6 +665,7 @@ Class ProcessedByFody
 - \`GetRuntimeTypeHandleFromMetadataToken\`
 - \`GetRuntimeFieldHandleFromMetadataToken\`
 - \`PropertyMetadata\`
+- \`yPOVH0X0D8\`
 - \`LoadComponent\`
 - \`OverrideMetadata\`
 - \`get_MainModule\`
@@ -749,9 +746,7 @@ Class ProcessedByFody
 - \`set_BaseAddress\`
 - \`ILibrary for Content.ggpk of game PathOfExile with LibGGPK3 and LibBundle3\`
 - \`ReadOnlyMemory`1\`
-- \`<Module>\`
-- \`<offset>P\`
-- (truncated; 2552 additional matching strings omitted)
+- (truncated; 2554 additional matching strings omitted)
 ### \`dependencies/ggpxeditor/oo2core.dll\`
 - Type: PE32+, machine: x64, image base: \`0x180000000\`
 - Entry point RVA: \`0x825B4\`
@@ -814,7 +809,7 @@ Class ProcessedByFody
 ### \`dependencies/overlay/overlayapp.exe\`
 - Type: PE32+, machine: x64, image base: \`0x140000000\`
 - Entry point RVA: \`0x11AD0\`
-- Sections: 6, imported DLLs: 12, extracted strings: 100791
+- Sections: 6, imported DLLs: 12, extracted strings: 101788
 
 **Sections and entropy**
 
@@ -886,15 +881,14 @@ Class ProcessedByFody
 - \`AtlasMirrorStore\`
 - \`AtlasMirrorFile\`
 - \`AtlasMirrorFileNode\`
-- \`vrX7gFkGa3VwiG0XB6e\`
 - \`EntityFilters\`
 - \`LandmarkPattern\`
 - \`LandmarkPatterns\`
 - \`PoeMemory\`
 - \`AtlasNodePattern\`
 - \`AtlasSettings\`
-- \`<Module>{B1F57F97-AE51-491B-905D-60A5993B0BB6}\`
-- \`<Module>{f4254d50-e5ca-4be9-9c3e-804763f7b667}\`
+- \`<Module>{15B53E24-9FA7-4353-8BC9-1047C4A7C50F}\`
+- \`<Module>{493f8471-0321-4789-a66c-d24e93971747}\`
 - \`get_entityCount\`
 - \`get_remoteOffsetsSynced\`
 - \`entityCount\`
@@ -907,6 +901,7 @@ Class ProcessedByFody
 - \`get_patterns\`
 - \`patterns\`
 - \`<patterns>j__TPar\`
+- \`aOBXn7Vrlcu1k2oqLZnT\`
 - \`get_hiddenTableOffsetX\`
 - \`get_hiddenTableOffsetY\`
 - \`get_trialLabelOffsetX\`
@@ -995,11 +990,11 @@ Class ProcessedByFody
 - \`get_AtlasZoom\`
 - \`set_AtlasZoom\`
 - \`get_AtlasRoute\`
-- (truncated; 7133 additional matching strings omitted)
+- (truncated; 7141 additional matching strings omitted)
 ### \`dependencies/tradebot/BuyBot.exe\`
 - Type: PE32+, machine: x64, image base: \`0x140000000\`
 - Entry point RVA: \`0x11AD0\`
-- Sections: 6, imported DLLs: 12, extracted strings: 11276
+- Sections: 6, imported DLLs: 12, extracted strings: 11350
 
 **Sections and entropy**
 
@@ -1057,9 +1052,9 @@ Class ProcessedByFody
 - \`  <assemblyIdentity version="1.0.0.0" name="MyApplication.app"/>\`
 - \`<Module>\`
 - \`<GoToHideoutAsync>d__63\`
-- \`<Module>{CA28D42B-0861-45D7-A41C-CDDE57386E27}\`
-- \`z3pebSvv96tB0x8c9mZ\`
-- \`<Module>{e34eddc6-fc3a-457a-93c1-af39358f8b1a}\`
+- \`<Module>{85687537-CD12-42BA-A472-39A69A595F31}\`
+- \`<Module>{0edec6f0-8617-4d53-86de-bdebecebbb6e}\`
+- \`gL9EX0X02BlQ8Y7nj4L\`
 - \`InitializeComponent\`
 - \`get_BackToHideout\`
 - \`set_BackToHideout\`
@@ -1071,7 +1066,6 @@ Class ProcessedByFody
 - \`OffsetX\`
 - \`OffsetY\`
 - \`BackToHideoutToggle\`
-- \`IGAOBgLhoh\`
 - \`System.Windows.Markup.IComponentConnector.Connect\`
 - \`IComponentConnector\`
 - \`GetWindowThreadProcessId\`
@@ -1180,11 +1174,12 @@ Class ProcessedByFody
 - \`get_SignatureMasks\`
 - \`set_SignatureMasks\`
 - \`_signatureMasks\`
-- (truncated; 57 additional matching strings omitted)
+- \`MemoryExtensions\`
+- (truncated; 56 additional matching strings omitted)
 ### \`main.exe\`
 - Type: PE32+, machine: x64, image base: \`0x140000000\`
 - Entry point RVA: \`0xC86C4\`
-- Sections: 5, imported DLLs: 16, extracted strings: 14055
+- Sections: 5, imported DLLs: 16, extracted strings: 14067
 
 **Sections and entropy**
 
