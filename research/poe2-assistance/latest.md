@@ -1,15 +1,15 @@
 # POE-2-Assistance binary inspection
 
-- Upstream commit: \`97f7966978dcb83866d951ab68d3a1bbf890de04\`
-- Archive SHA-256: \`3a359dcb030cfa7af6a3fd1f650783ee33579d8171f7adfb21f345fe40b58db8\`
-- Archive size: 10,295,786 bytes
+- Upstream commit: \`1d7e3710d076d565a34a1ea4f305e5193ce188ee\`
+- Archive SHA-256: \`766138c9efb4106fe2ddc94043b269fd1b9aa0caaed08d32a999e754427ce901\`
+- Archive size: 10,288,844 bytes
 - Extracted files: 95
 - EXE/DLL candidates: 9
 
 ## Upstream manifest
 
 \`\`\`text
-﻿8.5
+﻿8.6
 updater_true
 min_updater_version=1.4
 
@@ -19,6 +19,9 @@ min_updater_version=1.4
 
 #--- LINE 9
 Changelog
+8.6
+  - PATCH FIX
+
 8.5
   --- ATLAS MIRROR ---
   
@@ -369,11 +372,7 @@ OTHER ADDITIONS
 4.4
   - OVERLAY
     - added UNIQUE ITEM groundloot tracker in FORCE SHOW
-    - get notified when a real HEADHUNTERS drops and ignore trash Leather Belts <3
-
-
-4.3
-  -
+    - get notified when a real HEADHUNTERS drops and ignore trash Leather
 \`\`\`
 
 ## Binary inventory
@@ -384,11 +383,11 @@ OTHER ADDITIONS
 | \`dependencies/ViGEmBusX/ViGEmWrapper.dll\` | 44,032 | \`9828b5e6c7a5c8e3\` | PE32 | x86 |
 | \`dependencies/ViGEmBusX/_virtualGamepadPoe2.exe\` | 669,184 | \`9f18e298b1b8d140\` | PE32+ | x64 |
 | \`dependencies/ViGEmBusX/virtualGamepadPoe2.exe\` | 686,592 | \`06fcbc1eac9fb3b7\` | PE32+ | x64 |
-| \`dependencies/ggpxeditor/GgpXeditUI.exe\` | 2,574,066 | \`fd15f94fa88712a3\` | PE32+ | x64 |
+| \`dependencies/ggpxeditor/GgpXeditUI.exe\` | 2,578,162 | \`030e58b4eae6d2ad\` | PE32+ | x64 |
 | \`dependencies/ggpxeditor/oo2core.dll\` | 645,400 | \`4758c7901cbd68df\` | PE32+ | x64 |
-| \`dependencies/overlay/overlayapp.exe\` | 9,823,316 | \`08d7309f6d0b0d5c\` | PE32+ | x64 |
-| \`dependencies/tradebot/BuyBot.exe\` | 1,226,733 | \`e8060a209ebd4887\` | PE32+ | x64 |
-| \`main.exe\` | 3,073,024 | \`63da30a92edb5ac3\` | PE32+ | x64 |
+| \`dependencies/overlay/overlayapp.exe\` | 9,844,308 | \`7a6a80fed41cc444\` | PE32+ | x64 |
+| \`dependencies/tradebot/BuyBot.exe\` | 1,222,637 | \`f3027e9093945f97\` | PE32+ | x64 |
+| \`main.exe\` | 3,073,024 | \`d3a84d6e1648613c\` | PE32+ | x64 |
 
 ## Managed .NET assemblies
 
@@ -541,7 +540,7 @@ Class ProcessedByFody
 ### \`dependencies/ggpxeditor/GgpXeditUI.exe\`
 - Type: PE32+, machine: x64, image base: \`0x140000000\`
 - Entry point RVA: \`0x11AD0\`
-- Sections: 6, imported DLLs: 12, extracted strings: 30096
+- Sections: 6, imported DLLs: 12, extracted strings: 30114
 
 **Sections and entropy**
 
@@ -549,7 +548,7 @@ Class ProcessedByFody
 |---|---:|---:|---:|
 | \`.text\` | 90,780 | 91,136 | 6.35 |
 | \`.rdata\` | 48,414 | 48,640 | 4.84 |
-| \`.data\` | 6,200 | 2,560 | 2.41 |
+| \`.data\` | 6,200 | 2,560 | 2.40 |
 | \`.pdata\` | 5,148 | 5,632 | 4.85 |
 | \`.reloc\` | 824 | 1,024 | 4.81 |
 | \`.rsrc\` | 1,460 | 1,536 | 4.22 |
@@ -598,13 +597,13 @@ Class ProcessedByFody
 - \`GetCurrentProcessId\`
 - \`  <assemblyIdentity version="1.0.0.0" name="MyApplication.app"/>\`
 - \`<Module>\`
-- \`<Module>{E08D6263-33BC-4EA4-A4BE-E76DF86DC59F}\`
-- \`<Module>{815158e1-4ea7-4c5f-9315-d209273481b1}\`
+- \`<Module>{52C7BC40-0B03-4620-B43B-809CC37EA043}\`
+- \`<Module>{ed44a8de-93ff-4435-8f43-06e0cc453b48}\`
+- \`hI8k0x8C9IlDkouYFZq\`
 - \`InitializeComponent\`
 - \`Deconstruct\`
 - \`System.Windows.Markup.IComponentConnector.Connect\`
 - \`IComponentConnector\`
-- \`VvdNlEIkWZERaobab9w\`
 - \`System.ComponentModel\`
 - \`FrameworkPropertyMetadata\`
 - \`FrameworkPropertyMetadataOptions\`
@@ -785,7 +784,7 @@ Class ProcessedByFody
 ### \`dependencies/overlay/overlayapp.exe\`
 - Type: PE32+, machine: x64, image base: \`0x140000000\`
 - Entry point RVA: \`0x11AD0\`
-- Sections: 6, imported DLLs: 12, extracted strings: 101972
+- Sections: 6, imported DLLs: 12, extracted strings: 102368
 
 **Sections and entropy**
 
@@ -865,10 +864,8 @@ Class ProcessedByFody
 - \`PoeMemory\`
 - \`AtlasNodePattern\`
 - \`AtlasSettings\`
-- \`<Module>{D3808B78-CB93-4685-8384-98B7C0E1A206}\`
-- \`<Module>{0a10866d-c90d-4365-a927-52743b72e9e6}\`
-- \`B4HauV0aobixdF6powAd\`
-- \`jB3WPE0XAAfcPcQhEUHT\`
+- \`<Module>{9F3392F2-E260-449B-80A3-D9EF5B065D6D}\`
+- \`<Module>{32ccecbf-a221-4f42-9bda-fdb4da2ed026}\`
 - \`get_entityCount\`
 - \`get_remoteOffsetsSynced\`
 - \`entityCount\`
@@ -899,6 +896,7 @@ Class ProcessedByFody
 - \`<trialLabelOffsetY>j__TPar\`
 - \`<markOffsetX>j__TPar\`
 - \`<markOffsetY>j__TPar\`
+- \`g2yOMgSo7KQeks0Xf06V\`
 - \`get_xpHudOffsetX\`
 - \`get_xpHudOffsetY\`
 - \`get_groundUniqueOffsetX\`
@@ -958,7 +956,6 @@ Class ProcessedByFody
 - \`set_OffsetX\`
 - \`get_OffsetY\`
 - \`set_OffsetY\`
-- \`mFaTUm0x746Ydj9rhQ93\`
 - \`AtlasOpen\`
 - \`AtlasNodes\`
 - \`AtlasZoom\`
@@ -966,11 +963,13 @@ Class ProcessedByFody
 - \`get_AtlasOpen\`
 - \`set_AtlasOpen\`
 - \`get_AtlasNodes\`
-- (truncated; 7153 additional matching strings omitted)
+- \`set_AtlasNodes\`
+- \`get_AtlasZoom\`
+- (truncated; 7264 additional matching strings omitted)
 ### \`dependencies/tradebot/BuyBot.exe\`
 - Type: PE32+, machine: x64, image base: \`0x140000000\`
 - Entry point RVA: \`0x11AD0\`
-- Sections: 6, imported DLLs: 12, extracted strings: 11329
+- Sections: 6, imported DLLs: 12, extracted strings: 11318
 
 **Sections and entropy**
 
@@ -978,7 +977,7 @@ Class ProcessedByFody
 |---|---:|---:|---:|
 | \`.text\` | 90,780 | 91,136 | 6.35 |
 | \`.rdata\` | 48,414 | 48,640 | 4.84 |
-| \`.data\` | 6,200 | 2,560 | 2.38 |
+| \`.data\` | 6,200 | 2,560 | 2.39 |
 | \`.pdata\` | 5,148 | 5,632 | 4.85 |
 | \`.reloc\` | 824 | 1,024 | 4.81 |
 | \`.rsrc\` | 1,420 | 1,536 | 4.11 |
@@ -1028,10 +1027,9 @@ Class ProcessedByFody
 - \`  <assemblyIdentity version="1.0.0.0" name="MyApplication.app"/>\`
 - \`<Module>\`
 - \`<GoToHideoutAsync>d__63\`
-- \`<Module>{068C7632-3531-4E85-A8A3-5EFAD96B5E1D}\`
-- \`tDrpNiRYtEpAObNjqcb\`
-- \`<Module>{d693746b-52a3-4af5-961d-a8245a07f36a}\`
-- \`ohGA2MYuTh8qmKh7aOb\`
+- \`<Module>{282D129C-610A-4C0D-B8F6-A4F807ED0E1C}\`
+- \`<Module>{8dc9cf79-f6b1-4307-aa99-552781d83818}\`
+- \`NEAutaoBCGx0denKUdI\`
 - \`InitializeComponent\`
 - \`get_BackToHideout\`
 - \`set_BackToHideout\`
@@ -1042,12 +1040,10 @@ Class ProcessedByFody
 - \`set_OffsetY\`
 - \`OffsetX\`
 - \`OffsetY\`
-- \`yLBVN9xye5Ey7j7AOBK\`
 - \`BackToHideoutToggle\`
 - \`System.Windows.Markup.IComponentConnector.Connect\`
 - \`IComponentConnector\`
 - \`GetWindowThreadProcessId\`
-- \`ITAhk0x83EfIpr1xukv\`
 - \`MemoryStream\`
 - \`get_MetadataToken\`
 - \`get_Module\`
@@ -1151,11 +1147,14 @@ Class ProcessedByFody
 - \`StructureToPtr\`
 - \`System.ComponentModel.Primitives\`
 - \`get_SignatureMasks\`
-- (truncated; 60 additional matching strings omitted)
+- \`set_SignatureMasks\`
+- \`_signatureMasks\`
+- \`MemoryExtensions\`
+- (truncated; 56 additional matching strings omitted)
 ### \`main.exe\`
 - Type: PE32+, machine: x64, image base: \`0x140000000\`
 - Entry point RVA: \`0xC86C4\`
-- Sections: 5, imported DLLs: 16, extracted strings: 14102
+- Sections: 5, imported DLLs: 16, extracted strings: 14114
 
 **Sections and entropy**
 
