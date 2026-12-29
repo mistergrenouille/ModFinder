@@ -1,15 +1,15 @@
 # POE-2-Assistance binary inspection
 
-- Upstream commit: \`1d7e3710d076d565a34a1ea4f305e5193ce188ee\`
-- Archive SHA-256: \`766138c9efb4106fe2ddc94043b269fd1b9aa0caaed08d32a999e754427ce901\`
-- Archive size: 10,288,844 bytes
+- Upstream commit: \`5c44626488d4392da1fe10db362b904b209a09a0\`
+- Archive SHA-256: \`5d781c0d8189545d1cb3e9aa0b06614fe38a54aa5c8cad50addef5d83581d435\`
+- Archive size: 10,362,594 bytes
 - Extracted files: 95
 - EXE/DLL candidates: 9
 
 ## Upstream manifest
 
 \`\`\`text
-﻿8.6
+﻿8.7
 updater_true
 min_updater_version=1.4
 
@@ -19,6 +19,41 @@ min_updater_version=1.4
 
 #--- LINE 9
 Changelog
+8.7
+  - on-screen zone time: a small box in the game with the time in your current zone (ZONE INFO, off by default)
+  - on-screen kill counter: your kills in the zone by rarity, normal / magic / rare / unique (ZONE INFO)
+  - XP tracker, zone time and kill counter snap together into one bar when more than one is on
+  - zone history now shows the time and the kills of each visit
+  - atlas: Ancient Modifiers and all other map modifiers can be found with the search
+  - atlas nodes: pick an Ancient Modifier from a list to mark its maps, or just mark any of them (PoE2)
+  - atlas search also looks at the modifier descriptions, for example "ultimatum" (PoE2)
+  - atlas mirror: search hits show how many maps you have to run to get there, nearest first (PoE2)
+  - atlas mirror: new button to sort the lists by nearest or farthest first (PoE2)
+  - atlas mirror: "targets" can also show the normal recruitment outposts, off by default (PoE2)
+  - atlas mirror: wider side panel (PoE2)
+  - lua scripting: new World.Corpses, find and mark dead enemies near you (PoE2)
+  - fixed: atlas mirror sometimes showed too few maps to run, or no number, when a closed map was in the way (PoE2)
+  - fixed: "Monstrous Treasure" shows its own text and icon again (PoE2)
+  
+  - ATLAS (PoE2): map modifiers are now found on every loaded map, also on locked maps and maps off the screen
+  - ATLAS (PoE2): search for "ancient modifier" to find all maps with an Ancient Modifier
+  - ATLAS (PoE2): search looks at what a modifier does. example: "ultimatum" finds maps with Trialmaster's Trainee
+  - ATLAS NODES: new list with all 48 Ancient Modifiers, pick one to mark the maps that have it
+  - ATLAS MIRROR: search hits now show how many maps you have to run to get there, nearest first
+  - ATLAS MIRROR: new button to switch the lists between nearest first and farthest first
+  - ATLAS MIRROR: targets has a new "Normal" button for Recruitment Outposts with normal troops (off by default)
+  - ATLAS MIRROR: the list on the right is wider
+  - ZONE INFO: new on-screen zone time, shows how long you are in the current zone (off by default)
+  - ZONE INFO: new on-screen kill counter for normal, magic, rare and unique enemies (off by default)
+  - ZONE INFO: XP tracker, zone time and kill counter snap together into one bar when more than one is on
+  - ZONE INFO: the zone history now shows the time and the kills for each zone
+  - The kill counter counts every enemy that dies near you, also kills by your minions and party members
+  - Fixed: the Atlas modifier "Monstrous Treasure" showed the wrong description
+  - Fixed: "maps to run" was missing or too low for some maps behind a closed map
+  
+  - ATLAS NODES: a rule has a "in targets" switch
+    -> adds a button for that rule to the targets list in the ATLAS MIRROR
+
 8.6
   - PATCH FIX
 
@@ -299,80 +334,7 @@ Changelog
 5.1
   - added Trial of the Sekhemas to ZONE INFO
   - There is no overlay on the room-selection window: the client never links a map node to a room.
-  - so nothing can say which node a room is. This is an inventory of what the floor contains, not a route.
-
-  - minor bug fixs along some UI improvements
-
-5.0
-Scripting update — Player Buffs and Flask Inventory
-
-Lua scripts can now read your own buffs, on both PoE1 and PoE2.
-  -Player:HasBuff(id) — is it on me right now?
-  -Player:Charges(id)` — how many power / frenzy / endurance charges
-  -Player:BuffCount(id)` — for buffs that stack by repeating (leech, reservations)
-  -Player:BuffTimeLeft(id)` — seconds left
-  -Player:Buffs()` — print everything on you, to find the ids
-  -Player:Rage` — works on both games, even though they store rage differently
-  -Player:Flasks() - full flask inventory
-
-So you can finally script things like "I'm at 3 power charges" or "my buff just fell off".
-Still read-only — nothing is written to the game.
-
-The scripting API page and the examples page are updated, with copy-paste scripts for each.
-
-OTHER ADDITIONS
-  - TormentedSpirits can now be tracked via FORCE SHOW
-  - FIXED the unique item ground loot finder to find charms
-  - "BEAST" can now be chosen as a filter for a rule in MONSTER WATCHER
-  - <3
-
-4.9
-  - MINOR bug fixes
-  
-4.8
-  - UPDATED for 0.5.5
-
-4.7
-  - OVERLAY
-    - FIXED LUA ENGINE enemy markers for "hidden/dormant/inactive" Monsters
-    - LOG List has a scrollbar now ^^
-    - fixed the SAVED toast position in the Webserver
-    - minor UIX fixes as well - everything pretty now <3
-
-4.6
-  - OVERLAY
-    - ADDED a full Script-Engine to the Overlay
-    - CODING is being done one the local webserver
-    - LUA based code
-    - WORKS on the OVERLAY based POEMEMORY
-    - FULL DOCUMENTATION and Examples on the website
-      - https://poe2-autopot.com/scripting-api.html
-      - https://poe2-autopot.com/scripting-examples.html
-
-    - This is a first "sample" so to speak
-    - more additions to the MEMORY MODEL might come in the future
-    - FEEDBACK NEEDED! ^^
-
-4.5
-  - EDITOR
-    - ADDED 8.0x and 10.0x zoomout on the slider END
-
-  - OVERLAY
-    - ADDED a METADATA WATCHER to MONSTER WATCHER to simply track monsters by METADATA tags as well
-      - Beasts would be a prime example; thanks for the feedback <3
-      - THREAT INDICATOR added
-    - FORCE SHOW Entities now also has the option to draw a rectangle on the screen
-      - this way you can track any ENTITY directly on the Screen and not only on the Minimap
-      - best example are "sunken chests" or "message in a bottle" - disappear when taken
-      - those rules are identical in "action" - usability wise a distinction in places to configure
-    - ATLAS NODES
-      - ADDED an exclusion option per rule <3
-      - adjusted the UIX options for the ruleset to be easier to navigate
-
-4.4
-  - OVERLAY
-    - added UNIQUE ITEM groundloot tracker in FORCE SHOW
-    - get notified when a real HEADHUNTERS drops and ignore trash Leather
+  - so nothing can say which node a room is. This is an
 \`\`\`
 
 ## Binary inventory
@@ -383,11 +345,11 @@ OTHER ADDITIONS
 | \`dependencies/ViGEmBusX/ViGEmWrapper.dll\` | 44,032 | \`9828b5e6c7a5c8e3\` | PE32 | x86 |
 | \`dependencies/ViGEmBusX/_virtualGamepadPoe2.exe\` | 669,184 | \`9f18e298b1b8d140\` | PE32+ | x64 |
 | \`dependencies/ViGEmBusX/virtualGamepadPoe2.exe\` | 686,592 | \`06fcbc1eac9fb3b7\` | PE32+ | x64 |
-| \`dependencies/ggpxeditor/GgpXeditUI.exe\` | 2,578,162 | \`030e58b4eae6d2ad\` | PE32+ | x64 |
+| \`dependencies/ggpxeditor/GgpXeditUI.exe\` | 2,578,162 | \`c5389360032fa336\` | PE32+ | x64 |
 | \`dependencies/ggpxeditor/oo2core.dll\` | 645,400 | \`4758c7901cbd68df\` | PE32+ | x64 |
-| \`dependencies/overlay/overlayapp.exe\` | 9,844,308 | \`7a6a80fed41cc444\` | PE32+ | x64 |
-| \`dependencies/tradebot/BuyBot.exe\` | 1,222,637 | \`f3027e9093945f97\` | PE32+ | x64 |
-| \`main.exe\` | 3,073,024 | \`d3a84d6e1648613c\` | PE32+ | x64 |
+| \`dependencies/overlay/overlayapp.exe\` | 9,938,004 | \`870b7af48e4eaef9\` | PE32+ | x64 |
+| \`dependencies/tradebot/BuyBot.exe\` | 1,222,637 | \`be91fd6c40d094c1\` | PE32+ | x64 |
+| \`main.exe\` | 3,073,024 | \`59831545bd63146b\` | PE32+ | x64 |
 
 ## Managed .NET assemblies
 
@@ -540,7 +502,7 @@ Class ProcessedByFody
 ### \`dependencies/ggpxeditor/GgpXeditUI.exe\`
 - Type: PE32+, machine: x64, image base: \`0x140000000\`
 - Entry point RVA: \`0x11AD0\`
-- Sections: 6, imported DLLs: 12, extracted strings: 30114
+- Sections: 6, imported DLLs: 12, extracted strings: 30067
 
 **Sections and entropy**
 
@@ -597,9 +559,11 @@ Class ProcessedByFody
 - \`GetCurrentProcessId\`
 - \`  <assemblyIdentity version="1.0.0.0" name="MyApplication.app"/>\`
 - \`<Module>\`
-- \`<Module>{52C7BC40-0B03-4620-B43B-809CC37EA043}\`
-- \`<Module>{ed44a8de-93ff-4435-8f43-06e0cc453b48}\`
-- \`hI8k0x8C9IlDkouYFZq\`
+- \`<Module>{BDF8E982-A44A-4A61-BB17-616A7CA12316}\`
+- \`<Module>{0efd77a9-1e83-4e43-a049-a16db51ccc13}\`
+- \`aoBbG9hMr05xflFRtqc\`
+- \`OngcYOmmM2AoBaltxBV\`
+- \`vP3nntCgwoUMAOblrf1\`
 - \`InitializeComponent\`
 - \`Deconstruct\`
 - \`System.Windows.Markup.IComponentConnector.Connect\`
@@ -610,9 +574,10 @@ Class ProcessedByFody
 - \`get_LauncherProcessId\`
 - \`LauncherProcessId\`
 - \`System.ComponentModel.TypeConverter\`
-- \`StructureToPtr\`
 - \`PtrToStructure\`
+- \`StructureToPtr\`
 - \`ReadOnlyMemory`1\`
+- \`S0HC88ip2eAoBvJgngj\`
 - \`TextPointer\`
 - \`MemoryStream\`
 - \`get_MetadataToken\`
@@ -632,6 +597,7 @@ Class ProcessedByFody
 - \`get_BaseAddress\`
 - \`GetFunctionPointerForDelegate\`
 - \`get_ModuleName\`
+- \`zqADuuAoBDxEKFPX1JX\`
 - \`lpAddress\`
 - \`dwProcessId\`
 - \`lpBaseAddress\`
@@ -717,11 +683,7 @@ Class ProcessedByFody
 - \`AssemblyMetadataAttribute\`
 - \`get_BaseAddress\`
 - \`set_BaseAddress\`
-- \`ILibrary for Content.ggpk of game PathOfExile with LibGGPK3 and LibBundle3\`
-- \`ReadOnlyMemory`1\`
-- \`<Module>\`
-- \`<offset>P\`
-- (truncated; 2552 additional matching strings omitted)
+- (truncated; 2556 additional matching strings omitted)
 ### \`dependencies/ggpxeditor/oo2core.dll\`
 - Type: PE32+, machine: x64, image base: \`0x180000000\`
 - Entry point RVA: \`0x825B4\`
@@ -784,7 +746,7 @@ Class ProcessedByFody
 ### \`dependencies/overlay/overlayapp.exe\`
 - Type: PE32+, machine: x64, image base: \`0x140000000\`
 - Entry point RVA: \`0x11AD0\`
-- Sections: 6, imported DLLs: 12, extracted strings: 102368
+- Sections: 6, imported DLLs: 12, extracted strings: 102811
 
 **Sections and entropy**
 
@@ -792,10 +754,10 @@ Class ProcessedByFody
 |---|---:|---:|---:|
 | \`.text\` | 90,780 | 91,136 | 6.35 |
 | \`.rdata\` | 48,414 | 48,640 | 4.84 |
-| \`.data\` | 6,200 | 2,560 | 2.39 |
+| \`.data\` | 6,200 | 2,560 | 2.40 |
 | \`.pdata\` | 5,148 | 5,632 | 4.85 |
 | \`.reloc\` | 824 | 1,024 | 4.81 |
-| \`.rsrc\` | 1,508 | 1,536 | 4.25 |
+| \`.rsrc\` | 1,508 | 1,536 | 4.26 |
 
 **Imports of interest**
 
@@ -851,6 +813,7 @@ Class ProcessedByFody
 - \`AtlasLiveNode\`
 - \`AtlasMirror\`
 - \`AtlasMirrorView\`
+- \`AtlasTargetRule\`
 - \`AtlasRouteView\`
 - \`AtlasMirrorNode\`
 - \`AtlasMirrorStore\`
@@ -864,8 +827,9 @@ Class ProcessedByFody
 - \`PoeMemory\`
 - \`AtlasNodePattern\`
 - \`AtlasSettings\`
-- \`<Module>{9F3392F2-E260-449B-80A3-D9EF5B065D6D}\`
-- \`<Module>{32ccecbf-a221-4f42-9bda-fdb4da2ed026}\`
+- \`<Module>{6590A36C-80EC-46B1-B73A-95589496D984}\`
+- \`<Module>{d6281f2b-13f8-4ec2-b054-c120a754d36a}\`
+- \`pnRydyLBk0XcdfCEiUgI\`
 - \`get_entityCount\`
 - \`get_remoteOffsetsSynced\`
 - \`entityCount\`
@@ -896,17 +860,28 @@ Class ProcessedByFody
 - \`<trialLabelOffsetY>j__TPar\`
 - \`<markOffsetX>j__TPar\`
 - \`<markOffsetY>j__TPar\`
-- \`g2yOMgSo7KQeks0Xf06V\`
 - \`get_xpHudOffsetX\`
 - \`get_xpHudOffsetY\`
+- \`get_zoneTimeHudOffsetX\`
+- \`get_zoneTimeHudOffsetY\`
+- \`get_killHudOffsetX\`
+- \`get_killHudOffsetY\`
 - \`get_groundUniqueOffsetX\`
 - \`get_groundUniqueOffsetY\`
 - \`xpHudOffsetX\`
 - \`xpHudOffsetY\`
+- \`zoneTimeHudOffsetX\`
+- \`zoneTimeHudOffsetY\`
+- \`killHudOffsetX\`
+- \`killHudOffsetY\`
 - \`groundUniqueOffsetX\`
 - \`groundUniqueOffsetY\`
 - \`<xpHudOffsetX>j__TPar\`
 - \`<xpHudOffsetY>j__TPar\`
+- \`<zoneTimeHudOffsetX>j__TPar\`
+- \`<zoneTimeHudOffsetY>j__TPar\`
+- \`<killHudOffsetX>j__TPar\`
+- \`<killHudOffsetY>j__TPar\`
 - \`<groundUniqueOffsetX>j__TPar\`
 - \`<groundUniqueOffsetY>j__TPar\`
 - \`get_offsetX\`
@@ -952,24 +927,11 @@ Class ProcessedByFody
 - \`GetFunctionPointerForDelegate\`
 - \`OffsetX\`
 - \`OffsetY\`
-- \`get_OffsetX\`
-- \`set_OffsetX\`
-- \`get_OffsetY\`
-- \`set_OffsetY\`
-- \`AtlasOpen\`
-- \`AtlasNodes\`
-- \`AtlasZoom\`
-- \`AtlasRoute\`
-- \`get_AtlasOpen\`
-- \`set_AtlasOpen\`
-- \`get_AtlasNodes\`
-- \`set_AtlasNodes\`
-- \`get_AtlasZoom\`
-- (truncated; 7264 additional matching strings omitted)
+- (truncated; 7339 additional matching strings omitted)
 ### \`dependencies/tradebot/BuyBot.exe\`
 - Type: PE32+, machine: x64, image base: \`0x140000000\`
 - Entry point RVA: \`0x11AD0\`
-- Sections: 6, imported DLLs: 12, extracted strings: 11318
+- Sections: 6, imported DLLs: 12, extracted strings: 11286
 
 **Sections and entropy**
 
@@ -1027,9 +989,8 @@ Class ProcessedByFody
 - \`  <assemblyIdentity version="1.0.0.0" name="MyApplication.app"/>\`
 - \`<Module>\`
 - \`<GoToHideoutAsync>d__63\`
-- \`<Module>{282D129C-610A-4C0D-B8F6-A4F807ED0E1C}\`
-- \`<Module>{8dc9cf79-f6b1-4307-aa99-552781d83818}\`
-- \`NEAutaoBCGx0denKUdI\`
+- \`<Module>{B17827A3-AA43-44E3-A9CE-96A0A62ACFFD}\`
+- \`<Module>{b2264141-ddca-42fd-ad5e-5937ba3b3c28}\`
 - \`InitializeComponent\`
 - \`get_BackToHideout\`
 - \`set_BackToHideout\`
@@ -1040,6 +1001,7 @@ Class ProcessedByFody
 - \`set_OffsetY\`
 - \`OffsetX\`
 - \`OffsetY\`
+- \`s0Xf45KLEV\`
 - \`BackToHideoutToggle\`
 - \`System.Windows.Markup.IComponentConnector.Connect\`
 - \`IComponentConnector\`
@@ -1068,6 +1030,7 @@ Class ProcessedByFody
 - \`offset\`
 - \`GetRuntimeTypeHandleFromMetadataToken\`
 - \`GetRuntimeFieldHandleFromMetadataToken\`
+- \`Nv00x8BCkK\`
 - \`LoadComponent\`
 - \`get_MainModule\`
 - \`System.ComponentModel\`
@@ -1149,12 +1112,11 @@ Class ProcessedByFody
 - \`get_SignatureMasks\`
 - \`set_SignatureMasks\`
 - \`_signatureMasks\`
-- \`MemoryExtensions\`
-- (truncated; 56 additional matching strings omitted)
+- (truncated; 57 additional matching strings omitted)
 ### \`main.exe\`
 - Type: PE32+, machine: x64, image base: \`0x140000000\`
 - Entry point RVA: \`0xC86C4\`
-- Sections: 5, imported DLLs: 16, extracted strings: 14114
+- Sections: 5, imported DLLs: 16, extracted strings: 14118
 
 **Sections and entropy**
 
